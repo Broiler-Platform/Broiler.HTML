@@ -1,0 +1,68 @@
+using System.Drawing;
+using Broiler.HTML.Image;
+using Broiler.Layout.IR;
+
+namespace Broiler.HTML.Tests;
+
+/// <summary>
+/// The two passes that walk a block's children once: a <c>&lt;br&gt;</c> ends a line or makes an empty one
+/// depending on what precedes it, and inline content beside blocks is wrapped run by run.
+/// </summary>
+public sealed class LineBreakAndWrapperTests
+{
+    private const int LineHeight = 30;
+
+    /// <summary>
+    /// How many lines are above the "b". A <c>&lt;br&gt;</c> after text or an inline block ends that line;
+    /// at the start of a block, after a block or after another <c>&lt;br&gt;</c> it makes an empty one; an
+    /// absolutely positioned box beside it changes nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("b", 0)]
+    [InlineData("a<br>b", 1)]
+    [InlineData("a<br><br>b", 2)]
+    [InlineData("<br>b", 1)]
+    [InlineData("<br><br>b", 2)]
+    [InlineData("<div>d</div><br>b", 2)]
+    [InlineData("<div>d</div>a<br>b", 2)]
+    [InlineData("a<br><div>d</div><br>b", 3)]
+    [InlineData("<span style=\"position:absolute\">x</span><br>b", 1)]
+    [InlineData("a<span style=\"position:absolute\">x</span><br>b", 1)]
+    [InlineData("<div style=\"position:absolute\">x</div>a<br><br>b", 2)]
+    [InlineData("<span style=\"display:inline-block;width:9px;height:9px\"></span><br>b", 1)]
+    public void A_Line_Break_Ends_A_Line_Or_Makes_An_Empty_One(string body, int linesAbove)
+    {
+        var words = Words(body);
+
+        Assert.Equal(words("b").Top, FirstLine + linesAbove * LineHeight, 1);
+    }
+
+    /// <summary>
+    /// Text, a block, a run of three inline boxes, a block, text: each run is a line of its own between
+    /// the blocks, in the order of the source.
+    /// </summary>
+    [Fact]
+    public void Inline_Runs_Between_Blocks_Keep_Their_Order()
+    {
+        var words = Words("one<div>two</div>three <i>four</i> <b>five</b><div>six</div>seven");
+
+        float[] tops = [words("one").Top, words("two").Top, words("three").Top, words("six").Top, words("seven").Top];
+        Assert.Equal(Enumerable.Range(0, 5).Select(static line => FirstLine + line * LineHeight), tops);
+        Assert.Equal(words("three").Top, words("four").Top);
+        Assert.Equal(words("three").Top, words("five").Top);
+        Assert.True(words("three").Left < words("four").Left && words("four").Left < words("five").Left);
+    }
+
+    private static float FirstLine { get; } = Words("b")("b").Top;
+
+    private static Func<string, RectangleF> Words(string body)
+    {
+        using var container = TestContent.Container();
+        container.MaxSize = new SizeF(300, 400);
+        container.SetHtmlWithStyleSet(
+            $"<!DOCTYPE html><body style=\"margin:0;font:20px/{LineHeight}px sans-serif\">{body}</body>", null, "https://example.test/");
+        container.PerformLayout();
+        var words = container.CreateDisplayList().Items.OfType<DrawTextItem>().ToList();
+        return text => Assert.Single(words, word => word.Text == text).Bounds;
+    }
+}

@@ -2014,45 +2014,32 @@ internal sealed class LayoutTreeBuilder
                 && (followingBlock || childBox.IsBlock);
         }
 
-        int lastBr = -1;
-        CssBox? brBox;
-
-        do
+        // Measured again from the block's content-start context, since the value the child walk
+        // left behind misclassifies a leading <br>. One pass settles every <br>: all that precedes
+        // it, earlier <br>s included, is final by the time the pass reaches it.
+        followingBlock = entryFollowingBlock;
+        foreach (var childBox in box.Boxes)
         {
-            // Re-scan from the block's content-start context each pass so the
-            // run preceding *this* <br> is measured fresh; otherwise the value
-            // left over from the previous <br> (or the child walk) misclassifies
-            // a leading <br>.
-            followingBlock = entryFollowingBlock;
-            brBox = null;
-            for (int i = 0; i < box.Boxes.Count && brBox == null; i++)
+            if (childBox.IsBrElement)
             {
-                if (i > lastBr && box.Boxes[i].IsBrElement)
-                {
-                    brBox = box.Boxes[i];
-                    lastBr = i;
-                }
-                else if (box.Boxes[i].Position is CssConstants.Absolute or CssConstants.Fixed)
-                {
-                    // Out-of-flow: transparent to the in-flow block/inline run.
-                }
-                else if (box.Boxes[i].Words.Count > 0 || IsAtomicInlineLevel(box.Boxes[i]))
-                {
-                    followingBlock = false;
-                }
-                else if (box.Boxes[i].IsBlock)
-                {
-                    followingBlock = true;
-                }
+                childBox.Display = CssConstants.Block;
+                if (followingBlock)
+                    childBox.Height = ".95em"; // TODO:a check the height to min-height when it is supported
             }
 
-            if (brBox != null)
+            if (childBox.Position is CssConstants.Absolute or CssConstants.Fixed)
             {
-                brBox.Display = CssConstants.Block;
-                if (followingBlock)
-                    brBox.Height = ".95em"; // TODO:a check the height to min-height when it is supported
+                // Out-of-flow: transparent to the in-flow block/inline run.
             }
-        } while (brBox != null);
+            else if (childBox.Words.Count > 0 || IsAtomicInlineLevel(childBox))
+            {
+                followingBlock = false;
+            }
+            else if (childBox.IsBlock)
+            {
+                followingBlock = true;
+            }
+        }
     }
 
     /// <summary>
@@ -2385,15 +2372,32 @@ internal sealed class LayoutTreeBuilder
                 or CssConstants.InlineBlock)
             && ContainsVariantBoxes(box))
         {
-            for (int i = 0; i < box.Boxes.Count; i++)
+            // The corrected children are collected in a list of their own. A box that changes its
+            // parent is searched for in the list it leaves, which was quadratic for a long list of
+            // siblings; here that list is empty by then.
+            var children = box.Boxes.ToArray();
+            var corrected = new List<CssBox>(children.Length);
+            CssBox? wrapper = null;
+            foreach (var childBox in children)
             {
-                if (box.Boxes[i].IsInline)
+                if (!childBox.IsInline)
                 {
-                    var newbox = CssBoxHelper.CreateBlock(box, baseUrl, before: box.Boxes[i++]);
-                    while (i < box.Boxes.Count && box.Boxes[i].IsInline)
-                        box.Boxes[i].ParentBox = newbox;
+                    corrected.Add(childBox);
+                    wrapper = null;
+                    continue;
                 }
+
+                if (wrapper == null)
+                {
+                    corrected.Add(wrapper = CssBoxHelper.CreateBlock(box, baseUrl));
+                    box.Boxes.Clear();
+                }
+
+                childBox.ParentBox = wrapper;
             }
+
+            box.Boxes.Clear();
+            box.Boxes.AddRange(corrected);
         }
 
         if (!LayoutBoxUtils.ContainsInlinesOnly(box))
