@@ -74,6 +74,16 @@ public sealed class BBitmap : IDisposable
     internal void FillRow(int y, int fromX, int toX, BColor color) =>
         Fill(_pixels.AsSpan(GetPixelIndex(fromX, y), (toX - fromX + 1) * 4), color);
 
+    /// <summary>
+    /// Makes a box of pixels transparent again, as they are in a new bitmap. Only while
+    /// <see cref="SupportsConcurrentPixelWrites"/>, like <see cref="FillRow"/>.
+    /// </summary>
+    internal void ClearBox(Rectangle box)
+    {
+        for (int y = box.Top; y < box.Bottom; y++)
+            _pixels.AsSpan(GetPixelIndex(box.Left, y), box.Width * 4).Clear();
+    }
+
     private static void Fill(Span<byte> rgba, BColor color)
     {
         ReadOnlySpan<byte> pixel = [color.R, color.G, color.B, color.A];

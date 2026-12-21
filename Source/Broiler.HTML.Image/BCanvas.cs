@@ -12,6 +12,14 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
     private readonly BBitmap _rootBitmap = bitmap ?? throw new ArgumentNullException(nameof(bitmap));
     private readonly Stack<CanvasState> _stateStack = new();
     private readonly Stack<LayerState> _layerStack = new();
+
+    /// <summary>
+    /// Blank buffers of layers that have been composited. A layer's buffer is the size of the surface,
+    /// so a page with forty translucent boxes allocated forty surfaces per paint; with the buffers kept,
+    /// it needs as many as its layers nest deep.
+    /// </summary>
+    private readonly Stack<BBitmap> _spareLayerBuffers = new();
+
     private readonly List<ClipOperation> _clipOperations = [];
 
     /// <summary>
@@ -175,6 +183,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
     public void Clear(BColor color)
     {
         CurrentTarget.ErasePixels(color);
+        MarkPainted(new Rectangle(0, 0, SurfaceWidth, SurfaceHeight));
     }
 
     public void PushClip(RectangleF rect) => AddClip(ClipOperation.Include(Translate(rect)));
@@ -994,40 +1003,35 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         });
     }
 
-    public void SaveOpacityLayer(float opacity) => _layerStack.Push(new LayerState(
-            new BBitmap(_rootBitmap.Width, _rootBitmap.Height), opacity, PixelBlend.Normal, CurrentClipBounds));
+    public void SaveOpacityLayer(float opacity) => OpenLayer(opacity, PixelBlend.Normal);
 
-    public void RestoreOpacityLayer()
+    public void RestoreOpacityLayer() => CloseLayer();
+
+    public void SaveFilterLayer(string filter) => OpenLayer(1f, PixelBlend.Normal, ColorFilter.Parse(filter));
+
+    public void RestoreFilterLayer() => CloseLayer();
+
+    public void SaveBlendLayer(string blendMode) => OpenLayer(1f, ParseBlendMode(blendMode));
+
+    public void RestoreBlendLayer() => CloseLayer();
+
+    private void OpenLayer(float opacity, PixelBlend blendMode, ColorFilter? filter = null) =>
+        _layerStack.Push(new LayerState(RentLayerBuffer(), opacity, blendMode, CurrentClipBounds, filter));
+
+    private void CloseLayer()
     {
-        if (_layerStack.Count == 0)
-            return;
-
-        var layer = _layerStack.Pop();
-        CompositeLayer(layer);
+        if (_layerStack.Count > 0)
+            CompositeLayer(_layerStack.Pop());
     }
 
-    public void SaveFilterLayer(string filter) => _layerStack.Push(new LayerState(
-            new BBitmap(_rootBitmap.Width, _rootBitmap.Height), 1f, PixelBlend.Normal, CurrentClipBounds, ColorFilter.Parse(filter)));
+    private BBitmap RentLayerBuffer() =>
+        _spareLayerBuffers.TryPop(out var spare) ? spare : new BBitmap(_rootBitmap.Width, _rootBitmap.Height);
 
-    public void RestoreFilterLayer()
+    /// <summary>Makes a composited layer's buffer blank again and keeps it for the next layer.</summary>
+    private void ReturnLayerBuffer(LayerState layer)
     {
-        if (_layerStack.Count == 0)
-            return;
-
-        var layer = _layerStack.Pop();
-        CompositeLayer(layer);
-    }
-
-    public void SaveBlendLayer(string blendMode) => _layerStack.Push(new LayerState(
-            new BBitmap(_rootBitmap.Width, _rootBitmap.Height), 1f, ParseBlendMode(blendMode), CurrentClipBounds));
-
-    public void RestoreBlendLayer()
-    {
-        if (_layerStack.Count == 0)
-            return;
-
-        var layer = _layerStack.Pop();
-        CompositeLayer(layer);
+        layer.Bitmap.ClearBox(layer.Painted);
+        _spareLayerBuffers.Push(layer.Bitmap);
     }
 
     /// <summary>
@@ -1067,8 +1071,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         AddClip(ClipOperation.Include(reachable));
 
         _layerStack.Push(new LayerState(
-            new BBitmap(_rootBitmap.Width, _rootBitmap.Height), 1f, PixelBlend.Normal, reachable, null, warp,
-            suspendedClips, suspendedBounds));
+            RentLayerBuffer(), 1f, PixelBlend.Normal, reachable, null, warp, suspendedClips, suspendedBounds));
         return true;
     }
 
@@ -1098,6 +1101,8 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
     {
         while (_layerStack.Count > 0)
             _layerStack.Pop().Bitmap.Dispose();
+        while (_spareLayerBuffers.Count > 0)
+            _spareLayerBuffers.Pop().Dispose();
     }
 
     private BBitmap CurrentTarget => _layerStack.Count > 0 ? _layerStack.Peek().Bitmap : _rootBitmap;
@@ -1191,8 +1196,9 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
     }
 
     /// <summary>
-    /// Narrows a primitive's box to the pixels it may write and settles, once for all of them, what
-    /// they are drawn into. Returns <see langword="false"/> when nothing is left to draw.
+    /// Narrows a primitive's box to the pixels it may write, settles, once for all of them, what they
+    /// are drawn into, and notes them on the open layer. Returns <see langword="false"/> when nothing is
+    /// left to draw.
     /// </summary>
     /// <param name="allVisible">
     /// Whether every pixel left in the box is visible, so the primitive need not ask
@@ -1205,19 +1211,34 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
             return false;
 
-        if (!ClipIsRectangular())
-            return true;
+        if (ClipIsRectangular())
+        {
+            // The visible pixels of a rectangular clip are themselves a box: a column is visible or
+            // not whatever the row, and the visible columns are adjacent. Trimming the columns and
+            // rows that fail at the edges therefore leaves exactly the pixels IsVisible accepts.
+            while (minX <= maxX && !IsColumnVisible(minX)) minX++;
+            while (minX <= maxX && !IsColumnVisible(maxX)) maxX--;
+            while (minY <= maxY && !IsRowVisible(minY)) minY++;
+            while (minY <= maxY && !IsRowVisible(maxY)) maxY--;
+            if (minX > maxX || minY > maxY)
+                return false;
 
-        // The visible pixels of a rectangular clip are themselves a box: a column is visible or not
-        // whatever the row, and the visible columns are adjacent. Trimming the columns and rows that
-        // fail at the edges therefore leaves exactly the pixels IsVisible accepts.
-        while (minX <= maxX && !IsColumnVisible(minX)) minX++;
-        while (minX <= maxX && !IsColumnVisible(maxX)) maxX--;
-        while (minY <= maxY && !IsRowVisible(minY)) minY++;
-        while (minY <= maxY && !IsRowVisible(maxY)) maxY--;
+            allVisible = true;
+        }
 
-        allVisible = true;
-        return minX <= maxX && minY <= maxY;
+        MarkPainted(Rectangle.FromLTRB(minX, minY, maxX + 1, maxY + 1));
+        return true;
+    }
+
+    /// <summary>
+    /// Records that pixels of <paramref name="box"/> may have been written. Everything that draws into a
+    /// layer has to say so: the composite reads the noted box and no more, and only that box is blanked
+    /// before the buffer serves another layer.
+    /// </summary>
+    private void MarkPainted(Rectangle box)
+    {
+        if (box is { Width: > 0, Height: > 0 } && _layerStack.TryPeek(out var layer))
+            layer.MarkPainted(box);
     }
 
     private bool ClipIsRectangular()
@@ -1335,16 +1356,15 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
     }
 
     /// <summary>
-    /// Blends a finished layer back into what is now the current target, over the box the layer
-    /// could have written.
+    /// Blends a finished layer back into what is now the current target, over the box that was drawn
+    /// into, and gives its buffer back.
     /// </summary>
     /// <remarks>
     /// <b>The bound is what makes a layer affordable under tiling.</b> A layer buffer is the size of
     /// the surface, so an unbounded composite is a full-surface scan per layer — and under a tile
     /// view, per layer <em>per tile</em>, which would have made a page with layers slower with more
-    /// threads than with one. The layer's own clip box is a superset of everything it can hold, so
-    /// walking it composites exactly the same pixels: outside it every source pixel is transparent
-    /// and the loop below would have skipped it anyway.
+    /// threads than with one. Outside <see cref="LayerState.Painted"/> every source pixel is
+    /// transparent, so walking that box composites exactly the same pixels.
     /// </remarks>
     private void CompositeLayer(LayerState layer)
     {
@@ -1355,34 +1375,43 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         }
 
         var destination = CurrentTarget;
-        int minX = 0, minY = 0, maxX = destination.Width - 1, maxY = destination.Height - 1;
+        var box = layer.Painted;
         if (layer.ContentBounds is { } bounds)
+            box.Intersect(SurfacePixels(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom));
+
+        MarkPainted(box);
+        for (int y = box.Top; y < box.Bottom; y++)
         {
-            minX = Math.Max(minX, (int)Math.Floor(bounds.Left));
-            minY = Math.Max(minY, (int)Math.Floor(bounds.Top));
-            maxX = Math.Min(maxX, (int)Math.Ceiling(bounds.Right) - 1);
-            maxY = Math.Min(maxY, (int)Math.Ceiling(bounds.Bottom) - 1);
+            for (int x = box.Left; x < box.Right; x++)
+                CompositeLayerPixel(layer, destination, x, y, layer.Bitmap.GetPixel(x, y));
         }
 
-        for (int y = minY; y <= maxY; y++)
-        {
-            for (int x = minX; x <= maxX; x++)
-            {
-                var source = layer.Bitmap.GetPixel(x, y);
-                if (source.A == 0)
-                    continue;
+        ReturnLayerBuffer(layer);
+    }
 
-                if (layer.Filter is { } filter)
-                    source = filter.Apply(source);
+    private static void CompositeLayerPixel(LayerState layer, BBitmap destination, int x, int y, BColor source)
+    {
+        if (source.A == 0)
+            return;
 
-                if (layer.Opacity < 1f)
-                    source = ApplyOpacity(source, layer.Opacity);
+        if (layer.Filter is { } filter)
+            source = filter.Apply(source);
 
-                BlendPixel(destination, x, y, source, layer.BlendMode);
-            }
-        }
+        if (layer.Opacity < 1f)
+            source = ApplyOpacity(source, layer.Opacity);
 
-        layer.Bitmap.Dispose();
+        BlendPixel(destination, x, y, source, layer.BlendMode);
+    }
+
+    /// <summary>The surface's pixels that a box in device space touches.</summary>
+    private Rectangle SurfacePixels(float left, float top, float right, float bottom)
+    {
+        // Clamped before they are subtracted: a clip may reach far beyond what an int can hold.
+        int fromX = Math.Max(0, (int)Math.Floor(left));
+        int fromY = Math.Max(0, (int)Math.Floor(top));
+        int toX = Math.Min(SurfaceWidth, (int)Math.Ceiling(right));
+        int toY = Math.Min(SurfaceHeight, (int)Math.Ceiling(bottom));
+        return toX > fromX && toY > fromY ? Rectangle.FromLTRB(fromX, fromY, toX, toY) : Rectangle.Empty;
     }
 
     /// <summary>
@@ -1414,21 +1443,19 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         var sourceBounds = layer.ContentBounds ?? new RectangleF(0f, 0f, source.Width, source.Height);
         sourceBounds = RectangleF.Intersect(sourceBounds, new RectangleF(0f, 0f, source.Width, source.Height));
 
-        if (sourceBounds.Width <= 0f || sourceBounds.Height <= 0f)
+        if (sourceBounds.Width <= 0f || sourceBounds.Height <= 0f || layer.Painted.IsEmpty)
         {
-            source.Dispose();
+            ReturnLayerBuffer(layer);
             return;
         }
 
-        var destBounds = warp.MapBounds(sourceBounds);
-        int minX = Math.Max(0, (int)Math.Floor(destBounds.Left));
-        int minY = Math.Max(0, (int)Math.Floor(destBounds.Top));
-        int maxX = Math.Min(destination.Width - 1, (int)Math.Ceiling(destBounds.Right));
-        int maxY = Math.Min(destination.Height - 1, (int)Math.Ceiling(destBounds.Bottom));
+        var box = Reached(warp.MapBounds(sourceBounds));
+        box.Intersect(Reached(warp.MapBounds(layer.Painted)));
 
-        for (int y = minY; y <= maxY; y++)
+        MarkPainted(box);
+        for (int y = box.Top; y < box.Bottom; y++)
         {
-            for (int x = minX; x <= maxX; x++)
+            for (int x = box.Left; x < box.Right; x++)
             {
                 warp.InverseMap(x + 0.5f, y + 0.5f, out float sx, out float sy);
                 int ix = (int)Math.Floor(sx);
@@ -1437,21 +1464,16 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
                     continue;
 
                 var sample = source.GetPixel(ix, iy);
-                if (sample.A == 0)
-                    continue;
-                if (!IsVisible(x, y))
-                    continue;
-
-                if (layer.Filter is { } filter)
-                    sample = filter.Apply(sample);
-                if (layer.Opacity < 1f)
-                    sample = ApplyOpacity(sample, layer.Opacity);
-
-                BlendPixel(destination, x, y, sample, layer.BlendMode);
+                if (sample.A != 0 && IsVisible(x, y))
+                    CompositeLayerPixel(layer, destination, x, y, sample);
             }
         }
 
-        source.Dispose();
+        ReturnLayerBuffer(layer);
+
+        // One pixel wider to the right and below than the mapped box: the mapping rounds, and a pixel
+        // too many is only looked at.
+        Rectangle Reached(RectangleF mapped) => SurfacePixels(mapped.Left, mapped.Top, mapped.Right + 1f, mapped.Bottom + 1f);
     }
 
     private static BColor ApplyOpacity(BColor color, float opacity)
@@ -1706,7 +1728,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
 
     /// <summary>
     /// An open compositing layer: the buffer its content is drawn into, how it is composited back,
-    /// and the box outside which it is known to hold nothing.
+    /// and the boxes outside which it is known to hold nothing.
     /// </summary>
     /// <param name="ContentBounds">
     /// The clip bounding box in force when the layer was pushed, or <c>null</c> when nothing bounded
@@ -1717,7 +1739,13 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
     /// </param>
     private sealed record LayerState(BBitmap Bitmap, float Opacity, PixelBlend BlendMode, RectangleF? ContentBounds,
         ColorFilter? Filter = null, AffineLayerMap? Warp = null, List<ClipOperation>? SuspendedClipOperations = null,
-        List<RectangleF>? SuspendedClipBounds = null);
+        List<RectangleF>? SuspendedClipBounds = null)
+    {
+        /// <summary>The box drawn into so far (<see cref="BCanvas.MarkPainted"/>): often a small part of the clip.</summary>
+        public Rectangle Painted { get; private set; }
+
+        public void MarkPainted(Rectangle box) => Painted = Painted.IsEmpty ? box : Rectangle.Union(Painted, box);
+    }
 
     private readonly record struct ClipOperation(
         RectangleF Rect,
