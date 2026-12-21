@@ -386,7 +386,6 @@ public static class HtmlRender
             return null;
 
         const int LayoutMaxHeight = 99999;
-        const int LayoutBitmapHeight = 2000;
 
         var bgColor = backgroundColor ?? BColor.White;
 
@@ -405,9 +404,7 @@ public static class HtmlRender
         if (backgroundColor is null)
             bgColor = ResolveCanvasBackground(container, bgColor);
 
-        using var layoutBitmap = new BBitmap(width, LayoutBitmapHeight);
-        layoutBitmap.Erase(bgColor);
-        container.PerformLayout(layoutBitmap, new RectangleF(0, 0, width, LayoutMaxHeight));
+        container.PerformLayout(new RectangleF(0, 0, width, LayoutMaxHeight));
 
         var anchorRect = container.GetElementRectangle(elementId);
         if (anchorRect is null)
