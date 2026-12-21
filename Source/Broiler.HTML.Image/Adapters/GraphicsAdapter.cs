@@ -380,9 +380,8 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
         _nextLayerCanUseRaster = canUseRaster;
 
     /// <summary>
-    /// Opens the compositing group for <c>0 &lt; opacity &lt; 1</c>. When the group's contents are
-    /// raster-compatible it becomes a real opacity layer; otherwise the contents are drawn
-    /// directly, at full opacity.
+    /// Opens the compositing group for <c>0 &lt; opacity &lt; 1</c>. It is a real opacity layer when the
+    /// raster canvas can take it; otherwise the contents are drawn directly, at full opacity.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -395,12 +394,12 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
     /// degrades this way.
     /// </para>
     /// <para>
-    /// What made the difference between an inaccuracy and a blank page is that a group is declared
-    /// non-raster by its <em>contents</em>: one <c>TransformItem</c> anywhere inside is enough
-    /// (<c>RGraphicsRasterBackend.IsRasterCompatibleItem</c>), however ordinary everything else in
-    /// it is. <c>duckduckgo.com</c> wraps its entire page in <c>#__next { isolation: isolate }</c>
-    /// and has transforms under it, so the start page rendered as an empty white viewport — the
-    /// blend-layer counterpart of this method, with <c>isolation</c>'s own <c>normal</c> blend.
+    /// The replay declines a layer (<see cref="HintNextLayerCanUseRaster"/>) only for a blend mode the
+    /// raster canvas does not model. It used to decline one for its <em>contents</em>: a transform, a
+    /// dashed border or an SVG polygon anywhere inside was enough, however ordinary everything else in
+    /// it. <c>duckduckgo.com</c> wraps its entire page in <c>#__next { isolation: isolate }</c> and has
+    /// transforms under it, so the start page rendered as an empty white viewport; and once the contents
+    /// were drawn directly instead, such a group was visible but had lost its effect.
     /// </para>
     /// </remarks>
     public override void SaveOpacityLayer(float opacity)
@@ -421,10 +420,10 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
 
     public override void SaveFilterLayer(string filter)
     {
-        // Filters need pixel readback to apply, which only the raster canvas offers. When the
-        // layer is raster-compatible, push a real filter layer there; otherwise render the content
-        // directly (unfiltered but visible) rather than route it to the stub compat backend and
-        // lose it — the same graceful degradation the ignored-filter path had before.
+        // Filters need pixel readback to apply, which only the raster canvas offers. Without one,
+        // render the content directly (unfiltered but visible) rather than route it to the stub
+        // compat backend and lose it — the same graceful degradation the ignored-filter path had
+        // before.
         bool useRaster = _rasterCanvas is not null && _activeCompatLayerDepth == 0 && _nextLayerCanUseRaster;
         _nextLayerCanUseRaster = false;
         _rasterLayerStack.Push(useRaster);
@@ -441,8 +440,8 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
 
     /// <summary>
     /// Opens the compositing group for a <c>mix-blend-mode</c>, and for the <c>normal</c>-blend
-    /// group <c>isolation: isolate</c> emits. When the group's contents are raster-compatible it
-    /// becomes a real blend layer; otherwise the contents are drawn directly, unblended.
+    /// group <c>isolation: isolate</c> emits. It is a real blend layer when the raster canvas can take
+    /// it and models the mode; otherwise the contents are drawn directly, unblended.
     /// </summary>
     /// <remarks>
     /// See <see cref="SaveOpacityLayer"/> for why the compat fall-through this replaces lost the

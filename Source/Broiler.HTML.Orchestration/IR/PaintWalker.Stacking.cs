@@ -194,8 +194,9 @@ internal static partial class PaintWalker
         // Blending is the last step (Compositing 1 §3: filter, clip, mask, opacity, then blend),
         // so this layer wraps the filter and opacity layers. Nested inside them it composited
         // into their still-empty surface instead of the backdrop, and blended with nothing:
-        // multiply and screen painted as normal. It stays inside the transform, whose layer the
-        // raster path cannot hold (IsRasterCompatibleItem).
+        // multiply and screen painted as normal. It stays inside the transform, from when no layer
+        // could hold one: a rotated or skewed element, whose content is a layer already, therefore
+        // still blends with nothing.
         bool hasBlendMode = !isRoot
             && !string.IsNullOrEmpty(style.MixBlendMode)
             && !style.MixBlendMode.Equals("normal", StringComparison.OrdinalIgnoreCase);

@@ -37,30 +37,35 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
     }
 
     /// <summary>
-    /// Whether every item in the list is one the surface draws without falling back to the compat
-    /// backend, which a replay's tile views share.
+    /// Whether the surface draws the whole list without falling back to the compat backend, which a
+    /// replay's tile views share.
     /// </summary>
     /// <remarks>
-    /// <b>One-sided by construction.</b> <see cref="IsRasterCompatibleItem"/> already answers "can
-    /// this item stay on the raster canvas" for the layer decision, and answers <c>false</c> for
-    /// anything it does not model — including every item type added since it was written. Reusing it
-    /// per <em>list</em> rather than per layer therefore gives a necessary condition for tiling that
-    /// errs towards the sequential replay, which is the direction an error has to point: a page that
-    /// could have been tiled and was not is slow, a page tiled when it should not have been has two
-    /// threads inside a backend that never agreed to it. Where the condition is not provably
-    /// sufficient is per-call rather than per-item, and
-    /// <see cref="TileParallelReplay.CompatFallbacks"/> is what counts that gap.
+    /// The raster canvas draws every kind of item the walker emits. The one thing it refuses is a
+    /// transform it cannot place (<see cref="IsPlaceable"/>): such content goes to the compat backend, and
+    /// two threads must not meet inside a backend that never agreed to it. What else can fall back is a
+    /// matter of the call rather than the item — a run in a font without outlines — and
+    /// <see cref="TileParallelReplay.CompatFallbacks"/> counts it.
     /// </remarks>
     private static bool CanReplayInTiles(DisplayList list)
     {
         for (int index = 0; index < list.Items.Count; index++)
         {
-            if (!IsRasterCompatibleItem(list.Items[index]))
+            if (list.Items[index] is TransformItem transform && !IsPlaceable(transform))
                 return false;
         }
 
         return true;
     }
+
+    /// <summary>
+    /// Whether the raster canvas can place a transform's content: by its own scale and offset per axis, or
+    /// by resampling it through the inverse of the matrix, which a matrix that flattens its content onto a
+    /// line does not have.
+    /// </summary>
+    private static bool IsPlaceable(TransformItem item) =>
+        AffineLayerMap.IsAxisAligned(item.Matrix)
+        || AffineLayerMap.TryCreate(item.Matrix, item.OriginX, item.OriginY, 1f, 1f, 0f, 0f, out _);
 
     private static void Replay(DisplayList list, BGraphics g, GradientTileCache gradients)
     {
@@ -130,21 +135,21 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                     g.PopClip();
                     break;
                 case OpacityItem opacityItem:
-                    g.HintNextLayerCanUseRaster(IsRasterCompatibleOpacityLayer(list.Items, index));
+                    g.HintNextLayerCanUseRaster(true);
                     g.SaveOpacityLayer(opacityItem.Opacity);
                     break;
                 case RestoreOpacityItem:
                     g.RestoreOpacityLayer();
                     break;
                 case BlendModeItem blendItem:
-                    g.HintNextLayerCanUseRaster(IsRasterCompatibleBlendLayer(list.Items, index, blendItem.Mode));
+                    g.HintNextLayerCanUseRaster(IsRasterBlendModeSupported(blendItem.Mode));
                     g.SaveBlendLayer(blendItem.Mode);
                     break;
                 case RestoreBlendModeItem:
                     g.RestoreBlendLayer();
                     break;
                 case FilterItem filterItem:
-                    g.HintNextLayerCanUseRaster(IsRasterCompatibleFilterLayer(list.Items, index));
+                    g.HintNextLayerCanUseRaster(true);
                     g.SaveFilterLayer(filterItem.Filter);
                     break;
                 case RestoreFilterItem:
@@ -189,7 +194,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
     private static bool IsCulled(IBoundsCullingSurface surface, DisplayItem item) => item switch
     {
         FillRectItem => surface.IsCulled(item.Bounds),
-        DrawBorderItem => surface.IsCulled(Inflate(item.Bounds, 1f)),
+        DrawBorderItem border => surface.IsCulled(Inflate(border.Bounds, BorderReach(border.Widths))),
         DrawImageItem image => surface.IsCulled(image.DestRect),
         DrawTiledImageItem tiled => surface.IsCulled(tiled.FillRect),
         DrawTiledGradientItem gradient => surface.IsCulled(gradient.FillRect),
@@ -218,6 +223,13 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         _ => false,
     };
 
+    /// <summary>
+    /// How far a border can draw outside its box: dashes and dots have round ends, which reach half the
+    /// side's width past the corner.
+    /// </summary>
+    private static float BorderReach(BoxEdges widths) =>
+        (float)(Math.Max(Math.Max(widths.Top, widths.Bottom), Math.Max(widths.Left, widths.Right)) / 2d) + 1f;
+
     private static RectangleF Inflate(RectangleF rect, float margin)
     {
         margin = Math.Max(0f, margin);
@@ -225,97 +237,10 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
             rect.Left - margin, rect.Top - margin, rect.Right + margin, rect.Bottom + margin);
     }
 
-    private static bool IsRasterCompatibleOpacityLayer(IReadOnlyList<DisplayItem> items, int startIndex) =>
-        IsRasterCompatibleLayer(items, startIndex, typeof(OpacityItem), typeof(RestoreOpacityItem));
-
-    private static bool IsRasterCompatibleBlendLayer(IReadOnlyList<DisplayItem> items, int startIndex, string? blendMode) =>
-        IsRasterBlendModeSupported(blendMode)
-        && IsRasterCompatibleLayer(items, startIndex, typeof(BlendModeItem), typeof(RestoreBlendModeItem));
-
-    private static bool IsRasterCompatibleFilterLayer(IReadOnlyList<DisplayItem> items, int startIndex) =>
-        IsRasterCompatibleLayer(items, startIndex, typeof(FilterItem), typeof(RestoreFilterItem));
-
-    private static bool IsRasterCompatibleLayer(
-        IReadOnlyList<DisplayItem> items,
-        int startIndex,
-        Type openType,
-        Type closeType)
-    {
-        int depth = 0;
-        for (int index = startIndex + 1; index < items.Count; index++)
-        {
-            var item = items[index];
-            var itemType = item.GetType();
-            if (itemType == openType)
-            {
-                depth++;
-                continue;
-            }
-
-            if (itemType == closeType)
-            {
-                if (depth == 0)
-                    return true;
-
-                depth--;
-                continue;
-            }
-
-            if (!IsRasterCompatibleItem(item))
-                return false;
-        }
-
-        return false;
-    }
-
-    private static bool IsRasterCompatibleItem(DisplayItem item) => item switch
-    {
-        FillRectItem => true,
-        DrawBorderItem border => IsRasterCompatibleBorder(border),
-        DrawImageItem => true,
-        DrawTiledImageItem => true,
-        DrawTiledGradientItem => true,
-        DrawLineItem => true,
-        DrawSvgRectItem => true,
-        DrawSvgEllipseItem => true,
-        DrawSvgLineItem => true,
-        ClipItem => true,
-        RestoreItem => true,
-        OpacityItem => true,
-        RestoreOpacityItem => true,
-        BlendModeItem blend => IsRasterBlendModeSupported(blend.Mode),
-        RestoreBlendModeItem => true,
-        FilterItem => true,
-        RestoreFilterItem => true,
-        TransformItem => false,
-        RestoreTransformItem => false,
-        // Text renders on the raster canvas via the text shaper (the same path all
-        // non-layer text already uses, with a compat fallback inside DrawString), so a
-        // text-bearing opacity/blend layer can stay on the raster path. Marking it
-        // non-raster forced the whole layer onto the compat backend, which is a stub in
-        // the image renderer — so any element with `0 < opacity < 1` and text (or an SVG
-        // text) vanished entirely, background and all (css-view-transitions capture family).
-        DrawTextItem => true,
-        DrawSvgTextItem => true,
-        _ => false,
-    };
-
-    private static bool IsRasterCompatibleBorder(DrawBorderItem item)
-    {
-        var widths = item.Widths;
-        return IsRasterCompatibleBorderSide(widths.Top, item.TopColor, item.TopStyle)
-            && IsRasterCompatibleBorderSide(widths.Right, item.RightColor, item.RightStyle)
-            && IsRasterCompatibleBorderSide(widths.Bottom, item.BottomColor, item.BottomStyle)
-            && IsRasterCompatibleBorderSide(widths.Left, item.LeftColor, item.LeftStyle);
-    }
-
-    private static bool IsRasterCompatibleBorderSide(double width, BColor color, string? style) =>
-        width <= 0
-        || color.A <= 0
-        || string.IsNullOrEmpty(style)
-        || style.Equals("solid", StringComparison.OrdinalIgnoreCase)
-        || style.Equals("double", StringComparison.OrdinalIgnoreCase);
-
+    /// <summary>
+    /// Whether the raster canvas models a blend mode. A group in any other mode (<c>hue</c>,
+    /// <c>color-dodge</c>, …) is drawn unblended.
+    /// </summary>
     private static bool IsRasterBlendModeSupported(string? blendMode) =>
         string.IsNullOrEmpty(blendMode)
         || blendMode.Equals("normal", StringComparison.OrdinalIgnoreCase)

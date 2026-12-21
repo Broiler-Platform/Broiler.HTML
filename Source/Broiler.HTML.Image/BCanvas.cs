@@ -1093,13 +1093,18 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         // set aside, and applied at the composite instead, where the content is where CSS puts it.
         //
         // What replaces them is the *pre-image* of what is still visible: the part of the layer
-        // that can land inside the suspended clip, and no more. Content outside it cannot reach
+        // that can land inside the suspended clip, and a pixel around it. Content outside it cannot reach
         // the surface however it is transformed, so clipping it away changes no pixel — and
         // leaving the stack empty instead is what a first cut did, which cost a factor of ten on
         // the whole suite: `_clipBounds` is what bounds a rasterizer's loops, and with nothing in
         // it every fill inside a warp layer walks the entire surface.
+        //
+        // The pixel around it is for the composite, which reads the layer pixel that a destination
+        // pixel's centre falls into. That pixel may straddle the edge, its own centre outside, and it
+        // is by its centre that the clip would drop it: a seam along the edge of every tile that a
+        // border turned by 90° crosses.
         var visible = CurrentClipBounds ?? SurfaceBounds;
-        var reachable = RectangleF.Intersect(warp.InverseMapBounds(visible), SurfaceBounds);
+        var reachable = RectangleF.Intersect(RectangleF.Inflate(warp.InverseMapBounds(visible), 1f, 1f), SurfaceBounds);
 
         var suspendedClips = new List<ClipOperation>(_clipOperations);
         var suspendedBounds = new List<RectangleF>(_clipBounds);
