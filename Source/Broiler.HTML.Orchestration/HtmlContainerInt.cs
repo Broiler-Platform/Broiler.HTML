@@ -2160,6 +2160,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     BImage? IHtmlContainerInt.ImageFromBody(byte[] body) => Adapter.ImageFromBody(body);
 
+    InlineImageBodies? IHtmlContainerInt.InlineImages => _subresourceScope?.InlineImages;
+
     void IHtmlContainerInt.DownloadImage(Uri uri, string filePath, bool async, Action<Uri, string, Exception?, bool> callback)
         => _imageDownloader?.DownloadImage(uri, filePath, async, (imageUri, fp, error, canceled) => callback(imageUri, fp, error, canceled));
 

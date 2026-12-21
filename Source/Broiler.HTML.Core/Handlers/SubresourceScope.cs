@@ -76,6 +76,9 @@ internal sealed class SubresourceScope
     public static bool LocalFilesAllowed(IBrowserRequestTransport? transport, DocumentRequestContext? document) =>
         document != null ? document.DocumentUrl.IsFile : transport == null;
 
+    /// <summary>The <c>data:</c> images this tree shows, which need no load but can share a decoded frame.</summary>
+    public InlineImageBodies InlineImages { get; } = new();
+
     /// <summary>Cancelled when the container tears this tree down.</summary>
     public CancellationToken Token => _cancellation.Token;
 
