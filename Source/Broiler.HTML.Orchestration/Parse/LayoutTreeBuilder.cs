@@ -141,14 +141,13 @@ internal sealed class LayoutTreeBuilder
 
         using (Broiler.Layout.Diagnostics.RenderStageTrace.Measure(Broiler.Layout.Diagnostics.RenderStageTrace.SubStages.CascadeProject))
         {
-            var combinedStyleSheet = styleSet.StyleSheet;
             CascadeApplyStyles(
                 root,
                 styleSet,
                 baseUrl,
                 engine,
-                RendererStyleQueries.HasGeneratedPseudoElementRules(combinedStyleSheet, before: true),
-                RendererStyleQueries.HasGeneratedPseudoElementRules(combinedStyleSheet, before: false));
+                GeneratesPseudoElements(styleSet, before: true),
+                GeneratesPseudoElements(styleSet, before: false));
             GenerateNativeBackdrops(root, engine, baseUrl);
             SetTextSelectionStyle(htmlContainer, root, engine);
         }
@@ -228,14 +227,13 @@ internal sealed class LayoutTreeBuilder
         _authorEngine = authorEngine;
         try
         {
-            var combinedStyleSheet = styleSet.StyleSheet;
             CascadeApplyStyles(
                 nestedRoot,
                 styleSet,
                 baseUrl,
                 engine,
-                RendererStyleQueries.HasGeneratedPseudoElementRules(combinedStyleSheet, before: true),
-                RendererStyleQueries.HasGeneratedPseudoElementRules(combinedStyleSheet, before: false));
+                GeneratesPseudoElements(styleSet, before: true),
+                GeneratesPseudoElements(styleSet, before: false));
         }
         finally
         {
@@ -480,7 +478,7 @@ internal sealed class LayoutTreeBuilder
         // CSS2.1 §12.1: Generate ::before and ::after pseudo-element boxes
         // after child style cascading to avoid modifying the child list
         // during iteration.
-        if (box.HtmlTag != null && (hasBeforeRules || hasAfterRules))
+        if (box.HtmlTag != null && (hasBeforeRules || hasAfterRules || box.IsBrElement))
             ApplyPseudoElementBoxes(box, engine, baseUrl, hasBeforeRules, hasAfterRules);
     }
 
@@ -604,6 +602,21 @@ internal sealed class LayoutTreeBuilder
     }
 
     /// <summary>
+    /// Whether the page's CSS may generate content before (or after) any element, so that the style of
+    /// that pseudo-element has to be resolved for all of them.
+    /// </summary>
+    /// <remarks>
+    /// The built-in sheet names both pseudo-elements, which made every element of every page resolve two
+    /// more cascades. It generates content for one element only, <c>br:before</c>, and
+    /// <see cref="ApplyPseudoElementBoxes"/> asks for that one regardless, so the sheet itself is not
+    /// asked here. One that a host gives in its place is.
+    /// </remarks>
+    private static bool GeneratesPseudoElements(HtmlStyleSet styleSet, bool before) =>
+        RendererStyleQueries.HasGeneratedPseudoElementRules(styleSet.AuthorStyleSheet, before)
+        || (!ReferenceEquals(styleSet.UserAgentStyleSheet, HtmlStyleSet.Default.UserAgentStyleSheet)
+            && RendererStyleQueries.HasGeneratedPseudoElementRules(styleSet.UserAgentStyleSheet, before));
+
+    /// <summary>
     /// Creates generated-content boxes from the shared pseudo-element cascade.
     /// </summary>
     private static void ApplyPseudoElementBoxes(
@@ -616,7 +629,8 @@ internal sealed class LayoutTreeBuilder
         if (engine == null || box.SourceElement == null)
             return;
 
-        if (hasBeforeRules)
+        // The built-in sheet's own generated content is br:before (GeneratesPseudoElements).
+        if (hasBeforeRules || box.IsBrElement)
         {
             var before = engine.GetCascadedStyle(box.SourceElement, "::before");
             if (before.ContainsKey("content"))
