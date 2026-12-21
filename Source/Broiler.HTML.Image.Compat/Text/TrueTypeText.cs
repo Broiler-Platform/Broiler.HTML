@@ -405,47 +405,11 @@ internal sealed class TrueTypeTextShaper : ITextShaper
         }
     }
 
-    private static void DrawGlyphOutline(BCanvas canvas, TrueTypeFont ttf, int glyph, float scale, float penX, float baselineY, BColor color, float glyphRotationDeg = 0f, float pivotX = 0f, float pivotY = 0f)
-    {
-        var fontContours = ttf.GetGlyphContours(glyph);
-        if (fontContours.Count == 0)
-            return;
-
-        // Clockwise rotation in the canvas's y-down space: [[cos,-sin],[sin,cos]].
-        bool rotate = glyphRotationDeg != 0f;
-        float cos = 0f, sin = 0f;
-        if (rotate)
-        {
-            double rad = glyphRotationDeg * Math.PI / 180.0;
-            cos = (float)Math.Cos(rad);
-            sin = (float)Math.Sin(rad);
-        }
-
-        var userContours = new List<PointF[]>(fontContours.Count);
-        foreach (var contour in fontContours)
-        {
-            var transformed = new PointF[contour.Length];
-            for (int j = 0; j < contour.Length; j++)
-            {
-                // Font units are y-up; flip to the canvas's y-down space.
-                float x = penX + contour[j].X * scale;
-                float y = baselineY - contour[j].Y * scale;
-
-                if (rotate)
-                {
-                    float dx = x - pivotX;
-                    float dy = y - pivotY;
-                    x = pivotX + (cos * dx - sin * dy);
-                    y = pivotY + (sin * dx + cos * dy);
-                }
-
-                transformed[j] = new PointF(x, y);
-            }
-            userContours.Add(transformed);
-        }
-
-        canvas.FillGlyphContours(userContours, color);
-    }
+    private static void DrawGlyphOutline(BCanvas canvas, TrueTypeFont ttf, int glyph, float scale, float penX, float baselineY, BColor color, float glyphRotationDeg = 0f, float pivotX = 0f, float pivotY = 0f) =>
+        canvas.FillGlyphContours(
+            ttf.GetGlyphContours(glyph),
+            color,
+            new GlyphPlacement(penX, baselineY, scale, glyphRotationDeg, pivotX, pivotY));
 
     private static float MeasureAdvances(TrueTypeFont ttf, string text, float scale, string? features = null)
     {

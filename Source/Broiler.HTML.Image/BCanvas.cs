@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Drawing;
 using Broiler.Graphics.Color;
@@ -457,159 +458,195 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         });
     }
 
+    /// <summary>One edge of an outline in device space, and the rows it spans: from <c>Top</c> up to, not including, <c>Bottom</c>.</summary>
+    private readonly record struct GlyphEdge(float Top, float Bottom, PointF From, float DeltaX, float DeltaY)
+    {
+        public int Direction => DeltaY > 0f ? 1 : -1;
+    }
+
     /// <summary>
-    /// Fills glyph contours (closed polygons given in user-space pixels) using
-    /// the non-zero winding rule with anti-aliasing (vertical supersampling plus
-    /// horizontal fractional coverage).  Used by the text backend to rasterise
-    /// scaled glyph outlines.  The <paramref name="color"/>'s alpha is modulated
-    /// by per-pixel coverage.
+    /// Fills glyph contours (closed polygons) using the non-zero winding rule with anti-aliasing
+    /// (vertical supersampling plus horizontal fractional coverage).  Used by the text backend to
+    /// rasterise glyph outlines.  The <paramref name="color"/>'s alpha is modulated by per-pixel
+    /// coverage.
     /// </summary>
-    public void FillGlyphContours(IReadOnlyList<PointF[]> contours, BColor color)
+    /// <param name="contours">
+    /// The polygons: in user-space pixels, or in the font's units when <paramref name="placement"/> says
+    /// where they go.
+    /// </param>
+    /// <remarks>
+    /// Text is the one primitive a page issues thousands of times, so a glyph allocates nothing here: its
+    /// edges go from the font's own outline straight into a pooled list. Sorted by where they start, the
+    /// edges let a scanline look only at those that reach it instead of at the whole outline.
+    /// </remarks>
+    public void FillGlyphContours(IReadOnlyList<PointF[]> contours, BColor color, GlyphPlacement? placement = null)
     {
         if (contours == null || contours.Count == 0 || color.A == 0)
             return;
 
-        // Reject the glyph on its bounding box before transforming and copying its points. Text is
-        // the one primitive a page issues thousands of times — and under a tile view all but a
-        // tile's share of them miss the clip entirely — so the allocation below is worth skipping
-        // rather than doing and then discarding. The box goes through the same affine mapping as
-        // the points do, so a glyph that survives it is measured no differently than before.
-        if (!IntersectsClip(Translate(BoundingBox(contours))))
-            return;
-
-        // Transform contours to device space and compute the pixel bounds.
-        float minXf = float.PositiveInfinity, minYf = float.PositiveInfinity;
-        float maxXf = float.NegativeInfinity, maxYf = float.NegativeInfinity;
-        var devContours = new PointF[contours.Count][];
+        int pointCount = 0;
         for (int ci = 0; ci < contours.Count; ci++)
+            pointCount += contours[ci].Length;
+        if (pointCount == 0)
+            return;
+
+        var edges = ArrayPool<GlyphEdge>.Shared.Rent(pointCount);
+        try
         {
-            var src = contours[ci];
-            var dst = new PointF[src.Length];
-            for (int i = 0; i < src.Length; i++)
-            {
-                var p = Translate(src[i]);
-                dst[i] = p;
-                if (p.X < minXf) minXf = p.X;
-                if (p.Y < minYf) minYf = p.Y;
-                if (p.X > maxXf) maxXf = p.X;
-                if (p.Y > maxYf) maxYf = p.Y;
-            }
-            devContours[ci] = dst;
+            int edgeCount = CollectGlyphEdges(contours, placement, edges, out var bounds);
+            int minX = (int)Math.Floor(bounds.Left);
+            int minY = (int)Math.Floor(bounds.Top);
+            int maxX = (int)Math.Ceiling(bounds.Right);
+            int maxY = (int)Math.Ceiling(bounds.Bottom);
+            if (edgeCount == 0 || !BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
+                return;
+
+            var sorted = edges.AsSpan(0, edgeCount);
+            sorted.Sort(static (left, right) => left.Top.CompareTo(right.Top));
+
+            if (BRasterParallelism.StaysInline(minY, maxY, maxX - minX + 1, !_bandsDisabled && target.SupportsConcurrentPixelWrites))
+                FillGlyphRows(sorted, target, color, minX, maxX, minY, maxY, allVisible);
+            else
+                FillGlyphBands(edges, edgeCount, target, color, minX, maxX, minY, maxY, allVisible);
         }
-
-        if (float.IsInfinity(minXf))
-            return;
-
-        int minX = (int)Math.Floor(minXf);
-        int minY = (int)Math.Floor(minYf);
-        int maxX = (int)Math.Ceiling(maxXf);
-        int maxY = (int)Math.Ceiling(maxYf);
-        if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
-            return;
-
-        const int subSamples = 4;
-        int width = maxX - minX + 1;
-
-        // The coverage accumulator and the crossing list are per band, not per canvas: they are
-        // the only mutable state a scanline carries, and giving each band its own is what lets the
-        // bands run at once. A glyph is normally far below the parallel threshold and takes the
-        // inline path with exactly one band — this matters for the large fills (drop caps, SVG
-        // outlines, headline text) that are not.
-        ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
+        finally
         {
-            var coverage = new float[width];
-            var crossings = new List<(float x, int dir)>(16);
-
-            for (int y = fromY; y <= toY; y++)
-            {
-                Array.Clear(coverage, 0, width);
-
-                for (int s = 0; s < subSamples; s++)
-                {
-                    float sampleY = y + (s + 0.5f) / subSamples;
-                    crossings.Clear();
-
-                    foreach (var poly in devContours)
-                    {
-                        int n = poly.Length;
-                        for (int i = 0; i < n; i++)
-                        {
-                            PointF p0 = poly[i];
-                            PointF p1 = poly[(i + 1) % n];
-                            if (p0.Y == p1.Y)
-                                continue;
-
-                            float lo = Math.Min(p0.Y, p1.Y);
-                            float hi = Math.Max(p0.Y, p1.Y);
-                            if (sampleY < lo || sampleY >= hi)
-                                continue;
-
-                            float t = (sampleY - p0.Y) / (p1.Y - p0.Y);
-                            float xCross = p0.X + t * (p1.X - p0.X);
-                            crossings.Add((xCross, p1.Y > p0.Y ? 1 : -1));
-                        }
-                    }
-
-                    if (crossings.Count < 2)
-                        continue;
-
-                    crossings.Sort(static (l, r) => l.x.CompareTo(r.x));
-
-                    int winding = 0;
-                    for (int i = 0; i < crossings.Count - 1; i++)
-                    {
-                        winding += crossings[i].dir;
-                        if (winding != 0)
-                            AccumulateGlyphSpan(coverage, minX, crossings[i].x, crossings[i + 1].x, 1f / subSamples);
-                    }
-                }
-
-                for (int i = 0; i < width; i++)
-                {
-                    float cov = coverage[i];
-                    if (cov <= 0f)
-                        continue;
-                    if (cov > 1f)
-                        cov = 1f;
-
-                    int x = minX + i;
-                    if (!allVisible && !IsVisible(x, y))
-                        continue;
-
-                    byte a = (byte)Math.Clamp((int)Math.Round(color.A * cov), 0, 255);
-                    if (a == 0)
-                        continue;
-
-                    BlendPixel(target, x, y, new BColor(color.R, color.G, color.B, a));
-                }
-            }
-        });
+            ArrayPool<GlyphEdge>.Shared.Return(edges);
+        }
     }
 
-    /// <summary>User-space bounding box of a set of contours, empty when they hold no points.</summary>
-    private static RectangleF BoundingBox(IReadOnlyList<PointF[]> contours)
+    /// <summary>
+    /// Writes the edges of <paramref name="contours"/> that cross a scanline into <paramref name="edges"/>
+    /// and returns how many there are.
+    /// </summary>
+    private int CollectGlyphEdges(IReadOnlyList<PointF[]> contours, GlyphPlacement? placement, GlyphEdge[] edges, out RectangleF bounds)
     {
+        bool isPlaced = placement.HasValue;
+        var place = placement.GetValueOrDefault();
+        int count = 0;
         float minX = float.PositiveInfinity, minY = float.PositiveInfinity;
         float maxX = float.NegativeInfinity, maxY = float.NegativeInfinity;
+
         for (int ci = 0; ci < contours.Count; ci++)
         {
-            var points = contours[ci];
-            for (int i = 0; i < points.Length; i++)
+            var contour = contours[ci];
+            if (contour.Length == 0)
+                continue;
+
+            var first = Translate(isPlaced ? place.Map(contour[0]) : contour[0]);
+            var from = first;
+            for (int i = 1; i <= contour.Length; i++)
             {
-                var p = points[i];
-                if (p.X < minX) minX = p.X;
-                if (p.Y < minY) minY = p.Y;
-                if (p.X > maxX) maxX = p.X;
-                if (p.Y > maxY) maxY = p.Y;
+                if (from.X < minX) minX = from.X;
+                if (from.Y < minY) minY = from.Y;
+                if (from.X > maxX) maxX = from.X;
+                if (from.Y > maxY) maxY = from.Y;
+
+                // The last point closes the contour back to the first.
+                var to = first;
+                if (i < contour.Length)
+                    to = Translate(isPlaced ? place.Map(contour[i]) : contour[i]);
+
+                if (from.Y != to.Y)
+                    edges[count++] = new GlyphEdge(Math.Min(from.Y, to.Y), Math.Max(from.Y, to.Y), from, to.X - from.X, to.Y - from.Y);
+
+                from = to;
             }
         }
 
-        return float.IsInfinity(minX)
-            ? RectangleF.Empty
-            : new RectangleF(minX, minY, maxX - minX, maxY - minY);
+        bounds = RectangleF.FromLTRB(minX, minY, maxX, maxY);
+        return count;
     }
 
-    private static void AccumulateGlyphSpan(float[] coverage, int minX, float spanStart, float spanEnd, float weight)
+    /// <summary>
+    /// Fills a glyph large enough to be split: a drop cap, headline text. On its own so that only such a
+    /// glyph pays for the delegate.
+    /// </summary>
+    private void FillGlyphBands(GlyphEdge[] edges, int edgeCount, BBitmap target, BColor color, int minX, int maxX, int minY, int maxY, bool allVisible) =>
+        ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
+            FillGlyphRows(edges.AsSpan(0, edgeCount), target, color, minX, maxX, fromY, toY, allVisible));
+
+    /// <summary>
+    /// Fills the rows from <paramref name="fromY"/> to <paramref name="toY"/> of a glyph whose
+    /// <paramref name="edges"/> are sorted by <see cref="GlyphEdge.Top"/>.
+    /// </summary>
+    private void FillGlyphRows(ReadOnlySpan<GlyphEdge> edges, BBitmap target, BColor color, int minX, int maxX, int fromY, int toY, bool allVisible)
+    {
+        const int subSamples = 4;
+        const int stackLimit = 256;
+        int width = maxX - minX + 1;
+        Span<float> coverage = width <= stackLimit ? stackalloc float[width] : new float[width];
+
+        // The edges that reach the current scanline, by index, and where they cross it, left to right.
+        Span<int> active = edges.Length <= stackLimit ? stackalloc int[edges.Length] : new int[edges.Length];
+        Span<float> crossings = edges.Length <= stackLimit ? stackalloc float[edges.Length] : new float[edges.Length];
+        Span<int> directions = edges.Length <= stackLimit ? stackalloc int[edges.Length] : new int[edges.Length];
+        int activeCount = 0;
+        int next = 0;
+
+        for (int y = fromY; y <= toY; y++)
+        {
+            coverage.Clear();
+
+            for (int s = 0; s < subSamples; s++)
+            {
+                float sampleY = y + (s + 0.5f) / subSamples;
+                while (next < edges.Length && edges[next].Top <= sampleY)
+                    active[activeCount++] = next++;
+
+                int crossingCount = 0;
+                for (int i = 0; i < activeCount;)
+                {
+                    ref readonly var edge = ref edges[active[i]];
+                    if (sampleY >= edge.Bottom)
+                    {
+                        // Passed for good: the last active edge takes its place and is looked at next.
+                        active[i] = active[--activeCount];
+                        continue;
+                    }
+
+                    float t = (sampleY - edge.From.Y) / edge.DeltaY;
+                    float x = edge.From.X + t * edge.DeltaX;
+                    int slot = crossingCount++;
+                    for (; slot > 0 && crossings[slot - 1] > x; slot--)
+                    {
+                        crossings[slot] = crossings[slot - 1];
+                        directions[slot] = directions[slot - 1];
+                    }
+
+                    crossings[slot] = x;
+                    directions[slot] = edge.Direction;
+                    i++;
+                }
+
+                int winding = 0;
+                for (int i = 0; i < crossingCount - 1; i++)
+                {
+                    winding += directions[i];
+                    if (winding != 0)
+                        AccumulateGlyphSpan(coverage, minX, crossings[i], crossings[i + 1], 1f / subSamples);
+                }
+            }
+
+            for (int i = 0; i < width; i++)
+            {
+                float cov = coverage[i];
+                if (cov <= 0f)
+                    continue;
+                if (cov > 1f)
+                    cov = 1f;
+
+                int x = minX + i;
+                if (!allVisible && !IsVisible(x, y))
+                    continue;
+
+                byte a = (byte)Math.Clamp((int)Math.Round(color.A * cov), 0, 255);
+                BlendPixel(target, x, y, new BColor(color.R, color.G, color.B, a));
+            }
+        }
+    }
+
+    private static void AccumulateGlyphSpan(Span<float> coverage, int minX, float spanStart, float spanEnd, float weight)
     {
         if (spanEnd <= spanStart)
             return;
