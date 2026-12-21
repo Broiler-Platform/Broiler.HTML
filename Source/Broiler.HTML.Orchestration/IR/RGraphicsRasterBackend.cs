@@ -29,10 +29,11 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         // take them, and then the same loop runs here on this thread. Deciding before anything is
         // drawn is the contract — a primitive blends against what is already on the surface, so
         // there is no way to start tiled and finish sequentially.
-        if (TileParallelReplay.TryReplay(list, g, CanReplayInTiles(list), Replay))
+        using var gradients = new GradientTileCache();
+        if (TileParallelReplay.TryReplay(list, g, CanReplayInTiles(list), (items, tile) => Replay(items, tile, gradients)))
             return;
 
-        Replay(list, g);
+        Replay(list, g, gradients);
     }
 
     /// <summary>
@@ -61,7 +62,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         return true;
     }
 
-    private static void Replay(DisplayList list, BGraphics g)
+    private static void Replay(DisplayList list, BGraphics g, GradientTileCache gradients)
     {
         var culler = g as IBoundsCullingSurface;
 
@@ -89,7 +90,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                     RenderDrawTiledImage(g, tiled);
                     break;
                 case DrawTiledGradientItem tiledGrad:
-                    RenderDrawTiledGradient(g, tiledGrad);
+                    RenderDrawTiledGradient(g, tiledGrad, gradients);
                     break;
                 case DrawLineItem line:
                     RenderDrawLine(g, line);
@@ -871,28 +872,23 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         g.DrawImage(image, visibleDest, visibleSrc);
     }
 
-    private static void RenderDrawTiledGradient(BGraphics g, DrawTiledGradientItem item)
+    private static void RenderDrawTiledGradient(BGraphics g, DrawTiledGradientItem item, GradientTileCache gradients)
     {
         int tileW = (int)Math.Max(1, item.TileWidth);
         int tileH = (int)Math.Max(1, item.TileHeight);
         var fill = item.FillRect;
         var origin = item.TileOrigin;
 
-        if (item.Stops == null || item.Stops.Count == 0)
+        if (item.Stops is not { Count: > 0 } stops)
         {
             return; // No stops to render.
         }
 
-        var (colors, positions) = ExpandGradientStops(item.Stops, item.InterpolationSpace);
-
-        using var tileImage = item.IsConic
-            ? g.CreateConicGradientTile(tileW, tileH, colors, positions, item.CenterX, item.CenterY, item.FromAngle)
-            : item.IsRadial
-                ? g.CreateRadialGradientTile(tileW, tileH, colors, positions, item.CenterX, item.CenterY)
-                : g.CreateLinearGradientTile(tileW, tileH, colors, positions, item.Angle);
+        var tileImage = gradients.Get(item, tileW, tileH, () => CreateGradientTile(g, item, stops, tileW, tileH), out bool isKept);
         if (tileImage == null)
             return;
 
+        using var ownTile = isKept ? null : tileImage;
         var srcRect = new RectangleF(0, 0, tileW, tileH);
 
         // Clip to the element's fill area.
@@ -934,6 +930,16 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         }
 
         g.PopClip();
+    }
+
+    private static BImage? CreateGradientTile(BGraphics g, DrawTiledGradientItem item, IReadOnlyList<GradientStop> stops, int width, int height)
+    {
+        var (colors, positions) = ExpandGradientStops(stops, item.InterpolationSpace);
+        return item.IsConic
+            ? g.CreateConicGradientTile(width, height, colors, positions, item.CenterX, item.CenterY, item.FromAngle)
+            : item.IsRadial
+                ? g.CreateRadialGradientTile(width, height, colors, positions, item.CenterX, item.CenterY)
+                : g.CreateLinearGradientTile(width, height, colors, positions, item.Angle);
     }
 
     private static (BColor[] colors, float[] positions) ExpandGradientStops(IReadOnlyList<GradientStop> stops, string interpolationSpace)
