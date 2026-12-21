@@ -295,7 +295,7 @@ internal sealed class TrueTypeTextShaper : ITextShaper
     public bool TryDrawString(BCanvas canvas, FontAdapter font, string text, BColor color, PointF point, float glyphRotationDeg = 0f)
     {
         if (!string.IsNullOrEmpty(text) && TryGetFont(font, out var ttf, out float scale)
-            && !IsRunBelowOrAboveTheClip(canvas, ttf, scale, point))
+            && (glyphRotationDeg != 0f || !IsRunBelowOrAboveTheClip(canvas, ttf, scale, point)))
         {
             DrawGlyphs(canvas, ttf, scale, LayoutBaseline(font), text, new BColor(color.R, color.G, color.B, color.A), point, font.FontFeatures, glyphRotationDeg);
         }
@@ -332,8 +332,12 @@ internal sealed class TrueTypeTextShaper : ITextShaper
     /// placed at the top of an em box and every glyph is drawn between the font's ascender and its
     /// descender, so the run's row range is two multiplications away — while its column range needs
     /// the advances of every glyph in it, which is most of the work the test is trying to avoid. One
-    /// em of slack above and below covers a glyph that overshoots its own metrics, and the em box a
-    /// rotated glyph (vertical writing mode) turns inside.
+    /// em of slack above and below covers a glyph that overshoots its own metrics.
+    /// </para>
+    /// <para>
+    /// <b>Only for a run that lies along its row.</b> One whose glyphs are turned (vertical writing
+    /// mode) runs down the page, so its row range is the one that costs the advances. Judged by its
+    /// first em, it lost whatever reached further down than that into another tile.
     /// </para>
     /// <para>
     /// <b>Why it is worth a test at all.</b> A document is normally much taller than its viewport
