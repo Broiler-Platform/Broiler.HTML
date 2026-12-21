@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Broiler.Media;
 using Broiler.Media.Image;
 using Broiler.Media.Image.Managed;
@@ -61,15 +62,22 @@ public sealed class BBitmap : IDisposable
 
     internal void ErasePixels(BColor color)
     {
-        for (int i = 0; i < _pixels.Length; i += 4)
-        {
-            _pixels[i] = color.R;
-            _pixels[i + 1] = color.G;
-            _pixels[i + 2] = color.B;
-            _pixels[i + 3] = color.A;
-        }
-
+        Fill(_pixels, color);
         _compatSurface.Clear(color);
+    }
+
+    /// <summary>
+    /// Writes one colour from column <paramref name="fromX"/> to column <paramref name="toX"/> of a row,
+    /// both included. Only while <see cref="SupportsConcurrentPixelWrites"/>: it does not mirror into the
+    /// compat surface as <see cref="SetPixel"/> does.
+    /// </summary>
+    internal void FillRow(int y, int fromX, int toX, BColor color) =>
+        Fill(_pixels.AsSpan(GetPixelIndex(fromX, y), (toX - fromX + 1) * 4), color);
+
+    private static void Fill(Span<byte> rgba, BColor color)
+    {
+        ReadOnlySpan<byte> pixel = [color.R, color.G, color.B, color.A];
+        MemoryMarshal.Cast<byte, uint>(rgba).Fill(MemoryMarshal.Read<uint>(pixel));
     }
 
     internal void Erase(BColor color) => Clear(color);

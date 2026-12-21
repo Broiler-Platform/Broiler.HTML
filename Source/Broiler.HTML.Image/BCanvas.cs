@@ -297,19 +297,26 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         int minY = (int)Math.Floor(translated.Top);
         int maxX = (int)Math.Ceiling(translated.Right) - 1;
         int maxY = (int)Math.Ceiling(translated.Bottom) - 1;
-        if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
+        if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
             return;
 
+        bool fillsRows = allVisible && color.A == 255 && target.SupportsConcurrentPixelWrites;
         ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
         {
             for (int y = fromY; y <= toY; y++)
             {
+                if (fillsRows)
+                {
+                    target.FillRow(y, minX, maxX, color);
+                    continue;
+                }
+
                 for (int x = minX; x <= maxX; x++)
                 {
-                    if (!IsVisible(x, y))
+                    if (!allVisible && !IsVisible(x, y))
                         continue;
 
-                    BlendPixel(CurrentTarget, x, y, color, blendMode: "normal");
+                    BlendPixel(target, x, y, color);
                 }
             }
         });
@@ -346,7 +353,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         int minY = (int)Math.Floor(Math.Min(p1.Y, p2.Y) - radius);
         int maxX = (int)Math.Ceiling(Math.Max(p1.X, p2.X) + radius);
         int maxY = (int)Math.Ceiling(Math.Max(p1.Y, p2.Y) + radius);
-        if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
+        if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
             return;
 
         ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
@@ -355,12 +362,12 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
             {
                 for (int x = minX; x <= maxX; x++)
                 {
-                    if (!IsVisible(x, y))
+                    if (!allVisible && !IsVisible(x, y))
                         continue;
 
                     float distance = DistanceToSegment(x + 0.5f, y + 0.5f, p1, p2);
                     if (distance <= radius)
-                        BlendPixel(CurrentTarget, x, y, color, blendMode: "normal");
+                        BlendPixel(target, x, y, color);
                 }
             }
         });
@@ -400,7 +407,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         int startY = (int)Math.Floor(minY);
         int endX = (int)Math.Ceiling(maxX);
         int endY = (int)Math.Ceiling(maxY);
-        if (!NarrowToClip(ref startX, ref startY, ref endX, ref endY))
+        if (!BeginPrimitive(ref startX, ref startY, ref endX, ref endY, out var target, out bool allVisible))
             return;
 
         // A border side's mitres are anti-aliased; its own axis-aligned edges, and every other
@@ -416,13 +423,13 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
             {
                 for (int x = startX; x <= endX; x++)
                 {
-                    if (!IsVisible(x, y))
+                    if (!allVisible && !IsVisible(x, y))
                         continue;
 
                     if (!antialias)
                     {
                         if (ContainsPolygonPoint(translated, x + 0.5f, y + 0.5f))
-                            BlendPixel(CurrentTarget, x, y, color, blendMode: "normal");
+                            BlendPixel(target, x, y, color);
                         continue;
                     }
 
@@ -435,7 +442,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
                         : BColor.FromArgb((byte)Math.Clamp((int)Math.Round(color.A * coverage), 0, 255),
                             color.R, color.G, color.B);
                     if (covered.A > 0)
-                        BlendPixel(CurrentTarget, x, y, covered, blendMode: "normal");
+                        BlendPixel(target, x, y, covered);
                 }
             }
         });
@@ -488,7 +495,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         int minY = (int)Math.Floor(minYf);
         int maxX = (int)Math.Ceiling(maxXf);
         int maxY = (int)Math.Ceiling(maxYf);
-        if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
+        if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
             return;
 
         const int subSamples = 4;
@@ -557,14 +564,14 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
                         cov = 1f;
 
                     int x = minX + i;
-                    if (!IsVisible(x, y))
+                    if (!allVisible && !IsVisible(x, y))
                         continue;
 
                     byte a = (byte)Math.Clamp((int)Math.Round(color.A * cov), 0, 255);
                     if (a == 0)
                         continue;
 
-                    BlendPixel(CurrentTarget, x, y, new BColor(color.R, color.G, color.B, a), blendMode: "normal");
+                    BlendPixel(target, x, y, new BColor(color.R, color.G, color.B, a));
                 }
             }
         });
@@ -626,7 +633,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         int startY = (int)Math.Floor(translatedDest.Top);
         int endX = (int)Math.Ceiling(translatedDest.Right) - 1;
         int endY = (int)Math.Ceiling(translatedDest.Bottom) - 1;
-        if (!NarrowToClip(ref startX, ref startY, ref endX, ref endY))
+        if (!BeginPrimitive(ref startX, ref startY, ref endX, ref endY, out var target, out bool allVisible))
             return;
 
         bool flipX = FlipX;
@@ -646,7 +653,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
             {
                 for (int x = startX; x <= endX; x++)
                 {
-                    if (!IsVisible(x, y))
+                    if (!allVisible && !IsVisible(x, y))
                         continue;
 
                     float normalizedX = ((x + 0.5f) - translatedDest.Left) / translatedDest.Width;
@@ -676,7 +683,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
                         sample = source.GetPixel(srcX, srcY);
                     }
 
-                    BlendPixel(CurrentTarget, x, y, sample, blendMode: "normal");
+                    BlendPixel(target, x, y, sample);
                 }
             }
         });
@@ -750,43 +757,41 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         int minY = (int)Math.Floor(translatedDest.Top);
         int maxX = (int)Math.Ceiling(translatedDest.Right) - 1;
         int maxY = (int)Math.Ceiling(translatedDest.Bottom) - 1;
-        if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
+        if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
             return;
 
+        // The tile phase runs along the element's own axes. A mirrored axis reverses the offset from
+        // the tile origin, which mirrors both the tiling order and the tile's own content — reading
+        // the source at the local coordinate does both. The source column depends on x alone, so it
+        // is worked out once for all rows.
         bool flipX = FlipX;
         bool flipY = FlipY;
+        var srcColumns = new int[maxX - minX + 1];
+        for (int x = minX; x <= maxX; x++)
+        {
+            float phaseX = x + 0.5f - translatedOrigin.X;
+            srcColumns[x - minX] = Math.Clamp(
+                (int)Math.Floor(srcRect.Left + PositiveModulo(flipX ? -phaseX : phaseX, srcRect.Width)),
+                0,
+                source.Width - 1);
+        }
 
         ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
         {
             for (int y = fromY; y <= toY; y++)
             {
+                float phaseY = y + 0.5f - translatedOrigin.Y;
+                int srcY = Math.Clamp(
+                    (int)Math.Floor(srcRect.Top + PositiveModulo(flipY ? -phaseY : phaseY, srcRect.Height)),
+                    0,
+                    source.Height - 1);
+
                 for (int x = minX; x <= maxX; x++)
                 {
-                    if (!IsVisible(x, y))
+                    if (!allVisible && !IsVisible(x, y))
                         continue;
 
-                    float sampleX = x + 0.5f;
-                    float sampleY = y + 0.5f;
-
-                    // The tile phase runs along the element's own axes. A mirrored axis reverses
-                    // the offset from the tile origin, which mirrors both the tiling order and the
-                    // tile's own content — reading the source at the local coordinate does both.
-                    float phaseX = sampleX - translatedOrigin.X;
-                    float phaseY = sampleY - translatedOrigin.Y;
-                    if (flipX)
-                        phaseX = -phaseX;
-                    if (flipY)
-                        phaseY = -phaseY;
-
-                    int srcX = Math.Clamp(
-                        (int)Math.Floor(srcRect.Left + PositiveModulo(phaseX, srcRect.Width)),
-                        0,
-                        source.Width - 1);
-                    int srcY = Math.Clamp(
-                        (int)Math.Floor(srcRect.Top + PositiveModulo(phaseY, srcRect.Height)),
-                        0,
-                        source.Height - 1);
-                    BlendPixel(CurrentTarget, x, y, source.GetPixel(srcX, srcY), blendMode: "normal");
+                    BlendPixel(target, x, y, source.GetPixel(srcColumns[x - minX], srcY));
                 }
             }
         });
@@ -808,7 +813,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         int minY = (int)Math.Floor(translatedRect.Top);
         int maxX = (int)Math.Ceiling(translatedRect.Right) - 1;
         int maxY = (int)Math.Ceiling(translatedRect.Bottom) - 1;
-        if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
+        if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
             return;
         var normalizedPositions = NormalizeGradientPositions(colors.Count, positions);
         var (startPoint, endPoint) = GetGradientEndpoints(translatedRect, angle);
@@ -829,20 +834,31 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
             return;
         }
 
+        var ramp = AsArray(colors);
+
         ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
         {
+            // Every pixel of a row of a vertical gradient is at the same point of the ramp.
+            float sampledT = float.NaN;
+            BColor color = default;
+
             for (int y = fromY; y <= toY; y++)
             {
                 for (int x = minX; x <= maxX; x++)
                 {
-                    if (!IsVisible(x, y))
+                    if (!allVisible && !IsVisible(x, y))
                         continue;
 
                     float sampleX = x + 0.5f;
                     float sampleY = y + 0.5f;
-                    float t = (((sampleX - startPoint.X) * gradientX) + ((sampleY - startPoint.Y) * gradientY)) / gradientLengthSquared;
-                    var color = SampleGradientColor(colors, normalizedPositions, Math.Clamp(t, 0f, 1f));
-                    BlendPixel(CurrentTarget, x, y, color, blendMode: "normal");
+                    float t = Math.Clamp((((sampleX - startPoint.X) * gradientX) + ((sampleY - startPoint.Y) * gradientY)) / gradientLengthSquared, 0f, 1f);
+                    if (t != sampledT)
+                    {
+                        sampledT = t;
+                        color = SampleGradientColor(ramp, normalizedPositions, t);
+                    }
+
+                    BlendPixel(target, x, y, color);
                 }
             }
         });
@@ -871,7 +887,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         int minY = (int)Math.Floor(translatedRect.Top);
         int maxX = (int)Math.Ceiling(translatedRect.Right) - 1;
         int maxY = (int)Math.Ceiling(translatedRect.Bottom) - 1;
-        if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
+        if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
             return;
 
         var normalizedPositions = NormalizeGradientPositions(colors.Count, positions);
@@ -888,20 +904,22 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         if (rx <= 0 || ry <= 0)
             return;
 
+        var ramp = AsArray(colors);
+
         ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
         {
             for (int y = fromY; y <= toY; y++)
             {
                 for (int x = minX; x <= maxX; x++)
                 {
-                    if (!IsVisible(x, y))
+                    if (!allVisible && !IsVisible(x, y))
                         continue;
 
                     float dx = (x + 0.5f - cx) / rx;
                     float dy = (y + 0.5f - cy) / ry;
                     float t = Math.Clamp((float)Math.Sqrt((dx * dx) + (dy * dy)), 0f, 1f);
-                    var color = SampleGradientColor(colors, normalizedPositions, t);
-                    BlendPixel(CurrentTarget, x, y, color, blendMode: "normal");
+                    var color = SampleGradientColor(ramp, normalizedPositions, t);
+                    BlendPixel(target, x, y, color);
                 }
             }
         });
@@ -931,7 +949,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         int minY = (int)Math.Floor(translatedRect.Top);
         int maxX = (int)Math.Ceiling(translatedRect.Right) - 1;
         int maxY = (int)Math.Ceiling(translatedRect.Bottom) - 1;
-        if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
+        if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
             return;
 
         var normalizedPositions = NormalizeGradientPositions(colors.Count, positions);
@@ -943,6 +961,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
 
         bool flipX = FlipX;
         bool flipY = FlipY;
+        var ramp = AsArray(colors);
 
         ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
         {
@@ -950,7 +969,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
             {
                 for (int x = minX; x <= maxX; x++)
                 {
-                    if (!IsVisible(x, y))
+                    if (!allVisible && !IsVisible(x, y))
                         continue;
 
                     float dx = x + 0.5f - cx;
@@ -968,15 +987,15 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
                     float angleDeg = (float)(Math.Atan2(dx, -dy) * 180.0 / Math.PI);
                     float t = PositiveModulo(angleDeg - fromAngleDeg, 360f) / 360f;
 
-                    var color = SampleGradientColor(colors, normalizedPositions, t);
-                    BlendPixel(CurrentTarget, x, y, color, blendMode: "normal");
+                    var color = SampleGradientColor(ramp, normalizedPositions, t);
+                    BlendPixel(target, x, y, color);
                 }
             }
         });
     }
 
     public void SaveOpacityLayer(float opacity) => _layerStack.Push(new LayerState(
-            new BBitmap(_rootBitmap.Width, _rootBitmap.Height), opacity, "normal", CurrentClipBounds));
+            new BBitmap(_rootBitmap.Width, _rootBitmap.Height), opacity, PixelBlend.Normal, CurrentClipBounds));
 
     public void RestoreOpacityLayer()
     {
@@ -988,7 +1007,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
     }
 
     public void SaveFilterLayer(string filter) => _layerStack.Push(new LayerState(
-            new BBitmap(_rootBitmap.Width, _rootBitmap.Height), 1f, "normal", CurrentClipBounds, ColorFilter.Parse(filter)));
+            new BBitmap(_rootBitmap.Width, _rootBitmap.Height), 1f, PixelBlend.Normal, CurrentClipBounds, ColorFilter.Parse(filter)));
 
     public void RestoreFilterLayer()
     {
@@ -1000,7 +1019,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
     }
 
     public void SaveBlendLayer(string blendMode) => _layerStack.Push(new LayerState(
-            new BBitmap(_rootBitmap.Width, _rootBitmap.Height), 1f, blendMode ?? "normal", CurrentClipBounds));
+            new BBitmap(_rootBitmap.Width, _rootBitmap.Height), 1f, ParseBlendMode(blendMode), CurrentClipBounds));
 
     public void RestoreBlendLayer()
     {
@@ -1048,7 +1067,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         AddClip(ClipOperation.Include(reachable));
 
         _layerStack.Push(new LayerState(
-            new BBitmap(_rootBitmap.Width, _rootBitmap.Height), 1f, "normal", reachable, null, warp,
+            new BBitmap(_rootBitmap.Width, _rootBitmap.Height), 1f, PixelBlend.Normal, reachable, null, warp,
             suspendedClips, suspendedBounds));
         return true;
     }
@@ -1169,6 +1188,75 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         }
 
         return minX <= maxX && minY <= maxY;
+    }
+
+    /// <summary>
+    /// Narrows a primitive's box to the pixels it may write and settles, once for all of them, what
+    /// they are drawn into. Returns <see langword="false"/> when nothing is left to draw.
+    /// </summary>
+    /// <param name="allVisible">
+    /// Whether every pixel left in the box is visible, so the primitive need not ask
+    /// <see cref="IsVisible"/> about each. True under a clip of nothing but plain rectangles.
+    /// </param>
+    private bool BeginPrimitive(ref int minX, ref int minY, ref int maxX, ref int maxY, out BBitmap target, out bool allVisible)
+    {
+        target = CurrentTarget;
+        allVisible = false;
+        if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
+            return false;
+
+        if (!ClipIsRectangular())
+            return true;
+
+        // The visible pixels of a rectangular clip are themselves a box: a column is visible or not
+        // whatever the row, and the visible columns are adjacent. Trimming the columns and rows that
+        // fail at the edges therefore leaves exactly the pixels IsVisible accepts.
+        while (minX <= maxX && !IsColumnVisible(minX)) minX++;
+        while (minX <= maxX && !IsColumnVisible(maxX)) maxX--;
+        while (minY <= maxY && !IsRowVisible(minY)) minY++;
+        while (minY <= maxY && !IsRowVisible(maxY)) maxY--;
+
+        allVisible = true;
+        return minX <= maxX && minY <= maxY;
+    }
+
+    private bool ClipIsRectangular()
+    {
+        foreach (var operation in _clipOperations)
+        {
+            if (operation.IsExclude || operation.IsRounded || operation.Polygon is not null)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>The horizontal half of <see cref="RectangleF.Contains(float, float)"/>, for every clip rectangle.</summary>
+    private bool IsColumnVisible(int x)
+    {
+        float sampleX = x + 0.5f;
+        foreach (var operation in _clipOperations)
+        {
+            var rect = operation.Rect;
+            if (!(rect.X <= sampleX && sampleX < rect.X + rect.Width))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>The vertical half of <see cref="RectangleF.Contains(float, float)"/>, for every clip rectangle.</summary>
+    private bool IsRowVisible(int y)
+    {
+        float sampleY = y + 0.5f;
+        foreach (var operation in _clipOperations)
+        {
+            var rect = operation.Rect;
+            if (!(rect.Y <= sampleY && sampleY < rect.Y + rect.Height))
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -1373,8 +1461,39 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         return new BColor(color.R, color.G, color.B, alpha);
     }
 
-    private static void BlendPixel(BBitmap bitmap, int x, int y, BColor source, string blendMode)
+    /// <summary>The blend modes the canvas models. Any other mode draws as <see cref="Normal"/>.</summary>
+    private enum PixelBlend : byte { Normal, Multiply, Screen, Darken, Lighten, Overlay, Difference, PlusLighter }
+
+    private static PixelBlend ParseBlendMode(string? blendMode) => blendMode?.ToLowerInvariant() switch
     {
+        "multiply" => PixelBlend.Multiply,
+        "screen" => PixelBlend.Screen,
+        "darken" => PixelBlend.Darken,
+        "lighten" => PixelBlend.Lighten,
+        "overlay" => PixelBlend.Overlay,
+        "difference" => PixelBlend.Difference,
+        "plus-lighter" => PixelBlend.PlusLighter,
+        _ => PixelBlend.Normal,
+    };
+
+    /// <summary>Composites a pixel in the <c>normal</c> mode, whose blend result is the source itself.</summary>
+    private static void BlendPixel(BBitmap bitmap, int x, int y, BColor source)
+    {
+        if (source.A == 0)
+            return;
+
+        // An opaque source hides whatever is under it.
+        bitmap.SetPixel(x, y, source.A == 255 ? source : CompositeSourceOver(source, bitmap.GetPixel(x, y)));
+    }
+
+    private static void BlendPixel(BBitmap bitmap, int x, int y, BColor source, PixelBlend blendMode)
+    {
+        if (blendMode == PixelBlend.Normal)
+        {
+            BlendPixel(bitmap, x, y, source);
+            return;
+        }
+
         if (source.A == 0)
             return;
 
@@ -1385,8 +1504,8 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
 
     // Compositing and Blending 1 §5: a blend result only counts as far as there is a backdrop,
     // Cs' = (1 - αb)·Cs + αb·B(Cb, Cs). ApplyBlendMode computes B from the backdrop's colour
-    // whatever its alpha, so over a transparent layer `multiply` blended with black. For the
-    // "normal" mode B is the source itself, and an opaque backdrop keeps the result unchanged.
+    // whatever its alpha, so over a transparent layer `multiply` blended with black. An opaque
+    // backdrop keeps the result unchanged.
     private static BColor MixWithBackdropAlpha(BColor source, BColor blended, byte backdropAlpha)
     {
         if (backdropAlpha == 255)
@@ -1404,74 +1523,26 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
             source.A);
     }
 
-    private static BColor ApplyBlendMode(BColor source, BColor destination, string blendMode)
+    private static BColor ApplyBlendMode(BColor source, BColor destination, PixelBlend blendMode) =>
+        new(
+            BlendChannel(source.R, destination.R, blendMode),
+            BlendChannel(source.G, destination.G, blendMode),
+            BlendChannel(source.B, destination.B, blendMode),
+            source.A);
+
+    /// <summary>B(Cb, Cs) of Compositing and Blending 1 §10.1 for one channel; every mode here is separable.</summary>
+    private static byte BlendChannel(byte source, byte destination, PixelBlend blendMode) => blendMode switch
     {
-        if (string.Equals(blendMode, "multiply", StringComparison.OrdinalIgnoreCase))
-        {
-            return new BColor(
-                // +127 is the integer equivalent of adding 0.5 before dividing by 255.
-                (byte)((source.R * destination.R + 127) / 255),
-                (byte)((source.G * destination.G + 127) / 255),
-                (byte)((source.B * destination.B + 127) / 255),
-                source.A);
-        }
-
-        if (string.Equals(blendMode, "screen", StringComparison.OrdinalIgnoreCase))
-        {
-            return new BColor(
-                (byte)(255 - (((255 - source.R) * (255 - destination.R) + 127) / 255)),
-                (byte)(255 - (((255 - source.G) * (255 - destination.G) + 127) / 255)),
-                (byte)(255 - (((255 - source.B) * (255 - destination.B) + 127) / 255)),
-                source.A);
-        }
-
-        if (string.Equals(blendMode, "darken", StringComparison.OrdinalIgnoreCase))
-        {
-            return new BColor(
-                Math.Min(source.R, destination.R),
-                Math.Min(source.G, destination.G),
-                Math.Min(source.B, destination.B),
-                source.A);
-        }
-
-        if (string.Equals(blendMode, "lighten", StringComparison.OrdinalIgnoreCase))
-        {
-            return new BColor(
-                Math.Max(source.R, destination.R),
-                Math.Max(source.G, destination.G),
-                Math.Max(source.B, destination.B),
-                source.A);
-        }
-
-        if (string.Equals(blendMode, "overlay", StringComparison.OrdinalIgnoreCase))
-        {
-            return new BColor(
-                OverlayChannel(source.R, destination.R),
-                OverlayChannel(source.G, destination.G),
-                OverlayChannel(source.B, destination.B),
-                source.A);
-        }
-
-        if (string.Equals(blendMode, "difference", StringComparison.OrdinalIgnoreCase))
-        {
-            return new BColor(
-                (byte)Math.Abs(source.R - destination.R),
-                (byte)Math.Abs(source.G - destination.G),
-                (byte)Math.Abs(source.B - destination.B),
-                source.A);
-        }
-
-        if (string.Equals(blendMode, "plus-lighter", StringComparison.OrdinalIgnoreCase))
-        {
-            return new BColor(
-                AdditiveClampChannel(source.R, destination.R),
-                AdditiveClampChannel(source.G, destination.G),
-                AdditiveClampChannel(source.B, destination.B),
-                source.A);
-        }
-
-        return source;
-    }
+        // +127 is the integer equivalent of adding 0.5 before dividing by 255.
+        PixelBlend.Multiply => (byte)((source * destination + 127) / 255),
+        PixelBlend.Screen => (byte)(255 - (((255 - source) * (255 - destination) + 127) / 255)),
+        PixelBlend.Darken => Math.Min(source, destination),
+        PixelBlend.Lighten => Math.Max(source, destination),
+        PixelBlend.Overlay => OverlayChannel(source, destination),
+        PixelBlend.Difference => (byte)Math.Abs(source - destination),
+        PixelBlend.PlusLighter => (byte)Math.Min(255, source + destination),
+        _ => source,
+    };
 
     private static float[] NormalizeGradientPositions(int colorCount, IReadOnlyList<float>? positions)
     {
@@ -1516,12 +1587,14 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
             new PointF(cx + (sin * halfLen), cy - (cos * halfLen)));
     }
 
-    private static BColor SampleGradientColor(IReadOnlyList<BColor> colors, IReadOnlyList<float> positions, float t)
+    private static BColor[] AsArray(IReadOnlyList<BColor> colors) => colors as BColor[] ?? [.. colors];
+
+    private static BColor SampleGradientColor(BColor[] colors, float[] positions, float t)
     {
         if (t <= positions[0])
             return colors[0];
 
-        for (int i = 1; i < colors.Count; i++)
+        for (int i = 1; i < colors.Length; i++)
         {
             if (t > positions[i])
                 continue;
@@ -1590,9 +1663,6 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
             255);
     }
 
-    private static byte AdditiveClampChannel(byte source, byte destination) =>
-        (byte)Math.Min(255, source + destination);
-
     private static float DistanceToSegment(float px, float py, PointF start, PointF end)
     {
         float dx = end.X - start.X;
@@ -1645,7 +1715,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
     /// walk that box instead of the whole surface. Captured at push rather than read at composite so
     /// the bound holds even if the display list left the clip stack unbalanced.
     /// </param>
-    private sealed record LayerState(BBitmap Bitmap, float Opacity, string BlendMode, RectangleF? ContentBounds,
+    private sealed record LayerState(BBitmap Bitmap, float Opacity, PixelBlend BlendMode, RectangleF? ContentBounds,
         ColorFilter? Filter = null, AffineLayerMap? Warp = null, List<ClipOperation>? SuspendedClipOperations = null,
         List<RectangleF>? SuspendedClipBounds = null);
 
