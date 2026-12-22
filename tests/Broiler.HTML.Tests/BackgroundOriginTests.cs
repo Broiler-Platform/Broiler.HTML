@@ -289,6 +289,20 @@ public sealed class BackgroundOriginTests
         Assert.Equal((border, 120 - (2 * border)), (Tile(container).X, Tile(container).Width));
     }
 
+    /// <summary>The border of a table row is not drawn. Its background lies inside of it all the same, as in Chromium.</summary>
+    [Theory]
+    [InlineData("tr", 4, 4, 172, 32)]
+    [InlineData("tbody", 4, 4, 172, 72)]
+    public void So_It_Does_In_The_Rows_Of_A_Table(string part, float x, float y, float width, float height)
+    {
+        const string Cell = "<td style=\"width:90px;height:40px;padding:0\"></td>";
+        using var container = TiledPaint.Lay(
+            $"<style>{part}.own {{ border:4px solid #888; background-image:radial-gradient(gold,#246) }}</style>" +
+            $"<table style=\"border-spacing:0\"><tbody class=\"own\"><tr class=\"own\">{Cell}{Cell}</tr><tr>{Cell}{Cell}</tr></tbody></table>", Width, Height);
+
+        Assert.Equal(new RectangleF(x, y, width, height), Tile(container));
+    }
+
     /// <summary>A text through which it shows says where it lies, for who fills a text with one gradient and no more.</summary>
     [Fact]
     public void A_Text_Knows_The_Box_As_Well()

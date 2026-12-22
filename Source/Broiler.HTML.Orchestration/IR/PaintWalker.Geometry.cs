@@ -194,12 +194,13 @@ internal static partial class PaintWalker
 
     /// <summary>
     /// Whether a box's borders hide all that is under them. The gaps of a dashed one show it, and so does the one
-    /// that a legend leaves in the border of a fieldset.
+    /// that a legend leaves in the border of a fieldset. That of a table row or column is not drawn at all.
     /// </summary>
     private static bool HidesWhatIsUnderBorder(Fragment fragment)
     {
         var (style, border) = (fragment.Style, fragment.Border);
-        return Hides(style.BorderTopStyle, border.Top, style.ActualBorderTopColor)
+        return !TableTrack.IsOne(fragment)
+            && Hides(style.BorderTopStyle, border.Top, style.ActualBorderTopColor)
             && Hides(style.BorderRightStyle, border.Right, style.ActualBorderRightColor)
             && Hides(style.BorderBottomStyle, border.Bottom, style.ActualBorderBottomColor)
             && Hides(style.BorderLeftStyle, border.Left, style.ActualBorderLeftColor)
