@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Broiler.Graphics.Color;
+using Broiler.HTML.Core.Utils;
 
 namespace Broiler.HTML.Image;
 
@@ -131,20 +132,12 @@ internal sealed partial class ColorFilter
 
     private static float ParseAngleRadians(string arg)
     {
-        if (arg.Length == 0 || arg == "0")
-            return 0f;
+        if (CssAngle.TryParseRadians(arg, out float radians))
+            return radians;
 
-        (string suffix, float perUnit) = arg switch
-        {
-            _ when arg.EndsWith("rad", StringComparison.OrdinalIgnoreCase) => ("rad", 1f),
-            _ when arg.EndsWith("grad", StringComparison.OrdinalIgnoreCase) => ("grad", MathF.PI / 200f),
-            _ when arg.EndsWith("turn", StringComparison.OrdinalIgnoreCase) => ("turn", MathF.PI * 2f),
-            _ when arg.EndsWith("deg", StringComparison.OrdinalIgnoreCase) => ("deg", MathF.PI / 180f),
-            _ => ("", MathF.PI / 180f),
-        };
-
-        return float.TryParse(arg.AsSpan(0, arg.Length - suffix.Length), NumberStyles.Float, CultureInfo.InvariantCulture, out var n)
-            ? n * perUnit
+        // A number without a unit is taken for degrees.
+        return float.TryParse(arg, NumberStyles.Float, CultureInfo.InvariantCulture, out float degrees)
+            ? degrees * MathF.PI / 180f
             : 0f;
     }
 

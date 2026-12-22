@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using Broiler.HTML.Core.Utils;
 using Broiler.Layout.IR;
 using static Broiler.Layout.IR.FragmentQuery;
 using Broiler.Graphics;
@@ -239,7 +240,7 @@ internal static partial class PaintWalker
 
                 if (fromPart.StartsWith("from ", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (TryParseAngleDegrees(fromPart[5..].Trim(), out float fromDeg))
+                    if (CssAngle.TryParseDegrees(fromPart[5..].Trim(), out float fromDeg))
                         info.FromAngle = fromDeg;
                 }
 
@@ -305,22 +306,9 @@ internal static partial class PaintWalker
                     info.Angle = ParseCssDirection(angleToken);
                     colorStartIdx = 1;
                 }
-                else if (angleToken.EndsWith("deg", StringComparison.OrdinalIgnoreCase))
+                else if (CssAngle.TryParseDegrees(angleToken, out float degrees))
                 {
-                    if (float.TryParse(angleToken.AsSpan(0, angleToken.Length - 3), NumberStyles.Float, CultureInfo.InvariantCulture, out float deg))
-                        info.Angle = deg;
-                    colorStartIdx = 1;
-                }
-                else if (angleToken.EndsWith("turn", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (float.TryParse(angleToken.AsSpan(0, angleToken.Length - 4), NumberStyles.Float, CultureInfo.InvariantCulture, out float turn))
-                        info.Angle = turn * 360f;
-                    colorStartIdx = 1;
-                }
-                else if (angleToken.EndsWith("rad", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (float.TryParse(angleToken.AsSpan(0, angleToken.Length - 3), NumberStyles.Float, CultureInfo.InvariantCulture, out float rad))
-                        info.Angle = (float)(rad * 180.0 / Math.PI);
+                    info.Angle = degrees;
                     colorStartIdx = 1;
                 }
             }
@@ -504,56 +492,6 @@ internal static partial class PaintWalker
     }
 
     /// <summary>
-    /// Parses a CSS angle token (e.g. <c>-90deg</c>, <c>0.25turn</c>,
-    /// <c>1.5rad</c>, <c>100grad</c>, or a bare <c>0</c>) into degrees.
-    /// </summary>
-    private static bool TryParseAngleDegrees(string token, out float degrees)
-    {
-        degrees = 0f;
-        token = token.Trim();
-        if (string.IsNullOrEmpty(token))
-            return false;
-
-        if (token == "0")
-            return true;
-
-        if (token.EndsWith("deg", StringComparison.OrdinalIgnoreCase))
-            return float.TryParse(token.AsSpan(0, token.Length - 3), NumberStyles.Float, CultureInfo.InvariantCulture, out degrees);
-
-        if (token.EndsWith("grad", StringComparison.OrdinalIgnoreCase))
-        {
-            if (float.TryParse(token.AsSpan(0, token.Length - 4), NumberStyles.Float, CultureInfo.InvariantCulture, out float grad))
-            {
-                degrees = grad * 0.9f; // 400grad == 360deg
-                return true;
-            }
-            return false;
-        }
-
-        if (token.EndsWith("turn", StringComparison.OrdinalIgnoreCase))
-        {
-            if (float.TryParse(token.AsSpan(0, token.Length - 4), NumberStyles.Float, CultureInfo.InvariantCulture, out float turn))
-            {
-                degrees = turn * 360f;
-                return true;
-            }
-            return false;
-        }
-
-        if (token.EndsWith("rad", StringComparison.OrdinalIgnoreCase))
-        {
-            if (float.TryParse(token.AsSpan(0, token.Length - 3), NumberStyles.Float, CultureInfo.InvariantCulture, out float rad))
-            {
-                degrees = (float)(rad * 180.0 / Math.PI);
-                return true;
-            }
-            return false;
-        }
-
-        return false;
-    }
-
-    /// <summary>
     /// CSS Images 4 §3.3: Parses the colour stops of a conic gradient.  Each
     /// stop position is an <c>&lt;angle&gt;</c> or <c>&lt;percentage&gt;</c>
     /// expressed as a fraction of a full turn (0.0–1.0).  Double-position
@@ -655,7 +593,7 @@ internal static partial class PaintWalker
             return false;
         }
 
-        if (TryParseAngleDegrees(token, out float deg))
+        if (CssAngle.TryParseDegrees(token, out float deg))
         {
             fraction = deg / 360f;
             return true;

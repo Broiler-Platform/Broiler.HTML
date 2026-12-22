@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using Broiler.HTML.Core.Utils;
 
 
 namespace Broiler.HTML.Orchestration.IR;
@@ -244,29 +245,8 @@ internal static partial class PaintWalker
         string p, RectangleF bounds, int argIndex, bool percentageIsRatio, out float result)
     {
         result = 0;
-        if (p.EndsWith("deg", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!float.TryParse(p.AsSpan(0, p.Length - 3), NumberStyles.Float, CultureInfo.InvariantCulture, out float deg))
-                return false;
-            result = deg * MathF.PI / 180f;
+        if (CssAngle.TryParseRadians(p, out result))
             return true;
-        }
-        if (p.EndsWith("rad", StringComparison.OrdinalIgnoreCase))
-            return float.TryParse(p.AsSpan(0, p.Length - 3), NumberStyles.Float, CultureInfo.InvariantCulture, out result);
-        if (p.EndsWith("grad", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!float.TryParse(p.AsSpan(0, p.Length - 4), NumberStyles.Float, CultureInfo.InvariantCulture, out float grad))
-                return false;
-            result = grad * MathF.PI / 200f;
-            return true;
-        }
-        if (p.EndsWith("turn", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!float.TryParse(p.AsSpan(0, p.Length - 4), NumberStyles.Float, CultureInfo.InvariantCulture, out float turn))
-                return false;
-            result = turn * 2f * MathF.PI;
-            return true;
-        }
         if (p.EndsWith('%'))
         {
             if (!float.TryParse(p.AsSpan(0, p.Length - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out float pct))
