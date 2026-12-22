@@ -412,8 +412,8 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
     /// degrades this way.
     /// </para>
     /// <para>
-    /// The replay declines a layer (<see cref="HintNextLayerCanUseRaster"/>) only for a blend mode the
-    /// raster canvas does not model. It used to decline one for its <em>contents</em>: a transform, a
+    /// The replay asks for every layer it opens (<see cref="HintNextLayerCanUseRaster"/>). It used to
+    /// decline one for its <em>contents</em>: a transform, a
     /// dashed border or an SVG polygon anywhere inside was enough, however ordinary everything else in
     /// it. <c>duckduckgo.com</c> wraps its entire page in <c>#__next { isolation: isolate }</c> and has
     /// transforms under it, so the start page rendered as an empty white viewport; and once the contents
@@ -459,7 +459,7 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
     /// <summary>
     /// Opens the compositing group for a <c>mix-blend-mode</c>, and for the <c>normal</c>-blend
     /// group <c>isolation: isolate</c> emits. It is a real blend layer when the raster canvas can take
-    /// it and models the mode; otherwise the contents are drawn directly, unblended.
+    /// it; otherwise the contents are drawn directly, unblended.
     /// </summary>
     /// <remarks>
     /// See <see cref="SaveOpacityLayer"/> for why the compat fall-through this replaces lost the

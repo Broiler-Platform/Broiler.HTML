@@ -1058,7 +1058,7 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
 
     public void RestoreFilterLayer() => CloseLayer();
 
-    public void SaveBlendLayer(string blendMode) => OpenLayer(1f, ParseBlendMode(blendMode));
+    public void SaveBlendLayer(string blendMode) => OpenLayer(1f, PixelBlending.Parse(blendMode));
 
     public void RestoreBlendLayer() => CloseLayer();
 
@@ -1585,21 +1585,6 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         return new BColor(color.R, color.G, color.B, alpha);
     }
 
-    /// <summary>The blend modes the canvas models. Any other mode draws as <see cref="Normal"/>.</summary>
-    private enum PixelBlend : byte { Normal, Multiply, Screen, Darken, Lighten, Overlay, Difference, PlusLighter }
-
-    private static PixelBlend ParseBlendMode(string? blendMode) => blendMode?.ToLowerInvariant() switch
-    {
-        "multiply" => PixelBlend.Multiply,
-        "screen" => PixelBlend.Screen,
-        "darken" => PixelBlend.Darken,
-        "lighten" => PixelBlend.Lighten,
-        "overlay" => PixelBlend.Overlay,
-        "difference" => PixelBlend.Difference,
-        "plus-lighter" => PixelBlend.PlusLighter,
-        _ => PixelBlend.Normal,
-    };
-
     /// <summary>Composites a pixel in the <c>normal</c> mode, whose blend result is the source itself.</summary>
     private static void BlendPixel(BBitmap bitmap, int x, int y, BColor source)
     {
@@ -1622,12 +1607,12 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
             return;
 
         var destination = bitmap.GetPixel(x, y);
-        var blendedSource = MixWithBackdropAlpha(source, ApplyBlendMode(source, destination, blendMode), destination.A);
-        bitmap.SetPixel(x, y, CompositeSourceOver(blendedSource, destination));
+        var blendedSource = MixWithBackdropAlpha(source, PixelBlending.Blend(source, destination, blendMode), destination.A);
+        BlendPixel(bitmap, x, y, blendedSource);
     }
 
     // Compositing and Blending 1 §5: a blend result only counts as far as there is a backdrop,
-    // Cs' = (1 - αb)·Cs + αb·B(Cb, Cs). ApplyBlendMode computes B from the backdrop's colour
+    // Cs' = (1 - αb)·Cs + αb·B(Cb, Cs). PixelBlending computes B from the backdrop's colour
     // whatever its alpha, so over a transparent layer `multiply` blended with black. An opaque
     // backdrop keeps the result unchanged.
     private static BColor MixWithBackdropAlpha(BColor source, BColor blended, byte backdropAlpha)
@@ -1646,27 +1631,6 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
             (byte)((inverse * source.B + backdropAlpha * blended.B + 127) / 255),
             source.A);
     }
-
-    private static BColor ApplyBlendMode(BColor source, BColor destination, PixelBlend blendMode) =>
-        new(
-            BlendChannel(source.R, destination.R, blendMode),
-            BlendChannel(source.G, destination.G, blendMode),
-            BlendChannel(source.B, destination.B, blendMode),
-            source.A);
-
-    /// <summary>B(Cb, Cs) of Compositing and Blending 1 §10.1 for one channel; every mode here is separable.</summary>
-    private static byte BlendChannel(byte source, byte destination, PixelBlend blendMode) => blendMode switch
-    {
-        // +127 is the integer equivalent of adding 0.5 before dividing by 255.
-        PixelBlend.Multiply => (byte)((source * destination + 127) / 255),
-        PixelBlend.Screen => (byte)(255 - (((255 - source) * (255 - destination) + 127) / 255)),
-        PixelBlend.Darken => Math.Min(source, destination),
-        PixelBlend.Lighten => Math.Max(source, destination),
-        PixelBlend.Overlay => OverlayChannel(source, destination),
-        PixelBlend.Difference => (byte)Math.Abs(source - destination),
-        PixelBlend.PlusLighter => (byte)Math.Min(255, source + destination),
-        _ => source,
-    };
 
     private static float[] NormalizeGradientPositions(int colorCount, IReadOnlyList<float>? positions)
     {
@@ -1782,17 +1746,6 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
     {
         float value = (source * srcA + destination * dstA * (1f - srcA)) / outA;
         return (byte)Math.Clamp((int)Math.Round(value), 0, 255);
-    }
-
-    private static byte OverlayChannel(byte source, byte destination)
-    {
-        if (destination < 128)
-            return (byte)Math.Clamp((2 * source * destination + 127) / 255, 0, 255);
-
-        return (byte)Math.Clamp(
-            255 - ((2 * (255 - source) * (255 - destination) + 127) / 255),
-            0,
-            255);
     }
 
     private static float DistanceToSegment(float px, float py, PointF start, PointF end)

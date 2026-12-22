@@ -142,7 +142,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                     g.RestoreOpacityLayer();
                     break;
                 case BlendModeItem blendItem:
-                    g.HintNextLayerCanUseRaster(IsRasterBlendModeSupported(blendItem.Mode));
+                    g.HintNextLayerCanUseRaster(true);
                     g.SaveBlendLayer(blendItem.Mode);
                     break;
                 case RestoreBlendModeItem:
@@ -236,21 +236,6 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         return RectangleF.FromLTRB(
             rect.Left - margin, rect.Top - margin, rect.Right + margin, rect.Bottom + margin);
     }
-
-    /// <summary>
-    /// Whether the raster canvas models a blend mode. A group in any other mode (<c>hue</c>,
-    /// <c>color-dodge</c>, …) is drawn unblended.
-    /// </summary>
-    private static bool IsRasterBlendModeSupported(string? blendMode) =>
-        string.IsNullOrEmpty(blendMode)
-        || blendMode.Equals("normal", StringComparison.OrdinalIgnoreCase)
-        || blendMode.Equals("multiply", StringComparison.OrdinalIgnoreCase)
-        || blendMode.Equals("screen", StringComparison.OrdinalIgnoreCase)
-        || blendMode.Equals("darken", StringComparison.OrdinalIgnoreCase)
-        || blendMode.Equals("lighten", StringComparison.OrdinalIgnoreCase)
-        || blendMode.Equals("overlay", StringComparison.OrdinalIgnoreCase)
-        || blendMode.Equals("difference", StringComparison.OrdinalIgnoreCase)
-        || blendMode.Equals("plus-lighter", StringComparison.OrdinalIgnoreCase);
 
     private static void RenderFillRect(BGraphics g, FillRectItem item)
     {
