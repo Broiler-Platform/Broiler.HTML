@@ -1,4 +1,5 @@
 using System.Drawing;
+using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Tests;
 
@@ -14,6 +15,38 @@ public sealed class OverflowTests
     {
         using var container = TiledPaint.Lay(body, Width, Height);
         return Assert.NotNull(container.GetElementRectangle(id));
+    }
+
+    /// <summary>
+    /// The items of a grid stay in their columns when they clip. Layout put them all below each other then, also with
+    /// <c>overflow: hidden</c>, as cards with round corners have it.
+    /// </summary>
+    [Theory]
+    [InlineData("overflow:hidden")]
+    [InlineData("overflow:clip")]
+    [InlineData("overflow:hidden", "contents")]
+    [InlineData("overflow:hidden", null, "inline-grid")]
+    [InlineData("")]
+    public void Cards_In_A_Grid_Stay_Side_By_Side(string declarations, string? around = null, string display = "grid")
+    {
+        string card = $"<div id=\"a\" style=\"{declarations}\"><div style=\"height:70px\"></div></div>";
+        string body = $"<div style=\"display:{display};vertical-align:top;grid-template-columns:repeat(2,80px);gap:10px\">"
+            + (around is null ? card : $"<div style=\"display:{around}\">{card}</div>")
+            + $"<div id=\"b\" style=\"{declarations}\"><div style=\"height:40px\"></div></div></div>";
+
+        Assert.Equal(new RectangleF(0, 0, 80, 70), PlaceIn(body, "a"));
+        Assert.Equal(new RectangleF(90, 0, 80, 70), PlaceIn(body, "b"));
+    }
+
+    /// <summary>Layout is not told of it, but whoever reads what has been laid out is.</summary>
+    [Fact]
+    public void The_Finished_Page_Says_What_The_Items_Of_A_Grid_Do()
+    {
+        using var container = TiledPaint.Lay("<div style=\"display:grid;grid-template-columns:50px 50px\"><p style=\"overflow:auto\">a</p><p style=\"overflow:hidden\">b</p><p>c</p></div>", Width, Height);
+
+        Assert.Equal(["auto", "hidden", "visible"], AllIn(container.LatestFragmentTree!).Where(static f => f.Style.TagName == "p").Select(static f => f.Style.Overflow));
+
+        static IEnumerable<Fragment> AllIn(Fragment fragment) => fragment.Children.SelectMany(AllIn).Prepend(fragment);
     }
 
     /// <summary>

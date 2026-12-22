@@ -1599,7 +1599,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         try
         {
             LayoutPassCounter.Record();
-            Root.PerformLayout(layoutEnvironment);
+            OverflowDirections.LayOut(Root, layoutEnvironment);
 
             if (MaxSize.Width <= 0.1)
             {
@@ -1607,7 +1607,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
                 Root.Size = new SizeF((int)Math.Ceiling(ActualSize.Width), 0);
                 ActualSize = SizeF.Empty;
                 LayoutPassCounter.Record();
-                Root.PerformLayout(layoutEnvironment);
+                OverflowDirections.LayOut(Root, layoutEnvironment);
             }
         }
         finally
