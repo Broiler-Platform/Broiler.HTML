@@ -9,7 +9,7 @@ using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Image.Adapters;
 
-internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBoundsCullingSurface, IRadialGradientSurface, ITextFillSurface, IRoundBorderSurface
+internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBoundsCullingSurface, IRadialGradientSurface, ITextFillSurface, IRoundBorderSurface, ITransformLayerSurface
 {
     private readonly Func<object> _canvasFactory;
     private readonly BCanvas? _rasterCanvas;
@@ -505,12 +505,13 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
     /// blend were moved off that fall-through by degrading; a transform has somewhere better to go,
     /// because a finished layer can be resampled through a matrix the primitives cannot express.
     /// </remarks>
-    public override void SaveTransformLayer(float[] matrix, float originX, float originY)
+    public override void SaveTransformLayer(float[] matrix, float originX, float originY) => OpenTransform(matrix, originX, originY);
+
+    public void SaveTransformLayerFor(RectangleF content, float[] matrix, float originX, float originY) => OpenTransform(matrix, originX, originY, content);
+
+    private void OpenTransform(float[] matrix, float originX, float originY, RectangleF? content = null)
     {
-        PushClipInside(
-            Matrix3x2.CreateTranslation(-originX, -originY)
-            * (matrix is { Length: >= 6 } ? new Matrix3x2(matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]) : Matrix3x2.Identity)
-            * Matrix3x2.CreateTranslation(originX, originY));
+        PushClipInside(BoxTransform.MatrixOf(matrix, originX, originY));
 
         bool canUseCanvas = _rasterCanvas is not null && _activeCompatLayerDepth == 0;
 
@@ -523,7 +524,7 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
             return;
         }
 
-        if (canUseCanvas && _rasterCanvas!.TrySaveWarpLayer(matrix, originX, originY))
+        if (canUseCanvas && _rasterCanvas!.TrySaveWarpLayer(matrix, originX, originY, content))
         {
             _rasterLayerStack.Push(true);
             _transformWarpStack.Push(true);

@@ -397,12 +397,10 @@ public static partial class HtmlGraphicsRenderListBuilder
     private static void DrawTextBackground(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
         DrawTextItem item, RectangleF? visible, double opacity)
     {
-        if (item.FontHandle is not BFont font || opacity <= 0)
+        if (item.FontHandle is not BFont || opacity <= 0)
             return;
 
-        // Letters may reach some way out of the box of their word: leaning ones, or those of a script.
-        float reach = (float)font.Height * 0.3f;
-        RectangleF shown = VisiblePart(RectangleF.Inflate(item.Bounds, reach, reach), visible);
+        RectangleF shown = VisiblePart(RGraphicsRasterBackend.ReachOf(item), visible);
         if (!IsDrawable(shown))
             return;
 

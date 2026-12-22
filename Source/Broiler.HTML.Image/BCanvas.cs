@@ -234,7 +234,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     {
         var previous = _clipBounds.Count > 0 ? _clipBounds[^1] : (RectangleF?)null;
         var bounds = operation.IsExclude
-            ? previous ?? SurfaceBounds
+            ? previous ?? TargetBounds
             : previous is { } current ? RectangleF.Intersect(current, operation.Rect) : operation.Rect;
 
         _clipOperations.Add(operation);
@@ -250,10 +250,10 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     /// that can be written, and no pixel outside the surface can be. A sentinel built from
     /// <c>float.MaxValue</c> would be a superset too, and would then be cast to <c>int</c> by
     /// <see cref="NarrowToClip"/> — a conversion that is undefined once the value leaves
-    /// <c>int</c>'s range. Every layer buffer is allocated at the surface's size, so this bound
-    /// holds whichever target is current.
+    /// <c>int</c>'s range. A layer that is larger than the surface (<see cref="TrySaveWarpLayer"/>)
+    /// counts with its own size while it is open.
     /// </remarks>
-    private RectangleF SurfaceBounds => new(0f, 0f, _rootBitmap.Width, _rootBitmap.Height);
+    private RectangleF TargetBounds => new(0f, 0f, CurrentTarget.Width, CurrentTarget.Height);
 
     /// <summary>
     /// Device-space bounding box of everything the clip stack can admit, or <c>null</c> when
@@ -1068,15 +1068,27 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
             CompositeLayer(_layerStack.Pop());
     }
 
-    private BBitmap RentLayerBuffer() =>
-        _spareLayerBuffers.TryPop(out var spare) ? spare : new BBitmap(_rootBitmap.Width, _rootBitmap.Height);
+    /// <summary>A blank buffer of the size of what is drawn into at the moment.</summary>
+    private BBitmap RentLayerBuffer()
+    {
+        var below = CurrentTarget;
+        return HasSizeOfSurface(below) && _spareLayerBuffers.TryPop(out var spare) ? spare : new BBitmap(below.Width, below.Height);
+    }
 
     /// <summary>Makes a composited layer's buffer blank again and keeps it for the next layer.</summary>
     private void ReturnLayerBuffer(LayerState layer)
     {
+        if (!HasSizeOfSurface(layer.Bitmap))
+        {
+            layer.Bitmap.Dispose();
+            return;
+        }
+
         layer.Bitmap.ClearBox(layer.Painted);
         _spareLayerBuffers.Push(layer.Bitmap);
     }
+
+    private bool HasSizeOfSurface(BBitmap bitmap) => bitmap.Width == _rootBitmap.Width && bitmap.Height == _rootBitmap.Height;
 
     /// <summary>
     /// Opens a layer for a CSS <c>transform</c> this canvas's per-axis mapping cannot express — a
@@ -1086,7 +1098,11 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     /// nothing — for a matrix <see cref="TrySaveTransform"/> should have taken, and for a singular
     /// one, which has no source point to fetch back for a destination pixel.
     /// </summary>
-    public bool TrySaveWarpLayer(float[] matrix, float originX, float originY)
+    /// <param name="content">
+    /// The box around all that will be drawn into the layer, if that is known. Where some of it lies outside the
+    /// surface and the transform brings it in, the layer gets a place and size of its own. Without it, that is lost.
+    /// </param>
+    public bool TrySaveWarpLayer(float[] matrix, float originX, float originY, RectangleF? content = null)
     {
         if (!AffineLayerMap.TryCreate(matrix, originX, originY, _scaleX, _scaleY, _translation.X, _translation.Y, out var warp))
             return false;
@@ -1110,8 +1126,19 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         // pixel's centre falls into. That pixel may straddle the edge, its own centre outside, and it
         // is by its centre that the clip would drop it: a seam along the edge of every tile that a
         // border turned by 90° crosses.
-        var visible = CurrentClipBounds ?? SurfaceBounds;
-        var reachable = RectangleF.Intersect(RectangleF.Inflate(warp.InverseMapBounds(visible), 1f, 1f), SurfaceBounds);
+        var visible = CurrentClipBounds ?? TargetBounds;
+        var reachable = RectangleF.Inflate(warp.InverseMapBounds(visible), 1f, 1f);
+        var place = Point.Empty;
+        BBitmap? ownBuffer = null;
+        if (content is { } box
+            && RectangleF.Intersect(reachable, RectangleF.Inflate(Translate(box), 1f, 1f)) is { Width: > 0f, Height: > 0f } needed
+            && !TargetBounds.Contains(needed) && TryMakeBuffer(needed, out place) is { } made)
+        {
+            ownBuffer = made;
+            reachable = needed with { X = needed.X - place.X, Y = needed.Y - place.Y };
+        }
+
+        reachable = RectangleF.Intersect(reachable, ownBuffer is null ? TargetBounds : new RectangleF(0f, 0f, ownBuffer.Width, ownBuffer.Height));
 
         var suspendedClips = new List<ClipOperation>(_clipOperations);
         var suspendedBounds = new List<RectangleF>(_clipBounds);
@@ -1120,8 +1147,25 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         AddClip(ClipOperation.Include(reachable));
 
         _layerStack.Push(new LayerState(
-            RentLayerBuffer(), 1f, PixelBlend.Normal, reachable, null, warp, suspendedClips, suspendedBounds));
+            ownBuffer ?? RentLayerBuffer(), 1f, PixelBlend.Normal, reachable, null, warp, suspendedClips, suspendedBounds) { Place = place });
+        Translate(-place.X, -place.Y);
         return true;
+    }
+
+    /// <summary>
+    /// A blank buffer for a layer that does not lie on the surface, and the pixel of that where it begins. Returns
+    /// <see langword="null"/> if it would take more memory than the surface and than 64 MB.
+    /// </summary>
+    private BBitmap? TryMakeBuffer(RectangleF area, out Point place)
+    {
+        double left = Math.Floor((double)area.Left), top = Math.Floor((double)area.Top);
+        double width = Math.Ceiling((double)area.Right) - left, height = Math.Ceiling((double)area.Bottom) - top;
+        place = Point.Empty;
+        if (width * height > Math.Max(1 << 24, (double)_rootBitmap.Width * _rootBitmap.Height))
+            return null;
+
+        place = new Point((int)left, (int)top);
+        return new BBitmap((int)width, (int)height);
     }
 
     /// <summary>Closes the layer <see cref="TrySaveWarpLayer"/> opened, resampling it onto the
@@ -1132,6 +1176,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
             return;
 
         var layer = _layerStack.Pop();
+        Translate(layer.Place.X, layer.Place.Y);
 
         // Back in force before the composite, which is the point: VisibilityOf there is the one
         // place the suspended clips apply, and it applies them to the transformed result.
@@ -1468,7 +1513,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         var destination = CurrentTarget;
         var box = layer.Painted;
         if (layer.ContentBounds is { } bounds)
-            box.Intersect(SurfacePixels(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom));
+            box.Intersect(TargetPixels(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom));
 
         MarkPainted(box);
         for (int y = box.Top; y < box.Bottom; y++)
@@ -1517,14 +1562,14 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         BlendPixel(destination, x, y, source, layer.BlendMode);
     }
 
-    /// <summary>The surface's pixels that a box in device space touches.</summary>
-    private Rectangle SurfacePixels(float left, float top, float right, float bottom)
+    /// <summary>The pixels that a box in device space touches, of what is drawn into at the moment.</summary>
+    private Rectangle TargetPixels(float left, float top, float right, float bottom)
     {
         // Clamped before they are subtracted: a clip may reach far beyond what an int can hold.
         int fromX = Math.Max(0, (int)Math.Floor(left));
         int fromY = Math.Max(0, (int)Math.Floor(top));
-        int toX = Math.Min(SurfaceWidth, (int)Math.Ceiling(right));
-        int toY = Math.Min(SurfaceHeight, (int)Math.Ceiling(bottom));
+        int toX = Math.Min(CurrentTarget.Width, (int)Math.Ceiling(right));
+        int toY = Math.Min(CurrentTarget.Height, (int)Math.Ceiling(bottom));
         return toX > fromX && toY > fromY ? Rectangle.FromLTRB(fromX, fromY, toX, toY) : Rectangle.Empty;
     }
 
@@ -1563,8 +1608,12 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
             return;
         }
 
+        var place = layer.Place;
+        sourceBounds.Offset(place);
+        var painted = layer.Painted;
+        painted.Offset(place);
         var box = Reached(warp.MapBounds(sourceBounds));
-        box.Intersect(Reached(warp.MapBounds(layer.Painted)));
+        box.Intersect(Reached(warp.MapBounds(painted)));
 
         MarkPainted(box);
         for (int y = box.Top; y < box.Bottom; y++)
@@ -1572,8 +1621,8 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
             for (int x = box.Left; x < box.Right; x++)
             {
                 warp.InverseMap(x + 0.5f, y + 0.5f, out float sx, out float sy);
-                int ix = (int)Math.Floor(sx);
-                int iy = (int)Math.Floor(sy);
+                int ix = (int)Math.Floor(sx) - place.X;
+                int iy = (int)Math.Floor(sy) - place.Y;
                 if (ix < 0 || iy < 0 || ix >= source.Width || iy >= source.Height)
                     continue;
 
@@ -1587,7 +1636,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
 
         // One pixel wider to the right and below than the mapped box: the mapping rounds, and a pixel
         // too many is only looked at.
-        Rectangle Reached(RectangleF mapped) => SurfacePixels(mapped.Left, mapped.Top, mapped.Right + 1f, mapped.Bottom + 1f);
+        Rectangle Reached(RectangleF mapped) => TargetPixels(mapped.Left, mapped.Top, mapped.Right + 1f, mapped.Bottom + 1f);
     }
 
     private static BColor ApplyOpacity(BColor color, float opacity)
@@ -1845,6 +1894,9 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     {
         /// <summary>Whether the layer fills what the one below it holds, instead of being drawn over it.</summary>
         public bool FillsLayerBelow { get; init; }
+
+        /// <summary>The pixel that its buffer begins with, for one that does not lie on the surface.</summary>
+        public Point Place { get; init; }
 
         /// <summary>The box drawn into so far (<see cref="BCanvas.MarkPainted"/>): often a small part of the clip.</summary>
         public Rectangle Painted { get; private set; }

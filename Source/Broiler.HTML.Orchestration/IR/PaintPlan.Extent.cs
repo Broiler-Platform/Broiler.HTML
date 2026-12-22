@@ -54,7 +54,7 @@ internal sealed partial class PaintPlan
 
             var shownIn = area;
             for (var clip = layer.Clip; clip is not null && clip != outside; clip = clip.Outer)
-                shownIn = RectangleF.Intersect(shownIn, PlaceOf(clip.Rect, matrix));
+                shownIn = RectangleF.Intersect(shownIn, BoxTransform.PlaceOf(clip.Rect, matrix));
             if (!layer.Transform.IsIdentity)
                 (matrix, outside, area) = (layer.Transform * matrix, layer.Clip, shownIn);
 
@@ -67,7 +67,7 @@ internal sealed partial class PaintPlan
         void AddInside(Fragment fragment, Matrix3x2 matrix, RectangleF shownIn)
         {
             if (ClipOf(fragment) is { } clip)
-                shownIn = RectangleF.Intersect(shownIn, PlaceOf(clip, matrix));
+                shownIn = RectangleF.Intersect(shownIn, BoxTransform.PlaceOf(clip, matrix));
 
             for (int i = 0; i < fragment.Lines?.Count; i++)
             {
@@ -93,28 +93,12 @@ internal sealed partial class PaintPlan
                 return;
 
             laid = Vector2.Max(laid, new Vector2(box.Right, box.Bottom));
-            var place = RectangleF.Intersect(PlaceOf(box, matrix), shownIn);
+            var place = RectangleF.Intersect(BoxTransform.PlaceOf(box, matrix), shownIn);
             if (place is { Width: > 0, Height: > 0 } && place.Right > start.X && place.Bottom > start.Y)
             {
                 float most = windowWidth > 0 ? Math.Max(start.X + windowWidth, box.Right) : Far;
                 shown = Vector2.Max(shown, new Vector2(Math.Min(place.Right, most), place.Bottom));
             }
-        }
-
-        // The box around a box that is moved, turned or scaled.
-        static RectangleF PlaceOf(RectangleF box, Matrix3x2 matrix)
-        {
-            if (matrix.IsIdentity)
-                return box;
-
-            Vector2 least = new(float.PositiveInfinity), most = new(float.NegativeInfinity);
-            foreach (var corner in (ReadOnlySpan<Vector2>)[new(box.Left, box.Top), new(box.Right, box.Top), new(box.Left, box.Bottom), new(box.Right, box.Bottom)])
-            {
-                var place = Vector2.Transform(corner, matrix);
-                (least, most) = (Vector2.Min(least, place), Vector2.Max(most, place));
-            }
-
-            return RectangleF.FromLTRB(least.X, least.Y, most.X, most.Y);
         }
     }
 
@@ -123,10 +107,6 @@ internal sealed partial class PaintPlan
         private Matrix3x2? _transform;
 
         /// <summary>How the box and all that is in it are moved, turned or scaled when they are painted.</summary>
-        public Matrix3x2 Transform => _transform ??= PaintWalker.TransformOf(Fragment) is { } item
-            ? Matrix3x2.CreateTranslation(-item.OriginX, -item.OriginY)
-                * new Matrix3x2(item.Matrix[0], item.Matrix[1], item.Matrix[2], item.Matrix[3], item.Matrix[4], item.Matrix[5])
-                * Matrix3x2.CreateTranslation(item.OriginX, item.OriginY)
-            : Matrix3x2.Identity;
+        public Matrix3x2 Transform => _transform ??= PaintWalker.TransformOf(Fragment) is { } item ? BoxTransform.MatrixOf(item) : Matrix3x2.Identity;
     }
 }

@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Numerics;
 
 namespace Broiler.HTML.Orchestration.IR;
 
@@ -160,6 +161,9 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                 case RestoreFilterItem:
                     g.RestoreFilterLayer();
                     break;
+                case TransformItem transformItem when g is ITransformLayerSurface layers && !AffineLayerMap.IsAxisAligned(transformItem.Matrix):
+                    layers.SaveTransformLayerFor(ContentOf(list.Items, index), transformItem.Matrix, transformItem.OriginX, transformItem.OriginY);
+                    break;
                 case TransformItem transformItem:
                     g.SaveTransformLayer(transformItem.Matrix, transformItem.OriginX, transformItem.OriginY);
                     break;
@@ -170,10 +174,63 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         }
     }
 
+    /// <summary>The box around all that is drawn in the transform that opens at an index, in the coordinates there.</summary>
+    private static RectangleF ContentOf(IReadOnlyList<DisplayItem> items, int opening)
+    {
+        var content = RectangleF.Empty;
+        var (matrix, outer) = (Matrix3x2.Identity, new Stack<Matrix3x2>());
+        for (int index = opening + 1; index < items.Count; index++)
+        {
+            switch (items[index])
+            {
+                case TransformItem transform:
+                    outer.Push(matrix);
+                    matrix = BoxTransform.MatrixOf(transform) * matrix;
+                    break;
+                case RestoreTransformItem:
+                    if (!outer.TryPop(out matrix))
+                        return content;
+                    break;
+                case ClipItem or RestoreItem or OpacityItem or RestoreOpacityItem or BlendModeItem or RestoreBlendModeItem or FilterItem or RestoreFilterItem:
+                    break;
+                case var item:
+                    var place = BoxTransform.PlaceOf(ReachOf(item), matrix);
+                    content = content.IsEmpty ? place : RectangleF.Union(content, place);
+                    break;
+            }
+        }
+
+        return content;
+    }
+
+    /// <summary>A box around all that an item draws. Unlike <see cref="AreaOf"/> it is a guess for text, and rather too large.</summary>
+    internal static RectangleF ReachOf(DisplayItem item)
+    {
+        switch (item)
+        {
+            case DrawTextItem text:
+                // Letters may reach some way out of the box of their word: leaning ones, or those of a script.
+                var letters = Inflate(text.Bounds, text.Bounds.Height * 0.3f);
+                return text.TextShadowColor.A > 0
+                    ? RectangleF.Union(letters, letters with { X = letters.X + text.TextShadowOffsetX, Y = letters.Y + text.TextShadowOffsetY })
+                    : letters;
+            case DrawSvgTextItem text:
+                // No letter is wider than twice the size of the font.
+                return Inflate(
+                    new RectangleF(text.Bounds.X + text.X, text.Bounds.Y + text.Y, text.Text.Length * text.FontSize * 2f, text.FontSize), text.FontSize * 0.3f);
+            default:
+                return AreaOf(item) ?? item.Bounds;
+        }
+    }
+
     /// <summary>
     /// Whether the surface can skip this item outright because nothing it draws can land on a pixel
     /// the surface may write.
     /// </summary>
+    private static bool IsCulled(IBoundsCullingSurface surface, DisplayItem item) =>
+        AreaOf(item) is { } area && surface.IsCulled(area);
+
+    /// <summary>The box outside of which an item draws nothing, for those that have one.</summary>
     /// <remarks>
     /// <para>
     /// <b>Only items whose drawn area this file itself derives.</b> Each rectangle below is the very
@@ -196,36 +253,36 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
     /// direction an error here may point.
     /// </para>
     /// </remarks>
-    private static bool IsCulled(IBoundsCullingSurface surface, DisplayItem item) => item switch
+    internal static RectangleF? AreaOf(DisplayItem item) => item switch
     {
-        FillRectItem => surface.IsCulled(item.Bounds),
-        DrawBorderItem border => surface.IsCulled(Inflate(border.Bounds, BorderReach(border.Widths))),
-        DrawImageItem image => surface.IsCulled(image.DestRect),
-        DrawTiledImageItem tiled => surface.IsCulled(tiled.FillRect),
-        DrawTiledGradientItem gradient => surface.IsCulled(gradient.FillRect),
-        DrawLineItem line => surface.IsCulled(Inflate(
+        FillRectItem => item.Bounds,
+        DrawBorderItem border => Inflate(border.Bounds, BorderReach(border.Widths)),
+        DrawImageItem image => image.DestRect,
+        DrawTiledImageItem tiled => tiled.FillRect,
+        DrawTiledGradientItem gradient => gradient.FillRect,
+        DrawLineItem line => Inflate(
             RectangleF.FromLTRB(
                 Math.Min(line.Start.X, line.End.X),
                 Math.Min(line.Start.Y, line.End.Y),
                 Math.Max(line.Start.X, line.End.X),
                 Math.Max(line.Start.Y, line.End.Y)),
-            line.Width + 1f)),
-        DrawSvgRectItem svg => surface.IsCulled(Inflate(
+            line.Width + 1f),
+        DrawSvgRectItem svg => Inflate(
             new RectangleF(svg.Bounds.X + svg.X, svg.Bounds.Y + svg.Y, svg.Width, svg.Height),
-            svg.StrokeWidth + 1f)),
-        DrawSvgEllipseItem svg => surface.IsCulled(Inflate(
+            svg.StrokeWidth + 1f),
+        DrawSvgEllipseItem svg => Inflate(
             new RectangleF(
                 svg.Bounds.X + svg.Cx - svg.Rx, svg.Bounds.Y + svg.Cy - svg.Ry,
                 svg.Rx * 2f, svg.Ry * 2f),
-            svg.StrokeWidth + 1f)),
-        DrawSvgLineItem svg => surface.IsCulled(Inflate(
+            svg.StrokeWidth + 1f),
+        DrawSvgLineItem svg => Inflate(
             RectangleF.FromLTRB(
                 svg.Bounds.X + Math.Min(svg.X1, svg.X2),
                 svg.Bounds.Y + Math.Min(svg.Y1, svg.Y2),
                 svg.Bounds.X + Math.Max(svg.X1, svg.X2),
                 svg.Bounds.Y + Math.Max(svg.Y1, svg.Y2)),
-            svg.StrokeWidth + 1f)),
-        _ => false,
+            svg.StrokeWidth + 1f),
+        _ => null,
     };
 
     /// <summary>
