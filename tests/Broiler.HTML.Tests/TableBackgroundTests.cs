@@ -238,6 +238,17 @@ public sealed class TableBackgroundTests
         AssertSame(expected, actual);
     }
 
+    /// <summary>Those that it makes for a row without cells do.</summary>
+    [Fact]
+    public void A_Row_Needs_No_Cell_Elements()
+    {
+        const string Content = "<p style=\"margin:0;width:40px;height:20px\"></p>";
+        using var expected = Paint("<div style=\"width:40px;height:20px;background:#fc0\"></div>");
+        using var actual = Paint($"<div style=\"display:table\"><div style=\"display:table-row;background:#fc0\">{Content}</div></div>");
+
+        AssertSame(expected, actual);
+    }
+
     /// <summary>In print, a fixed box appears on every page, and with it the table it holds.</summary>
     [Fact]
     public void They_Show_On_Every_Page()
