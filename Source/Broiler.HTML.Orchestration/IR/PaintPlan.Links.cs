@@ -1,14 +1,18 @@
+using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Numerics;
 using Broiler.CSS;
 using Broiler.Layout.Engine;
+using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Orchestration.IR;
 
 // Which link shows at a point. Split out of PaintPlan.cs, as it is not about painting.
 internal sealed partial class PaintPlan
 {
+    private readonly Dictionary<CssBox, Fragment> _roundBoxes = [];
+
     /// <summary>
     /// The link that shows at a point. It is looked for from the top down, so that a menu comes before the links it
     /// covers, and with the clips that are painted.
@@ -72,7 +76,7 @@ internal sealed partial class PaintPlan
         {
             for (; clip is not null && clip != Outside; clip = clip.Outer)
             {
-                if (!clip.Rect.Contains(Point))
+                if (!clip.Shape.Contains(Point))
                     return false;
             }
 
@@ -117,15 +121,24 @@ internal sealed partial class PaintPlan
     /// <summary>Whether a box shows at a point, by itself or with what is painted with it.</summary>
     private bool ShowsAt(CssBox box, Place at)
     {
-        // A box laid out as a block (display: block, flex, grid...) has no line rectangles of its own. Its whole border
-        // box counts, as in browsers: a link that fills a menu item can be clicked beside its text as well.
-        if (box.Visibility == CssConstants.Visible
-            && (box.Rectangles.Count == 0 ? box.Bounds.Contains(at.Point) : box.Rectangles.Values.Any(part => part.Contains(at.Point))))
-        {
+        if (box.Visibility == CssConstants.Visible && IsIn(box, at.Point))
             return true;
-        }
 
         return !HidesContentAt(box, at) && box.Boxes.Exists(child => !_layers.ContainsKey(child) && ShowsAt(child, at));
+    }
+
+    /// <summary>
+    /// Whether a point is in a box, or in a part of it on some line. Where a round corner is cut away it is not (CSS
+    /// Backgrounds 3 §5.3).
+    /// </summary>
+    private bool IsIn(CssBox box, PointF point)
+    {
+        if (_roundBoxes.TryGetValue(box, out var fragment))
+            return PaintWalker.ShapesOf(fragment).Any(shape => shape.Contains(point));
+
+        // A box laid out as a block (display: block, flex, grid...) has no line rectangles of its own. Its whole border
+        // box counts, as in browsers: a link that fills a menu item can be clicked beside its text as well.
+        return box.Rectangles.Count == 0 ? box.Bounds.Contains(point) : box.Rectangles.Values.Any(part => part.Contains(point));
     }
 
     private bool HidesContentAt(CssBox box, Place at) => _clips.TryGetValue(box, out var clip) && !at.IsShownIn(clip);

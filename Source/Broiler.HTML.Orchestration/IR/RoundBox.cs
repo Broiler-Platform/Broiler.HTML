@@ -94,6 +94,18 @@ internal readonly record struct RoundBox(RectangleF Rect, SizeF TopLeft = defaul
     public RoundBox Offset(float x, float y) => this with { Rect = new RectangleF(Rect.X + x, Rect.Y + y, Rect.Width, Rect.Height) };
 
     /// <summary>
+    /// Whether a point is in the box, and not where a corner is cut away. As in browsers it counts as a pixel, which begins
+    /// there, and it is enough if the edge of the corner runs through that.
+    /// </summary>
+    public bool Contains(PointF point)
+    {
+        float left = point.X + 1f - Rect.Left, top = point.Y + 1f - Rect.Top, right = Rect.Right - point.X, bottom = Rect.Bottom - point.Y;
+        return Rect.Contains(point)
+            && !IsCutAway(TopLeft, left, top) && !IsCutAway(TopRight, right, top)
+            && !IsCutAway(BottomRight, right, bottom) && !IsCutAway(BottomLeft, left, bottom);
+    }
+
+    /// <summary>
     /// How much of a pixel the box covers, for a box whose edges lie between two pixels: all or nothing, but at a round
     /// corner.
     /// </summary>
@@ -114,6 +126,9 @@ internal readonly record struct RoundBox(RectangleF Rect, SizeF TopLeft = defaul
         static float Beyond(SizeF radii, float fromSide, float fromEnd) =>
             fromSide < radii.Width && fromEnd < radii.Height ? DistanceToCorner(radii, fromSide, fromEnd) : float.NegativeInfinity;
     }
+
+    private static bool IsCutAway(SizeF radii, float fromSide, float fromEnd) =>
+        fromSide < radii.Width && fromEnd < radii.Height && DistanceToCorner(radii, fromSide, fromEnd) > 0f;
 
     /// <summary>
     /// How far a point lies outside a round corner, less than 0 if inside. For a circle that is the distance to its centre
@@ -204,9 +219,10 @@ internal readonly record struct RoundBox(RectangleF Rect, SizeF TopLeft = defaul
         new SizeF((float)clip.CornerSe, (float)clip.CornerSeY),
         new SizeF((float)clip.CornerSw, (float)clip.CornerSwY));
 
-    public ClipItem ToClip() => new()
+    /// <param name="bounds">The box that clips, if this is not its outer edge.</param>
+    public ClipItem ToClip(RectangleF? bounds = null) => new()
     {
-        Bounds = Rect,
+        Bounds = bounds ?? Rect,
         ClipRect = Rect,
         CornerNw = TopLeft.Width,
         CornerNwY = TopLeft.Height,

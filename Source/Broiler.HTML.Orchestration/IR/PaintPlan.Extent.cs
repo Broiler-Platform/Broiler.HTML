@@ -54,7 +54,7 @@ internal sealed partial class PaintPlan
 
             var shownIn = area;
             for (var clip = layer.Clip; clip is not null && clip != outside; clip = clip.Outer)
-                shownIn = RectangleF.Intersect(shownIn, BoxTransform.PlaceOf(clip.Rect, matrix));
+                shownIn = RectangleF.Intersect(shownIn, BoxTransform.PlaceOf(clip.Shape.Rect, matrix));
             if (!layer.Transform.IsIdentity)
                 (matrix, outside, area) = (layer.Transform * matrix, layer.Clip, shownIn);
 
@@ -67,7 +67,7 @@ internal sealed partial class PaintPlan
         void AddInside(Fragment fragment, Matrix3x2 matrix, RectangleF shownIn)
         {
             if (ClipOf(fragment) is { } clip)
-                shownIn = RectangleF.Intersect(shownIn, BoxTransform.PlaceOf(clip, matrix));
+                shownIn = RectangleF.Intersect(shownIn, BoxTransform.PlaceOf(clip.Rect, matrix));
 
             for (int i = 0; i < fragment.Lines?.Count; i++)
             {

@@ -84,7 +84,7 @@ internal static partial class PaintWalker
                 return;
 
             Enter(clip!.Outer);
-            items.Add(new ClipItem { Bounds = clip.Box.Bounds, ClipRect = clip.Rect });
+            items.Add(clip.Shape.ToClip(clip.Box.Bounds));
             _current = clip;
         }
     }
@@ -247,11 +247,11 @@ internal static partial class PaintWalker
             page.Clips.MoveTo(layer.ContentClip);
         var clip = layer is null ? page.Plan.ClipOf(fragment) : null;
         if (clip is { } shownIn)
-            items.Add(new ClipItem { Bounds = bounds, ClipRect = shownIn });
+            items.Add(shownIn.ToClip(bounds));
 
         // Replaced image (e.g. <img> elements)
         if (isVisible)
-            EmitReplacedImage(fragment, items);
+            EmitReplacedImage(fragment, items, page.Plan.ClipOf(fragment));
 
         // CSS2.1 Appendix E: backgrounds/borders of in-flow display:inline
         // descendants paint behind this block's line text. Emit them before the
@@ -465,10 +465,10 @@ internal static partial class PaintWalker
         // Applied after background/borders so they remain visible.
         var clip = page.Plan.ClipOf(fragment);
         if (clip is { } shownIn)
-            items.Add(new ClipItem { Bounds = bounds, ClipRect = shownIn });
+            items.Add(shownIn.ToClip(bounds));
 
         if (isVisible)
-            EmitReplacedImage(fragment, items);
+            EmitReplacedImage(fragment, items, page.Plan.ClipOf(fragment));
 
         // Recursively visit block children for their backgrounds
         if (style.Display is not ("table" or "inline-table"))
@@ -529,7 +529,7 @@ internal static partial class PaintWalker
         // Overflow clipping — paired with RestoreItem at the end
         var clip = page.Plan.ClipOf(fragment);
         if (clip is { } shownIn)
-            items.Add(new ClipItem { Bounds = bounds, ClipRect = shownIn });
+            items.Add(shownIn.ToClip(bounds));
 
         // Foreground content: selection, text, text-decoration.
         // CSS2.1 Appendix E: in-flow display:inline descendants' backgrounds/

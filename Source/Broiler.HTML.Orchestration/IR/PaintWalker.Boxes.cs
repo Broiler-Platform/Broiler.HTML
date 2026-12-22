@@ -60,6 +60,21 @@ internal static partial class PaintWalker
         ? track.Parts.Where(static cell => cell is { Width: > 0, Height: > 0 }).Select(cell => new BoxPart(cell, track.Box))
         : PartsOf(fragment);
 
+    /// <summary>Whether any corner of a box has been given a radius.</summary>
+    internal static bool HasRadius(ComputedStyle style)
+    {
+        return IsOne(style.CornerNwRadiusRaw) || IsOne(style.CornerNeRadiusRaw) || IsOne(style.CornerSeRadiusRaw) || IsOne(style.CornerSwRadiusRaw);
+
+        static bool IsOne(string? radii) => !string.IsNullOrWhiteSpace(radii) && radii != "0";
+    }
+
+    /// <summary>The border box of each part of a box, with its round corners.</summary>
+    internal static IEnumerable<RoundBox> ShapesOf(Fragment fragment) => PartsOf(fragment).Select(part => ShapeOf(fragment, part));
+
+    /// <summary>The inner edge of the border of a box that is not in parts, with its round corners.</summary>
+    internal static RoundBox PaddingEdgeOf(Fragment fragment) =>
+        ShapeOf(fragment, new BoxPart(fragment.Bounds, fragment.Bounds)).Inset(fragment.Border);
+
     /// <summary>The border box of a part with its round corners. Rows and columns have none (CSS Backgrounds 3, "Effect on Tables").</summary>
     private static RoundBox ShapeOf(Fragment fragment, BoxPart part)
     {

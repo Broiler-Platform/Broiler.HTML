@@ -390,12 +390,13 @@ internal static partial class PaintWalker
         }
     }
 
-    private static void EmitReplacedImage(Fragment fragment, List<DisplayItem> items)
+    /// <param name="clip">Where the box shows what is in it, if it clips that (<see cref="PaintPlan.ClipOf"/>).</param>
+    private static void EmitReplacedImage(Fragment fragment, List<DisplayItem> items, RoundBox? clip)
     {
         // SVG content for <object data="...svg"> elements — render via SvgRenderer.
         if (!string.IsNullOrEmpty(fragment.SvgContent))
         {
-            EmitSvgContent(fragment, items);
+            EmitSvgContent(fragment, items, clip);
             return;
         }
 
@@ -407,22 +408,10 @@ internal static partial class PaintWalker
         // height because CssBox.Size is not set for inline boxes during layout.
         // The correct dimensions are in InlineRects (from CssBox.Rectangles),
         // populated during line-box layout.
-        var rects = GetPaintRects(fragment);
-        var border = fragment.Border;
-        var padding = fragment.Padding;
-
-        foreach (var bounds in rects)
+        foreach (var content in ContentEdgesOf(fragment, clip))
         {
-            if (bounds.Width <= 0 || bounds.Height <= 0)
-                continue;
-
             // Image dest rect: inside border + padding (matching CssBoxImage.PaintImp)
-            var r = new RectangleF(
-                (float)Math.Floor(bounds.X + border.Left + padding.Left),
-                (float)Math.Floor(bounds.Y + border.Top + padding.Top),
-                bounds.Width - (float)(border.Left + border.Right + padding.Left + padding.Right),
-                bounds.Height - (float)(border.Top + border.Bottom + padding.Top + padding.Bottom));
-
+            var r = content.Rect;
             if (r.Width > 0 && r.Height > 0)
             {
                 // CSS Images 3 §5.5/§5.6: object-fit sizes the content against its intrinsic size
@@ -437,9 +426,11 @@ internal static partial class PaintWalker
                     continue;
 
                 // The concrete object size can leave the content box — `cover` always does on one
-                // axis — and CSS Images 3 clips the overflow to it rather than scaling it away.
-                if (placement.NeedsClip)
-                    items.Add(new ClipItem { Bounds = r, ClipRect = r });
+                // axis — and CSS Images 3 clips the overflow to it rather than scaling it away. Round corners
+                // cut away more of it (CSS Backgrounds 3 §5.3).
+                bool clips = placement.NeedsClip || content.IsRound;
+                if (clips)
+                    items.Add(content.ToClip());
 
                 items.Add(new DrawImageItem
                 {
@@ -449,40 +440,55 @@ internal static partial class PaintWalker
                     DestRect = placement.Dest,
                 });
 
-                if (placement.NeedsClip)
+                if (clips)
                     items.Add(new RestoreItem { Bounds = r });
             }
         }
     }
 
     /// <summary>
+    /// The content box of a picture, with round corners that run along those of its border: one for each part of it. Its
+    /// place is in whole pixels.
+    /// </summary>
+    /// <remarks>
+    /// Without padding, a box that clips has cut the same corners already. Cut twice, less of a pixel at their edge would
+    /// show.
+    /// </remarks>
+    private static IEnumerable<RoundBox> ContentEdgesOf(Fragment fragment, RoundBox? clip)
+    {
+        bool isCut = clip is { IsRound: true } && fragment.Padding is { Top: 0, Right: 0, Bottom: 0, Left: 0 };
+        foreach (var part in PartsOf(fragment))
+        {
+            var edge = ShapeOf(fragment, part).Inset(fragment.Border).Inset(fragment.Padding);
+            var place = edge.Rect with { X = MathF.Floor(edge.Rect.X), Y = MathF.Floor(edge.Rect.Y) };
+            yield return isCut ? new RoundBox(place) : edge with { Rect = place };
+        }
+    }
+
+    /// <summary>
     /// Renders SVG content stored on the fragment using <see cref="SvgRenderer"/>.
     /// </summary>
-    private static void EmitSvgContent(Fragment fragment, List<DisplayItem> items)
+    private static void EmitSvgContent(Fragment fragment, List<DisplayItem> items, RoundBox? clip)
     {
         if (string.IsNullOrEmpty(fragment.SvgContent))
             return;
 
-        var rects = GetPaintRects(fragment);
-        var border = fragment.Border;
-        var padding = fragment.Padding;
-
-        foreach (var bounds in rects)
+        foreach (var content in ContentEdgesOf(fragment, clip))
         {
-            if (bounds.Width <= 0 || bounds.Height <= 0)
+            var r = content.Rect;
+            if (r is not { Width: > 0, Height: > 0 })
                 continue;
 
-            var r = new RectangleF(
-                (float)Math.Floor(bounds.X + border.Left + padding.Left),
-                (float)Math.Floor(bounds.Y + border.Top + padding.Top),
-                bounds.Width - (float)(border.Left + border.Right + padding.Left + padding.Right),
-                bounds.Height - (float)(border.Top + border.Bottom + padding.Top + padding.Bottom));
+            if (content.IsRound)
+                items.Add(content.ToClip());
 
-            if (r.Width > 0 && r.Height > 0)
-                // Pass the box's effective CSS zoom so a view-box-less SVG's raw user-unit geometry scales
-                // with the box (a view-boxed SVG is unaffected — its scale derives from the zoomed bounds).
-                // 1.0 while the native-zoom engine is off, so this is inert by default.
-                items.AddRange(SvgRenderer.RenderSvgContent(fragment.SvgContent, r, fragment.Style.EffectiveZoom));
+            // Pass the box's effective CSS zoom so a view-box-less SVG's raw user-unit geometry scales
+            // with the box (a view-boxed SVG is unaffected — its scale derives from the zoomed bounds).
+            // 1.0 while the native-zoom engine is off, so this is inert by default.
+            items.AddRange(SvgRenderer.RenderSvgContent(fragment.SvgContent, r, fragment.Style.EffectiveZoom));
+
+            if (content.IsRound)
+                items.Add(new RestoreItem { Bounds = r });
         }
     }
 

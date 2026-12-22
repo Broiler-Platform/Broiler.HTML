@@ -20,12 +20,18 @@ public static partial class HtmlGraphicsRenderListBuilder
     /// What is in the clip at <paramref name="start"/>, if that is part of a box with round corners: a background, a
     /// border or a shadow. One that needs an image may lie in a clip without them, and then gets one image for all of it.
     /// </summary>
+    /// <remarks>
+    /// Such a part is one background, or any number of borders, and begins with something that fills the clip. All else is
+    /// what a box shows in it.
+    /// </remarks>
     private static List<DisplayItem>? FindRoundPart(IReadOnlyList<DisplayItem> items, int start)
     {
         bool isRound = IsRoundClip(items[start]);
         if (!isRound && (start + 1 >= items.Count || !IsRoundClip(items[start + 1])))
             return null;
 
+        var shape = ((ClipItem)items[isRound ? start : start + 1]).ClipRect;
+        DisplayItem? first = null;
         for (int index = start, depth = 0; index < items.Count; index++)
         {
             switch (items[index])
@@ -38,7 +44,11 @@ public static partial class HtmlGraphicsRenderListBuilder
                     if (--depth == 0)
                         return isRound ? [.. items.Skip(start + 1).Take(index - start - 1)] : null;
                     break;
-                case FillRectItem or DrawBorderItem or DrawTiledImageItem or DrawTiledGradientItem or BlendModeItem or RestoreBlendModeItem:
+                case FillRectItem or DrawTiledImageItem or DrawTiledGradientItem when first is null && items[index].Bounds.Contains(shape):
+                case DrawBorderItem when first is DrawBorderItem || (first is null && items[index].Bounds.Contains(shape)):
+                    first ??= items[index];
+                    break;
+                case BlendModeItem or RestoreBlendModeItem:
                     break;
                 default:
                     return null;

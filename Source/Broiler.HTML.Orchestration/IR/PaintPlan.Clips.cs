@@ -17,7 +17,7 @@ internal sealed partial class PaintPlan
     private readonly float? _windowEnd;
 
     private readonly Dictionary<CssBox, Clip> _clips = [];
-    private readonly Dictionary<Fragment, RectangleF> _clipRects = [];
+    private readonly Dictionary<Fragment, RoundBox> _clipShapes = [];
 
     /// <summary>Whether a box, or one in it, hides what is wider than itself however wide the page is.</summary>
     /// <param name="hasWidth">Whether a box around it has a width.</param>
@@ -39,13 +39,13 @@ internal sealed partial class PaintPlan
     private static bool HasOwnWidth(CssBox box) => IsSet(box.Width, initial: "auto") || IsSet(box.MaxWidth);
 
     /// <summary>Where a box shows what is in it, if it clips that.</summary>
-    public RectangleF? ClipOf(Fragment fragment) => _clipRects.TryGetValue(fragment, out var rect) ? rect : null;
+    public RoundBox? ClipOf(Fragment fragment) => _clipShapes.TryGetValue(fragment, out var shape) ? shape : null;
 
     /// <summary>
-    /// Where a box clips the content that overflows it: at its padding box. It does so with the values of <c>overflow</c>
-    /// that scroll or clip, and with paint containment (<c>contain: paint</c>, and <c>strict</c> and <c>content</c>, which
-    /// include that; CSS Containment §3.1). The rows and columns of a table clip nothing, and neither do inline boxes of
-    /// text: it does not apply to them.
+    /// Where a box clips the content that overflows it: at its padding box, whose corners are round if those of the box are.
+    /// It does so with the values of <c>overflow</c> that scroll or clip, and with paint containment (<c>contain: paint</c>,
+    /// and <c>strict</c> and <c>content</c>, which include that; CSS Containment §3.1). The rows and columns of a table clip
+    /// nothing, and neither do inline boxes of text: it does not apply to them.
     /// </summary>
     /// <remarks>
     /// <c>overflow-clip-margin</c> moves the edge outward for boxes that clip without scrolling (CSS Overflow 4 §3.2). It
@@ -55,7 +55,7 @@ internal sealed partial class PaintPlan
     /// Whether the box has a width. As long as the page has none, that takes one for the box or for one around it. Without, it
     /// will be as wide as its content.
     /// </param>
-    private RectangleF? ClipRectOf(CssBox box, Fragment fragment, bool hasWidth)
+    private RoundBox? ClipShapeOf(CssBox box, Fragment fragment, bool hasWidth)
     {
         if (TableTrack.IsOne(fragment) || PaintWalker.IsInlineText(fragment))
             return null;
@@ -66,12 +66,15 @@ internal sealed partial class PaintPlan
         if (!clipsAcross && !clipsDown)
             return null;
 
-        var (bounds, border) = (fragment.Bounds, fragment.Border);
-        var rect = RectangleF.FromLTRB(
-            bounds.Left + (float)border.Left, bounds.Top + (float)border.Top, bounds.Right - (float)border.Right, bounds.Bottom - (float)border.Bottom);
+        var shape = PaintWalker.PaddingEdgeOf(fragment);
         if (style.OverflowClipMargin > 0 && !Scrolls(across) && !Scrolls(down))
-            rect.Inflate((float)style.OverflowClipMargin, (float)style.OverflowClipMargin);
+            shape = shape.Outset((float)style.OverflowClipMargin);
 
+        // It takes two sides to make a corner.
+        if (!clipsAcross || !clipsDown)
+            shape = new RoundBox(shape.Rect);
+
+        var rect = shape.Rect;
         if (!clipsDown)
             rect = rect with { Y = -Far, Height = 2 * Far };
 
@@ -83,7 +86,7 @@ internal sealed partial class PaintPlan
         if (down is "auto" or "scroll" && _windowEnd is { } end && Math.Abs(rect.Bottom - end) < 0.5f)
             rect.Height = Far;
 
-        return rect;
+        return shape with { Rect = rect };
     }
 
     private static bool Scrolls(string overflow) => overflow is "hidden" or "auto" or "scroll";
@@ -96,14 +99,14 @@ internal sealed partial class PaintPlan
             || contain.Equals("content", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>A box that clips what overflows it, and the next one around that clips the same content.</summary>
-    /// <param name="rect">Where it shows its content, in the coordinates of the box.</param>
-    internal sealed class Clip(Fragment box, RectangleF rect, Clip? outer)
+    /// <param name="shape">Where it shows its content, in the coordinates of the box.</param>
+    internal sealed class Clip(Fragment box, RoundBox shape, Clip? outer)
     {
         private readonly int _depth = (outer?._depth ?? 0) + 1;
 
         public Fragment Box { get; } = box;
 
-        public RectangleF Rect { get; } = rect;
+        public RoundBox Shape { get; } = shape;
 
         public Clip? Outer { get; } = outer;
 

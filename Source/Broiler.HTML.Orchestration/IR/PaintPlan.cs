@@ -125,11 +125,14 @@ internal sealed partial class PaintPlan
         var clip = box.Position switch { "fixed" => around.Fixed, "absolute" => around.Absolute, _ => around.Flow };
         var contentClip = clip;
         bool hasWidth = around.HasWidth || HasOwnWidth(box);
-        if (ClipRectOf(box, fragment, hasWidth) is { } rect)
+        if (ClipShapeOf(box, fragment, hasWidth) is { } shape)
         {
-            _clipRects[fragment] = rect;
-            contentClip = _clips[box] = new Clip(fragment, rect, clip);
+            _clipShapes[fragment] = shape;
+            contentClip = _clips[box] = new Clip(fragment, shape, clip);
         }
+
+        if (PaintWalker.HasRadius(fragment.Style))
+            _roundBoxes[box] = fragment;
 
         bool isPositioned = box.Position is "relative" or "absolute" or "fixed" or "sticky";
         bool holdsFixed = HoldsFixedBoxes(box), hasClipPath = IsSet(fragment.Style.ClipPath);
