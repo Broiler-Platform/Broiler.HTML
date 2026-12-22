@@ -9,7 +9,7 @@ using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Image.Adapters;
 
-internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBoundsCullingSurface, IRadialGradientSurface
+internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBoundsCullingSurface, IRadialGradientSurface, ITextFillSurface
 {
     private readonly Func<object> _canvasFactory;
     private readonly BCanvas? _rasterCanvas;
@@ -199,11 +199,27 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
         if (colors == null || colors.Length == 0)
             return;
 
-        if (CanUseRaster && _textShaper.TryDrawGradientString(_rasterCanvas!, (FontAdapter)font, str, rect, point, size, colors, positions, angle))
+        FillString(str, font, point, size, rtl, () => _rasterCanvas!.FillLinearGradientRect(rect, colors, positions, angle));
+    }
+
+    /// <remarks>
+    /// The letters are drawn first, into a layer of their own, and what fills them goes into a second one that
+    /// shows only inside them. So no more of a background is painted than lies behind the letters.
+    /// </remarks>
+    public void FillString(string text, BFont font, PointF point, SizeF size, bool rtl, Action drawFilling)
+    {
+        if (!CanUseRaster)
             return;
 
-        var canvas = EnsureCanvas();
-        _textShaper.DrawGradientString(canvas, (FontAdapter)font, str, rect, point, size, colors, positions, angle);
+        _rasterCanvas!.SaveOpacityLayer(1f);
+        DrawString(text, font, BColor.Black, point, size, rtl);
+        if (_rasterCanvas.TrySaveLayerInside())
+        {
+            drawFilling();
+            _rasterCanvas.RestoreLayerInside();
+        }
+
+        _rasterCanvas.RestoreOpacityLayer();
     }
 
     public override BBrush GetTextureBrush(BImage image, RectangleF dstRect, PointF translateTransformLocation)

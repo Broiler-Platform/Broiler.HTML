@@ -86,7 +86,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                     RenderDrawBorder(g, border);
                     break;
                 case DrawTextItem text:
-                    RenderDrawText(g, text);
+                    RenderDrawText(g, text, gradients);
                     break;
                 case DrawImageItem image:
                     RenderDrawImage(g, image);
@@ -544,7 +544,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         }
     }
 
-    private static void RenderDrawText(BGraphics g, DrawTextItem item)
+    private static void RenderDrawText(BGraphics g, DrawTextItem item, GradientTileCache gradients)
     {
         if (string.IsNullOrEmpty(item.Text))
             return;
@@ -553,6 +553,21 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         {
             var origin = item.Origin;
             var size = new SizeF(item.Bounds.Width, item.Bounds.Height);
+
+            // Its background lies behind all of the text, the shadow included.
+            if (item.GradientStops is TextBackground filling && g is ITextFillSurface surface)
+            {
+                VerticalGlyphContext.RotationDeg = item.GlyphRotationDeg;
+                try
+                {
+                    var background = new DisplayList { Items = filling.Items };
+                    surface.FillString(item.Text, font, origin, size, item.IsRtl, () => Replay(background, g, gradients));
+                }
+                finally
+                {
+                    VerticalGlyphContext.RotationDeg = 0f;
+                }
+            }
 
             // Draw text shadow first (behind the actual text)
             if (!item.TextShadowColor.IsEmpty &&
@@ -564,7 +579,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                 g.DrawString(item.Text, font, item.TextShadowColor, shadowOrigin, size, item.IsRtl);
             }
 
-            if (item.GradientStops != null && item.GradientStops.Count > 0)
+            if (item.GradientStops is { Count: > 0 } and not TextBackground)
             {
                 var (colors, positions) = ExpandGradientStops(item.GradientStops, item.GradientInterpolationSpace);
                 var gradientBounds = item.GradientBounds == RectangleF.Empty ? item.Bounds : item.GradientBounds;

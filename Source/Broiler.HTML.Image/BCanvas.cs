@@ -1062,6 +1062,27 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
 
     public void RestoreBlendLayer() => CloseLayer();
 
+    /// <summary>
+    /// Opens a layer that fills what has been drawn into the layer below it: its content shows there and
+    /// nowhere else, as opaque as that was. Opens none if there is nothing to fill.
+    /// </summary>
+    public bool TrySaveLayerInside()
+    {
+        if (!_layerStack.TryPeek(out var shape) || shape.Painted.IsEmpty)
+            return false;
+
+        Save();
+        AddClip(ClipOperation.Include(shape.Painted));
+        _layerStack.Push(new LayerState(RentLayerBuffer(), 1f, PixelBlend.Normal, CurrentClipBounds) { FillsLayerBelow = true });
+        return true;
+    }
+
+    public void RestoreLayerInside()
+    {
+        CloseLayer();
+        Restore();
+    }
+
     private void OpenLayer(float opacity, PixelBlend blendMode, ColorFilter? filter = null) =>
         _layerStack.Push(new LayerState(RentLayerBuffer(), opacity, blendMode, CurrentClipBounds, filter));
 
@@ -1426,6 +1447,12 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
             return;
         }
 
+        if (layer.FillsLayerBelow)
+        {
+            FillShape(_layerStack.Peek(), layer);
+            return;
+        }
+
         var destination = CurrentTarget;
         var box = layer.Painted;
         if (layer.ContentBounds is { } bounds)
@@ -1439,6 +1466,29 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         }
 
         ReturnLayerBuffer(layer);
+    }
+
+    /// <summary>
+    /// Gives every pixel of <paramref name="shape"/> the colour that <paramref name="filling"/> has there, and
+    /// takes away those where it has none.
+    /// </summary>
+    private void FillShape(LayerState shape, LayerState filling)
+    {
+        var box = shape.Painted;
+        for (int y = box.Top; y < box.Bottom; y++)
+        {
+            for (int x = box.Left; x < box.Right; x++)
+            {
+                byte coverage = shape.Bitmap.GetPixel(x, y).A;
+                if (coverage == 0)
+                    continue;
+
+                var color = filling.Bitmap.GetPixel(x, y);
+                shape.Bitmap.SetPixel(x, y, new BColor(color.R, color.G, color.B, (byte)(((color.A * coverage) + 127) / 255)));
+            }
+        }
+
+        ReturnLayerBuffer(filling);
     }
 
     private static void CompositeLayerPixel(LayerState layer, BBitmap destination, int x, int y, BColor source)
@@ -1801,6 +1851,9 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         ColorFilter? Filter = null, AffineLayerMap? Warp = null, List<ClipOperation>? SuspendedClipOperations = null,
         List<RectangleF>? SuspendedClipBounds = null)
     {
+        /// <summary>Whether the layer fills what the one below it holds, instead of being drawn over it.</summary>
+        public bool FillsLayerBelow { get; init; }
+
         /// <summary>The box drawn into so far (<see cref="BCanvas.MarkPainted"/>): often a small part of the clip.</summary>
         public Rectangle Painted { get; private set; }
 

@@ -81,7 +81,7 @@ internal static partial class PaintWalker
     /// </remarks>
     private static bool IsVisible(ComputedStyle style) => style.Visibility == "visible";
 
-    private static void PaintFragment(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom = null, RectangleF viewport = default, bool isRoot = false, BColor? bgClipTextColor = null, bool asInlineContent = false, bool paintingTopLayer = false)
+    private static void PaintFragment(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom = null, RectangleF viewport = default, bool isRoot = false, TextBackground? textBackground = null, bool asInlineContent = false, bool paintingTopLayer = false)
     {
         var style = fragment.Style;
 
@@ -233,15 +233,10 @@ internal static partial class PaintWalker
             items.Add(new BlendModeItem { Bounds = bounds, Mode = "normal" });
         }
 
-        // CSS Backgrounds Level 4: background-clip: text — detect and compute
-        // the composite text color from the background colour for descendants.
-        BColor? currentBgClipTextColor = bgClipTextColor;
-        if (isVisible && string.Equals(style.BackgroundClip, "text", StringComparison.OrdinalIgnoreCase))
-        {
-            var bgColor = style.ActualBackgroundColor;
-            if (bgColor.A > 0)
-                currentBgClipTextColor = bgColor;
-        }
+        // CSS Backgrounds Level 4: background-clip: text — the background shows through the text in the box.
+        // One that went to the canvas has been painted there.
+        if (!ReferenceEquals(fragment, propagatedFrom))
+            textBackground = TextBackgroundOf(fragment, textBackground, viewport);
 
         bool clipPathClipped = TryCreateClipPathItem(fragment, bounds, viewport, out var clipPathItem);
         if (clipPathClipped)
@@ -326,13 +321,13 @@ internal static partial class PaintWalker
         EmitSelection(fragment, items);
 
         // Text (inline fragments from line boxes)
-        EmitText(fragment, items, currentBgClipTextColor);
+        EmitText(fragment, items, textBackground, viewport);
 
         // Text decoration
-        EmitTextDecoration(fragment, items, currentBgClipTextColor);
+        EmitTextDecoration(fragment, items, textBackground, viewport);
 
         // Child fragments (stacking-context sorted)
-        PaintChildren(fragment, items, propagatedFrom, viewport, bgClipTextColor: currentBgClipTextColor);
+        PaintChildren(fragment, items, propagatedFrom, viewport, textBackground: textBackground);
 
         // Restore clip
         if (clipped)
@@ -378,7 +373,7 @@ internal static partial class PaintWalker
         return false;
     }
 
-    private static void PaintChildren(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom = null, RectangleF viewport = default, BColor? bgClipTextColor = null, bool skipBlockBackgrounds = false)
+    private static void PaintChildren(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom = null, RectangleF viewport = default, TextBackground? textBackground = null, bool skipBlockBackgrounds = false)
     {
         if (fragment.Children.Count == 0)
             return;
@@ -390,7 +385,7 @@ internal static partial class PaintWalker
         // through transparent areas.
         if (fragment.Style.Display is "table" or "inline-table")
         {
-            PaintTableChildren(fragment, items, propagatedFrom, viewport, bgClipTextColor);
+            PaintTableChildren(fragment, items, propagatedFrom, viewport, textBackground);
             return;
         }
 
@@ -466,12 +461,12 @@ internal static partial class PaintWalker
                 if (viewport.Width > 0 && viewport.Height > 0)
                 {
                     int startIdx = items.Count;
-                    PaintFragment(child, items, propagatedFrom, viewport, bgClipTextColor: bgClipTextColor);
+                    PaintFragment(child, items, propagatedFrom, viewport, textBackground: textBackground);
                     OffsetDisplayItems(items, startIdx, viewport.X, viewport.Y);
                 }
                 else
                 {
-                    PaintFragment(child, items, propagatedFrom, viewport, bgClipTextColor: bgClipTextColor);
+                    PaintFragment(child, items, propagatedFrom, viewport, textBackground: textBackground);
                 }
             }
         }
@@ -484,12 +479,12 @@ internal static partial class PaintWalker
             if (child.Style.Position == "fixed" && viewport.Width > 0 && viewport.Height > 0)
             {
                 int startIdx = items.Count;
-                PaintFragment(child, items, propagatedFrom, viewport, bgClipTextColor: bgClipTextColor);
+                PaintFragment(child, items, propagatedFrom, viewport, textBackground: textBackground);
                 OffsetDisplayItems(items, startIdx, viewport.X, viewport.Y);
             }
             else
             {
-                PaintFragment(child, items, propagatedFrom, viewport, bgClipTextColor: bgClipTextColor);
+                PaintFragment(child, items, propagatedFrom, viewport, textBackground: textBackground);
             }
         }
 
@@ -528,7 +523,7 @@ internal static partial class PaintWalker
         if (floats != null)
         {
             foreach (var child in floats)
-                PaintFragment(child, items, propagatedFrom, viewport, bgClipTextColor: bgClipTextColor);
+                PaintFragment(child, items, propagatedFrom, viewport, textBackground: textBackground);
         }
 
         // Step 5: Inline content from blocks (text, inline children) plus
@@ -536,7 +531,7 @@ internal static partial class PaintWalker
         if (blocks != null)
         {
             foreach (var child in blocks)
-                PaintFragmentForegroundPhase(child, items, propagatedFrom, viewport, bgClipTextColor);
+                PaintFragmentForegroundPhase(child, items, propagatedFrom, viewport, textBackground);
         }
         if (inlineLevel != null)
         {
@@ -546,7 +541,7 @@ internal static partial class PaintWalker
                 // re-emission here so they stay behind the glyphs. Atomic
                 // inline-level boxes (inline-block/inline-table) own their own
                 // text and paint their background normally.
-                PaintFragment(child, items, propagatedFrom, viewport, bgClipTextColor: bgClipTextColor,
+                PaintFragment(child, items, propagatedFrom, viewport, textBackground: textBackground,
                     asInlineContent: string.Equals(child.Style.Display, "inline", StringComparison.Ordinal));
         }
 
@@ -810,7 +805,7 @@ internal static partial class PaintWalker
     /// processes its children via <see cref="PaintChildren"/> which applies
     /// the three-phase split recursively.
     /// </summary>
-    private static void PaintFragmentForegroundPhase(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom, RectangleF viewport, BColor? bgClipTextColor = null)
+    private static void PaintFragmentForegroundPhase(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom, RectangleF viewport, TextBackground? textBackground = null)
     {
         var style = fragment.Style;
 
@@ -819,14 +814,8 @@ internal static partial class PaintWalker
 
         bool isVisible = IsVisible(style);
 
-        // Detect background-clip: text on this fragment (propagate to children)
-        BColor? currentBgClipTextColor = bgClipTextColor;
-        if (isVisible && string.Equals(style.BackgroundClip, "text", StringComparison.OrdinalIgnoreCase))
-        {
-            var bgColor = style.ActualBackgroundColor;
-            if (bgColor.A > 0)
-                currentBgClipTextColor = bgColor;
-        }
+        if (!ReferenceEquals(fragment, propagatedFrom))
+            textBackground = TextBackgroundOf(fragment, textBackground, viewport);
 
         var bounds = fragment.Bounds;
 
@@ -849,13 +838,13 @@ internal static partial class PaintWalker
         // paint suppresses re-emission via asInlineContent).
         EmitInlineLevelBoxDecorations(fragment, items, viewport);
         EmitSelection(fragment, items);
-        EmitText(fragment, items, currentBgClipTextColor);
-        EmitTextDecoration(fragment, items, currentBgClipTextColor);
+        EmitText(fragment, items, textBackground, viewport);
+        EmitTextDecoration(fragment, items, textBackground, viewport);
 
         // Process children using the standard Appendix E ordering.
         // Skip Step 3 (block backgrounds) because those were already painted
         // by the corresponding PaintChildrenBackgroundPhase call.
-        PaintChildren(fragment, items, propagatedFrom, viewport, bgClipTextColor: currentBgClipTextColor, skipBlockBackgrounds: true);
+        PaintChildren(fragment, items, propagatedFrom, viewport, textBackground: textBackground, skipBlockBackgrounds: true);
 
         if (clipped)
             items.Add(new RestoreItem { Bounds = bounds });
@@ -876,7 +865,7 @@ internal static partial class PaintWalker
     /// Layers 2–3: column-group and column backgrounds.
     /// Layers 4–6: row-group, row, and cell backgrounds (tree order).
     /// </summary>
-    private static void PaintTableChildren(Fragment table, List<DisplayItem> items, Fragment? propagatedFrom, RectangleF viewport = default, BColor? bgClipTextColor = null)
+    private static void PaintTableChildren(Fragment table, List<DisplayItem> items, Fragment? propagatedFrom, RectangleF viewport = default, TextBackground? textBackground = null)
     {
         // Collect column/column-group fragments whose backgrounds will be
         // emitted early (layers 2–3) so PaintFragment can skip them later.
@@ -921,7 +910,7 @@ internal static partial class PaintWalker
             else
             {
                 var skipBg = propagatedFrom ?? (earlyBgFragments != null && earlyBgFragments.Contains(child) ? child : null);
-                PaintFragment(child, items, skipBg, viewport, bgClipTextColor: bgClipTextColor);
+                PaintFragment(child, items, skipBg, viewport, textBackground: textBackground);
             }
         }
 
@@ -931,7 +920,7 @@ internal static partial class PaintWalker
             foreach (var child in positioned)
             {
                 var skipBg = propagatedFrom ?? (earlyBgFragments != null && earlyBgFragments.Contains(child) ? child : null);
-                PaintFragment(child, items, skipBg, viewport, bgClipTextColor: bgClipTextColor);
+                PaintFragment(child, items, skipBg, viewport, textBackground: textBackground);
             }
         }
     }

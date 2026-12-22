@@ -306,20 +306,9 @@ internal sealed class TrueTypeTextShaper : ITextShaper
         return true;
     }
 
-    public bool TryDrawGradientString(BCanvas canvas, FontAdapter font, string text, RectangleF rect, PointF point, SizeF size, BColor[] colors, float[] positions, float angle)
-    {
-        // Gradient-filled text is not yet rasterised; skip cleanly (no glyphs),
-        // matching prior behaviour, rather than drawing a wrong solid colour.
-        return true;
-    }
-
     public void DrawString(object canvas, FontAdapter font, string text, BColor color, PointF point)
     {
         // Only the raster (BCanvas) path is supported; nothing to do here.
-    }
-
-    public void DrawGradientString(object canvas, FontAdapter font, string text, RectangleF rect, PointF point, SizeF size, BColor[] colors, float[] positions, float angle)
-    {
     }
 
     /// <summary>

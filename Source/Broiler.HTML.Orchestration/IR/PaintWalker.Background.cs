@@ -15,13 +15,14 @@ namespace Broiler.HTML.Orchestration.IR;
 // Split out of PaintWalker.cs for size.
 internal static partial class PaintWalker
 {
-    private static void EmitBackground(Fragment fragment, List<DisplayItem> items)
+    /// <param name="throughText">
+    /// Whether this is for the text to show (<see cref="TextBackgroundOf"/>). A background clipped to the text
+    /// is painted there and only there.
+    /// </param>
+    private static void EmitBackground(Fragment fragment, List<DisplayItem> items, bool throughText = false)
     {
         var style = fragment.Style;
-
-        // CSS Backgrounds Level 4: background-clip:text — the background colour
-        // is not painted normally; it is applied through text shapes instead.
-        if (string.Equals(style.BackgroundClip, "text", StringComparison.OrdinalIgnoreCase))
+        if (IsClippedToText(style) != throughText)
             return;
 
         // Determine the set of rectangles to paint: per-line rects for inline elements,
@@ -117,11 +118,11 @@ internal static partial class PaintWalker
         });
     }
 
-    private static void EmitBackgroundImage(Fragment fragment, List<DisplayItem> items, RectangleF viewport = default)
+    /// <param name="throughText">As for <see cref="EmitBackground"/>.</param>
+    private static void EmitBackgroundImage(
+        Fragment fragment, List<DisplayItem> items, RectangleF viewport = default, bool throughText = false)
     {
-        // CSS Backgrounds Level 4: background-clip:text — background image
-        // is not painted normally (it is clipped to text shapes).
-        if (string.Equals(fragment.Style.BackgroundClip, "text", StringComparison.OrdinalIgnoreCase))
+        if (IsClippedToText(fragment.Style) != throughText)
             return;
 
         // CSS3: handle gradient background layers even without a url-based image.
