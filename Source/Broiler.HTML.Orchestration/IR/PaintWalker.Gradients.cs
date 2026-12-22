@@ -298,22 +298,30 @@ internal static partial class PaintWalker
 
     private static readonly string[] EndingShapeSizes = ["closest-side", "closest-corner", "farthest-side", "farthest-corner"];
 
+    /// <summary>The functions that can give a length (CSS Values 4 §10).</summary>
+    private static readonly string[] LengthFunctions = ["calc(", "min(", "max(", "clamp(", "round(", "mod(", "rem(", "abs(", "hypot("];
+
     private static bool IsOneOf(string word, string[] keywords) => keywords.Contains(word, StringComparer.OrdinalIgnoreCase);
+
+    private static bool IsLengthFunction(string word) =>
+        LengthFunctions.Any(name => word.StartsWith(name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Whether a word can only belong to the ending shape of a radial gradient, not to a colour.</summary>
     private static bool IsEndingShapeWord(string word) =>
         IsOneOf(word, EndingShapes) || IsOneOf(word, EndingShapeSizes)
         || char.IsAsciiDigit(word[0]) || word[0] is '-' or '+' or '.'
-        || CssLengthParser.IsValidLength(word);
+        || IsLengthFunction(word);
 
     /// <summary>
     /// Whether a word is a length or percentage an ending shape can have: none is negative, and a number has a
-    /// unit unless it is 0.
+    /// unit unless it is 0. This goes by the form of the word, since <see cref="CssLengthParser"/> does not know
+    /// all units and functions.
     /// </summary>
     private static bool IsShapeLength(string word) =>
         float.TryParse(word, NumberStyles.Float, CultureInfo.InvariantCulture, out float number)
             ? number == 0f
-            : !word.StartsWith('-') && CssLengthParser.IsValidLength(word);
+            : IsLengthFunction(word)
+                || ((char.IsAsciiDigit(word[0]) || word[0] is '+' or '.') && !CssAngle.TryParseDegrees(word, out _));
 
     /// <summary>
     /// Resolves the ending shape of a radial gradient, <c>[ circle | ellipse ] || &lt;size&gt;</c>, to its radii in
@@ -326,6 +334,7 @@ internal static partial class PaintWalker
         string? size = null;
         var lengths = new List<float>(2);
         bool hasPercentage = false;
+        bool isWorkedOut = true;
         radii = SizeF.Empty;
 
         foreach (string word in words)
@@ -343,6 +352,7 @@ internal static partial class PaintWalker
                 float whole = lengths.Count == 0 ? box.Width : box.Height;
                 lengths.Add(Math.Max(0f, (float)CssLengthParser.ParseLength(word, whole, emSize, defaultUnit: null)));
                 hasPercentage |= word.Contains('%');
+                isWorkedOut &= CssLengthParser.IsValidLength(word);
             }
             else
             {
@@ -354,12 +364,18 @@ internal static partial class PaintWalker
         {
             // One length is the radius of a circle, and no percentage; two are those of an ellipse.
             radii = new SizeF(lengths[0], lengths[^1]);
-            return size is null && lengths.Count switch
+            bool isShape = size is null && lengths.Count switch
             {
                 1 => isCircle != false && !hasPercentage,
                 2 => isCircle != true,
                 _ => false,
             };
+            if (!isShape || isWorkedOut)
+                return isShape;
+
+            // The parser does not know the unit or function. The gradient is valid all the same, and better drawn
+            // in the default size than not at all. Stops in lengths even lie where they should.
+            isCircle = lengths.Count == 1;
         }
 
         size ??= "farthest-corner";

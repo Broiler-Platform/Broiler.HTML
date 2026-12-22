@@ -103,12 +103,44 @@ public sealed class RadialGradientTests
     [InlineData("40px closest-side")]
     [InlineData("10px 20px 30px")]
     [InlineData("square at center")]
+    [InlineData("circle 10deg")]
+    [InlineData("circle rgb(255, 0, 0)")]
+    // Nor does a length the renderer cannot work out make a shape of these.
+    [InlineData("-8cqw")]
+    [InlineData("circle 8cqw 8cqw")]
+    [InlineData("8cqw closest-side")]
+    [InlineData("ellipse clamp(10px, 50px, 30px)")]
+    [InlineData("circle clamp(10%, 20%, 30%)")]
     public void A_Shape_That_Is_None_Paints_Nothing(string shape)
     {
         using var container = TiledPaint.Lay(Box($"{shape}, red, blue", "background-color:lime"), 200, 100);
         using var paint = TiledPaint.Of(container, 200, 100, tiles: 1);
 
         Assert.Equal(BColor.FromArgb(255, 0, 255, 0), paint.Image.GetPixel(100, 50));
+    }
+
+    /// <summary>
+    /// A valid size may have a unit or function that Broiler.CSS does not know, such as <c>cqw</c> or
+    /// <c>round()</c>. The whole gradient vanished over it. It is still a circle or an ellipse around its
+    /// centre, and a stop given in pixels lies where it would in any size.
+    /// </summary>
+    [Theory]
+    [InlineData("circle clamp(10px, 50px, 30px)", true)]
+    [InlineData("CLAMP(10px, 50px, 30px)", true)]
+    [InlineData("circle calc(1px * sqrt(900))", true)]
+    [InlineData("8cqw", true)]
+    [InlineData("8cqw 45px", false)]
+    [InlineData("ellipse 20% round(43px, 5px)", false)]
+    public void A_Size_That_Cannot_Be_Worked_Out_Leaves_The_Shape(string shape, bool isCircle)
+    {
+        string arguments = $"{shape} at 60px 40px, red 20px, blue 20px";
+        var radii = Assert.IsType<RadialGradientStops>(Item(arguments).Stops).Radii;
+        Assert.Equal(isCircle, radii.Width == radii.Height);
+
+        using var container = TiledPaint.Lay(Box(arguments), 200, 100);
+        using var paint = TiledPaint.Of(container, 200, 100, tiles: 1);
+        Assert.Equal(BColor.FromArgb(255, 255, 0, 0), paint.Image.GetPixel(79, 40));
+        Assert.Equal(BColor.FromArgb(255, 0, 0, 255), paint.Image.GetPixel(80, 40));
     }
 
     /// <summary>
