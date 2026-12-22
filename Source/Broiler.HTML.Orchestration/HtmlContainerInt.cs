@@ -1604,7 +1604,15 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
             if (MaxSize.Width <= 0.1)
             {
                 // in case the width is not restricted we need to double layout, first will find the width so second can layout by it (center alignment)
-                Root.Size = new SizeF((int)Math.Ceiling(ActualSize.Width), 0);
+                float width = ActualSize.Width;
+                if (PaintPlan.HidesSideways(Root))
+                {
+                    // What is hidden in a box that scrolls does not make the page wider.
+                    var plan = PaintPlan.Of(Root, FragmentTreeBuilder.Build(Root), hasWidth: false);
+                    width = Math.Min(width, plan.SizeOfPage(ActualSize, Location, windowWidth: 0).Width);
+                }
+
+                Root.Size = new SizeF((int)Math.Ceiling(width), 0);
                 ActualSize = SizeF.Empty;
                 LayoutPassCounter.Record();
                 OverflowDirections.LayOut(Root, layoutEnvironment);
@@ -1625,25 +1633,14 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         // Build fragment tree after layout — consumed by PaintWalker during paint.
         BuildFragmentTree(Root);
         _selectionPaintDirty = false;
-        MakeRoomForMovedBoxes();
-    }
-
-    /// <summary>
-    /// Lets the page go on as far as the boxes that a transform has moved, so that their end is not cut off. It does not get
-    /// wider than it may be for that.
-    /// </summary>
-    private void MakeRoomForMovedBoxes()
-    {
-        var reach = _paintPlan!.ReachOfMovedBoxes(Location);
-        float width = MaxSize.Width > 0 ? Math.Min(reach.X - Location.X, MaxSize.Width) : reach.X - Location.X;
-        ActualSize = new SizeF(Math.Max(ActualSize.Width, width), Math.Max(ActualSize.Height, reach.Y - Location.Y));
+        ActualSize = _paintPlan!.SizeOfPage(ActualSize, Location, MaxSize.Width);
     }
 
     /// <summary>Takes over what has been laid out for painting.</summary>
     private void BuildFragmentTree(CssBox root)
     {
         LatestFragmentTree = FragmentTreeBuilder.Build(root);
-        _paintPlan = PaintPlan.Of(root, LatestFragmentTree);
+        _paintPlan = PaintPlan.Of(root, LatestFragmentTree, windowEnd: MaxSize.Height > 0 ? Location.Y + MaxSize.Height : null);
     }
 
     /// <summary>

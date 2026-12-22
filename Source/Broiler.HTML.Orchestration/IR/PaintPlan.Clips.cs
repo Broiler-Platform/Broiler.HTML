@@ -9,8 +9,33 @@ namespace Broiler.HTML.Orchestration.IR;
 // Which boxes clip what is in them, and where. Split out of PaintPlan.cs for size.
 internal sealed partial class PaintPlan
 {
+    /// <summary>Beyond the end of any page.</summary>
+    private const float Far = 1_000_000f;
+
+    /// <summary>Where the window ends when nothing is scrolled, if it has a height.</summary>
+    private readonly float? _windowEnd;
+
     private readonly Dictionary<CssBox, Clip> _clips = [];
     private readonly Dictionary<Fragment, RectangleF> _clipRects = [];
+
+    /// <summary>Whether a box, or one in it, hides what is wider than itself however wide the page is.</summary>
+    /// <param name="hasWidth">Whether a box around it has a width.</param>
+    public static bool HidesSideways(CssBox box, bool hasWidth = false)
+    {
+        hasWidth |= HasOwnWidth(box);
+        if (hasWidth && Clips(box.Overflow))
+            return true;
+
+        foreach (var child in box.Boxes)
+        {
+            if (HidesSideways(child, hasWidth))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasOwnWidth(CssBox box) => IsSet(box.Width, initial: "auto") || IsSet(box.MaxWidth);
 
     /// <summary>Where a box shows what is in it, if it clips that.</summary>
     public RectangleF? ClipOf(Fragment fragment) => _clipRects.TryGetValue(fragment, out var rect) ? rect : null;
@@ -25,7 +50,11 @@ internal sealed partial class PaintPlan
     /// <c>overflow-clip-margin</c> moves the edge outward for boxes that clip without scrolling (CSS Overflow 4 §3.2). It
     /// has no effect on scroll containers (<c>overflow: hidden/scroll/auto</c>).
     /// </remarks>
-    private static RectangleF? ClipRectOf(Fragment fragment)
+    /// <param name="hasWidth">
+    /// Whether the box has a width. As long as the page has none, that takes one for the box or for one around it. Without, it
+    /// will be as wide as its content.
+    /// </param>
+    private RectangleF? ClipRectOf(CssBox box, Fragment fragment, bool hasWidth)
     {
         if (TableTrack.IsOne(fragment) || PaintWalker.IsInlineText(fragment))
             return null;
@@ -39,6 +68,9 @@ internal sealed partial class PaintPlan
             bounds.Left + (float)border.Left, bounds.Top + (float)border.Top, bounds.Right - (float)border.Right, bounds.Bottom - (float)border.Bottom);
         if (style.OverflowClipMargin > 0 && !Scrolls(style.Overflow))
             rect.Inflate((float)style.OverflowClipMargin, (float)style.OverflowClipMargin);
+
+        if (!hasWidth)
+            rect = rect with { X = -Far, Width = 2 * Far };
 
         return rect;
     }

@@ -24,25 +24,25 @@ public sealed class MovedBoxTests
         return container.ActualSize;
     }
 
-    /// <summary>The page is as high as browsers can scroll it, or as high as it is without the transform if that is more.</summary>
+    /// <summary>The page is as high as browsers can scroll it.</summary>
     [Theory]
     [InlineData("<div style=\"MENU\"></div>", 60)]
     [InlineData("<div style=\"MENU;transform:translate(0,30px)\"></div>", 90)]
     [InlineData("<div style=\"MENU;transform:translate3d(0,30px,0)\"></div>", 90)]
     [InlineData("<div style=\"MENU;transform:translateY(100%)\"></div>", 120)]
-    [InlineData("<div style=\"MENU;transform:translateY(-30px)\"></div>", 60)]
+    [InlineData("<div style=\"MENU;transform:translateY(-30px)\"></div>", 30)]
     [InlineData("<div style=\"MENU;transform:translate(0,30px);box-shadow:0 20px 20px #000\"></div>", 90)]
     [InlineData("<div style=\"MENU;transform:translate(0,30px);visibility:hidden\"></div>", 90)]
     [InlineData("<div style=\"MENU;transform:translate(0,30px);display:none\"></div>", 0)]
     [InlineData("<div style=\"MENU;transform:scale(2);transform-origin:0 0\"></div>", 120)]
-    [InlineData("<div style=\"MENU;transform:rotate(-90deg);transform-origin:0 100%\"></div>", 60)]
+    [InlineData("<div style=\"MENU;transform:rotate(-90deg);transform-origin:0 100%\"></div>", 0)]
     [InlineData("<div style=\"MENU;transform:rotate(90deg);transform-origin:0 100%\"></div>", 160)]
-    [InlineData("<div style=\"MENU;transform:translate(-100px,30px)\">x<div style=\"MENU;transform:translate(0,90px)\"></div></div>", 60)]
+    [InlineData("<div style=\"MENU;transform:translate(-100px,30px)\">x<div style=\"MENU;transform:translate(0,90px)\"></div></div>", 0)]
     [InlineData("<div style=\"transform:translate(0,10px)\"><div style=\"MENU;transform:translate(0,30px)\"></div></div>", 100)]
     [InlineData("<div style=\"MENU;transform:skewY(-45deg);transform-origin:100% 0\"></div>", 160)]
     [InlineData("<div style=\"height:100px\"></div><div style=\"width:100px;height:20px;transform:rotate(180deg)\"><b>x</b><i style=\"display:none\">x</i></div>", 120)]
     [InlineData("<div style=\"transform:scale(2);transform-origin:0 0\"><div style=\"MENU;transform:translate(0,30px)\"></div></div>", 180)]
-    [InlineData("<div style=\"transform:translate(0,10px)\"><div style=\"MENU;transform:translate(0,-300px)\"></div></div>", 60)]
+    [InlineData("<div style=\"height:20px;transform:translate(0,10px)\"><div style=\"MENU;transform:translate(0,-300px)\"></div></div>", 30)]
     [InlineData("<div style=\"transform:translate(0,10px)\"><div style=\"MENU\"></div></div>", 70)]
     [InlineData("<div style=\"transform:translate(0,10px)\"><p style=\"margin:0;height:60px\"></p></div>", 70)]
     [InlineData("<div style=\"transform:translate(0,10px);height:20px\"><p style=\"margin:0;height:60px\"></p></div>", 70)]
@@ -52,7 +52,7 @@ public sealed class MovedBoxTests
     [InlineData("<div style=\"height:80px;overflow:hidden\"><div style=\"MENU;transform:translate(0,30px)\"></div></div>", 90)]
     [InlineData("<div style=\"height:20px\"><div style=\"MENU;position:fixed;transform:translate(0,30px)\"></div></div>", 20)]
     [InlineData("<div style=\"height:20px;transform:translate(0,10px)\"><div style=\"MENU;position:fixed;top:30px\"></div></div>", 100)]
-    [InlineData("<div style=\"height:20px\"><div data-broiler-top-layer=1 style=\"MENU;transform:translate(0,30px)\"></div></div>", 60)]
+    [InlineData("<div style=\"height:20px\"><div data-broiler-top-layer=1 style=\"MENU;transform:translate(0,30px)\"></div></div>", 90)]
     public void The_Page_Goes_On_As_Far_As_They_Do(string body, float height) =>
         Assert.Equal(height, SizeOf(body.Replace("MENU", Menu), new SizeF(400, 0)).Height);
 
@@ -76,6 +76,9 @@ public sealed class MovedBoxTests
 
         Assert.Equal(new SizeF(400, 60), SizeOf(Body, new SizeF(400, 0)));
         Assert.Equal(new SizeF(450, 60), SizeOf(Body, new SizeF(0, 0)));
+
+        // One that is wider than the window without the transform, too, can still be seen to its end.
+        Assert.Equal(new SizeF(500, 60), SizeOf($"<div style=\"{Menu};width:500px;transform:translateX(20px)\"></div>", new SizeF(400, 0)));
     }
 
     [Fact]

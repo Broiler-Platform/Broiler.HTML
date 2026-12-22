@@ -49,6 +49,54 @@ public sealed class OverflowTests
         static IEnumerable<Fragment> AllIn(Fragment fragment) => fragment.Children.SelectMany(AllIn).Prepend(fragment);
     }
 
+    private const string Tall = "<div style=\"width:50px;height:600px;background:#c33\"></div>", Wide = "<div style=\"width:600px;height:20px;background:#c33\"></div>";
+
+    /// <summary>
+    /// The page ends where its content does. It went on for what a box hides, so that a window could be scrolled to nothing,
+    /// and an image that ends with the page had an empty end.
+    /// </summary>
+    [Theory]
+    [InlineData("<div style=\"height:60px;overflow:hidden\">TALL</div>", 0, 200, 60)]
+    [InlineData("<div style=\"height:0;overflow:hidden\">TALL</div>", 0, 200, 0)]
+    [InlineData("<div style=\"height:60px;overflow:auto\">TALL</div><div style=\"margin-top:10px;height:20px\"></div>", 0, 200, 90)]
+    [InlineData("<div style=\"height:60px;overflow:auto\">TALL</div><div style=\"position:absolute;top:100px;width:10px;height:20px\"></div>", 0, 200, 120)]
+    [InlineData("<div style=\"width:80px;overflow:auto\">WIDE</div>WIDE", 0, 600, 40)]
+
+    // A box that contains no menu does not hide it, and one that is moved does not take what it hides along.
+    [InlineData("<div style=\"height:20px;overflow:auto\">TALL<div style=\"position:absolute;top:10px;width:10px;height:100px\"></div></div>", 0, 200, 110)]
+    [InlineData("<div style=\"height:60px;overflow:auto;transform:translate(0,30px)\">TALL</div>", 0, 200, 90)]
+    [InlineData("<div style=\"height:60px;overflow:auto\"><div style=\"transform:translate(0,30px)\">TALL</div></div>", 0, 200, 60)]
+    [InlineData("<div style=\"height:60px;overflow:auto\"><div style=\"transform:translate(0,30px)\"><div style=\"position:relative\">TALL</div></div></div>", 0, 200, 60)]
+
+    // What is fixed belongs to the window. An image that ends with the page has none, and leaves the room there was.
+    [InlineData("<div style=\"height:20px;overflow:auto\">TALL</div><div style=\"position:fixed;top:0;width:50px;height:80px\"></div>", 100, 200, 20)]
+    [InlineData("<div style=\"height:20px;overflow:auto\">TALL</div><div style=\"position:fixed;top:0;width:50px;height:80px\"></div>", 0, 200, 80)]
+    [InlineData("<div style=\"height:20px\"></div><div style=\"position:fixed;top:0;width:50px;height:80px\"></div>", 0, 200, 20)]
+    public void The_Page_Ends_Where_Its_Content_Shows(string body, float windowHeight, float width, float height) =>
+        Assert.Equal(new SizeF(width, height), SizeOf(body, new SizeF(Width, windowHeight)));
+
+    /// <summary>An image is as wide as what shows, too, if nothing says how wide it should be.</summary>
+    [Theory]
+    [InlineData("<div style=\"width:80px;overflow:hidden\">WIDE</div>", 80, 20)]
+    [InlineData("<div style=\"width:80px\"><div style=\"overflow:auto\">WIDE</div></div>", 80, 20)]
+    [InlineData("<div style=\"max-width:80px;overflow:hidden\">WIDE</div>", 80, 20)]
+    [InlineData("<div style=\"float:right;width:30px;height:20px\"></div><div style=\"width:80px;overflow:hidden\">WIDE</div>", 80, 40)]
+    [InlineData("<div style=\"overflow:auto\">WIDE</div>", 600, 20)]
+    [InlineData("<div style=\"height:50px\"></div>", 0, 50)]
+    [InlineData("<div style=\"overflow:hidden\"><div style=\"float:left;width:80px;height:20px\"></div></div>", 80, 20)]
+    [InlineData("<div style=\"width:30px;overflow:hidden\">WIDE</div><div style=\"overflow:hidden\"><div style=\"float:left;width:80px;height:20px\"></div></div>", 80, 40)]
+    [InlineData("<div style=\"display:grid;width:160px;grid-template-columns:80px 80px\"><div style=\"height:20px;overflow:hidden\"></div><div style=\"height:20px\"></div></div>", 160, 20)]
+    public void An_Image_Is_As_Wide_As_What_Shows(string body, float width, float height) =>
+        Assert.Equal(new SizeF(width, height), SizeOf(body, SizeF.Empty));
+
+    private static SizeF SizeOf(string body, SizeF window)
+    {
+        using var container = TestContent.Container();
+        container.MaxSize = window;
+        Assert.Empty(TestContent.Render(container, "<!DOCTYPE html><body style=\"margin:0\">" + body.Replace("TALL", Tall).Replace("WIDE", Wide), "https://example.test/"));
+        return container.ActualSize;
+    }
+
     /// <summary>
     /// The bullets of a list lie in its padding, as in every browser. They lay in its margin, where a list that scrolls hides
     /// them, and one without a margin had none.
