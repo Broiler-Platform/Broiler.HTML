@@ -92,6 +92,7 @@ internal static partial class PaintWalker
     /// <remarks>The list is taken apart only if it has to be: a picture in it may be a data URL of a megabyte.</remarks>
     private static bool HasBackgroundImage(ComputedStyle style) =>
         !string.IsNullOrEmpty(style.BackgroundImage)
+        && !style.BackgroundImage.Equals("none", StringComparison.OrdinalIgnoreCase)
         && (!style.BackgroundImage.StartsWith("none", StringComparison.OrdinalIgnoreCase)
             || SplitOnTopLevelCommas(style.BackgroundImage).Exists(static image => !image.Trim().Equals("none", StringComparison.OrdinalIgnoreCase)));
 
@@ -107,8 +108,8 @@ internal static partial class PaintWalker
         style.ActualBackgroundColor.A > 0 ? style.ActualBackgroundColor : style.ActualBackgroundGradient;
 
     /// <summary>
-    /// The box that the colour of a background is clipped to: that of the image at the bottom (CSS Backgrounds 3
-    /// §3.11.2), be it <c>none</c>. Values for images that there are not have no meaning.
+    /// The box that the colour of a background is clipped to: that of the image at the bottom, be it <c>none</c>
+    /// (CSS Backgrounds 3 on <c>background-color</c>). Values for images that there are not have no meaning.
     /// </summary>
     private static string BackgroundColorClipOf(ComputedStyle style)
     {
