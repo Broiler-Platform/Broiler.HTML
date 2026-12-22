@@ -9,6 +9,7 @@ using Broiler.Media.Image;
 using Broiler.Graphics.Color;
 using Broiler.Graphics.Imaging;
 using Broiler.CSS;
+using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Image;
 
@@ -138,6 +139,19 @@ public static class HtmlRender
 
         pixelBuffer = null;
         return false;
+    }
+
+    /// <summary>
+    /// Paints a gradient background as an image, for a renderer that draws images but knows no gradients.
+    /// </summary>
+    /// <param name="shown">The part of the gradient that shows, in the coordinates of the display list.</param>
+    /// <param name="source">The part of the image to draw there.</param>
+    public static BPixelBuffer CreatePixelBuffer(DrawTiledGradientItem gradient, RectangleF shown, out RectangleF source)
+    {
+        ArgumentNullException.ThrowIfNull(gradient);
+
+        using var bitmap = GradientImage.Paint(gradient, shown, out source);
+        return bitmap.ToPixelBuffer();
     }
 
     private static BBitmap RenderToImageCore(string html, int width, int height,

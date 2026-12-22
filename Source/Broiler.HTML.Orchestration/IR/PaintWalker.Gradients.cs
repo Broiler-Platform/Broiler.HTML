@@ -415,7 +415,7 @@ internal static partial class PaintWalker
     /// The length of a linear gradient's line (CSS Images 3 §3.4.2): it runs through the centre of the box, and
     /// its ends lie level with the corners they point to.
     /// </summary>
-    private static float LinearGradientLineLength(float angle, SizeF box)
+    internal static float LinearGradientLineLength(float angle, SizeF box)
     {
         var (sin, cos) = Math.SinCos(angle * Math.PI / 180d);
         return (float)(Math.Abs(box.Width * sin) + Math.Abs(box.Height * cos));
@@ -526,7 +526,7 @@ internal static partial class PaintWalker
     /// The stops within the gradient line. An end that lies between two stops gets one of its own, with the
     /// colour they give it there.
     /// </summary>
-    private static List<GradientStop> CutOffAtEnds(List<BColor> colors, float[] positions, string interpolationSpace)
+    internal static List<GradientStop> CutOffAtEnds(List<BColor> colors, float[] positions, string interpolationSpace)
     {
         if (colors.Count == 0)
             return [];

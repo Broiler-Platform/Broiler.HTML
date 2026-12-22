@@ -61,10 +61,13 @@ public static class HtmlGraphicsRenderListBuilder
         var images = new List<BImageHandle>();
         var imageCache = new Dictionary<object, BImageHandle>();
         var opacityStack = new Stack<double>();
-        var clipStack = new Stack<bool>();
-        int transformDepth = 0;
+        var clipStack = new Stack<(bool IsPushed, RectangleF? Visible)>();
+        var transformStack = new Stack<RectangleF?>();
         var unsupported = new SortedSet<string>(StringComparer.Ordinal);
         double opacity = 1.0;
+
+        // The box, in the coordinates of the item at hand, outside of which nothing shows; none without a clip.
+        RectangleF? visible = IsDrawable(clip) ? clip : null;
 
         if (IsDrawable(clip))
             list.PushClip(ToRect(clip));
@@ -89,7 +92,7 @@ public static class HtmlGraphicsRenderListBuilder
                     DrawTiledImage(list, renderer, images, imageCache, tiled, opacity);
                     break;
                 case DrawTiledGradientItem gradient:
-                    DrawGradientFallback(list, gradient, opacity);
+                    DrawGradient(list, renderer, images, gradient, visible, opacity);
                     break;
                 case DrawLineItem line:
                     DrawLineFallback(list, line, opacity);
@@ -128,31 +131,35 @@ public static class HtmlGraphicsRenderListBuilder
                         baseline: null);
                     break;
                 case ClipItem clipItem:
-                    if (IsDrawable(clipItem.ClipRect))
+                    bool clips = IsDrawable(clipItem.ClipRect);
+                    clipStack.Push((clips, visible));
+                    if (clips)
                     {
                         list.PushClip(ToRect(clipItem.ClipRect));
-                        clipStack.Push(true);
-                    }
-                    else
-                    {
-                        clipStack.Push(false);
+                        visible = VisiblePart(clipItem.ClipRect, visible);
                     }
                     break;
                 case RestoreItem:
-                    if (clipStack.Count > 0 && clipStack.Pop())
-                        list.PopClip();
+                    if (clipStack.Count > 0)
+                    {
+                        (bool isPushed, visible) = clipStack.Pop();
+                        if (isPushed)
+                            list.PopClip();
+                    }
                     break;
                 case TransformItem transform:
-                    list.PushTransform(ToMatrix(transform));
-                    transformDepth++;
+                    var matrix = ToMatrix(transform);
+                    list.PushTransform(matrix);
+                    transformStack.Push(visible);
+                    visible = visible is { } shown ? BeforeTransform(matrix, shown) : null;
                     break;
                 case RestoreTransformItem:
                     // Like an unmatched RestoreItem, an unmatched restore is dropped: BRenderList
                     // rejects a pop without its push.
-                    if (transformDepth > 0)
+                    if (transformStack.Count > 0)
                     {
                         list.PopTransform();
-                        transformDepth--;
+                        visible = transformStack.Pop();
                     }
                     break;
                 case OpacityItem opacityItem:
@@ -191,17 +198,46 @@ public static class HtmlGraphicsRenderListBuilder
         // belongs to rather than the innermost clip still pushed.
         while (clipStack.Count > 0)
         {
-            if (clipStack.Pop())
+            if (clipStack.Pop().IsPushed)
                 list.PopClip();
         }
 
-        for (; transformDepth > 0; transformDepth--)
+        for (; transformStack.Count > 0; transformStack.Pop())
             list.PopTransform();
 
         if (IsDrawable(clip))
             list.PopClip();
 
         return new HtmlGraphicsRenderList(renderer, list, images) { UnsupportedItems = [.. unsupported] };
+    }
+
+    private static RectangleF VisiblePart(RectangleF rect, RectangleF? visible) =>
+        visible is { } shown ? RectangleF.Intersect(rect, shown) : rect;
+
+    /// <summary>
+    /// The box around all that <paramref name="matrix"/> maps into <paramref name="shown"/>. It is empty for a
+    /// matrix that flattens its content, of which nothing shows.
+    /// </summary>
+    private static RectangleF BeforeTransform(BMatrix3x2 matrix, RectangleF shown)
+    {
+        double determinant = (matrix.M11 * matrix.M22) - (matrix.M12 * matrix.M21);
+        if (determinant == 0 || !double.IsFinite(determinant))
+            return RectangleF.Empty;
+
+        ReadOnlySpan<PointF> corners =
+            [new(shown.Left, shown.Top), new(shown.Right, shown.Top), new(shown.Right, shown.Bottom), new(shown.Left, shown.Bottom)];
+        double left = double.PositiveInfinity, top = double.PositiveInfinity;
+        double right = double.NegativeInfinity, bottom = double.NegativeInfinity;
+        foreach (var corner in corners)
+        {
+            double dx = corner.X - matrix.M31, dy = corner.Y - matrix.M32;
+            double x = ((dx * matrix.M22) - (dy * matrix.M21)) / determinant;
+            double y = ((dy * matrix.M11) - (dx * matrix.M12)) / determinant;
+            (left, right) = (Math.Min(left, x), Math.Max(right, x));
+            (top, bottom) = (Math.Min(top, y), Math.Max(bottom, y));
+        }
+
+        return RectangleF.FromLTRB((float)left, (float)top, (float)right, (float)bottom);
     }
 
     private static void FillRect(BRenderList list, RectangleF rect, BColor color, double opacity)
@@ -670,150 +706,28 @@ public static class HtmlGraphicsRenderListBuilder
     }
 
     /// <summary>
-    /// A linear gradient, as bands perpendicular to the gradient line.
+    /// A gradient background, as an image of the part that shows: <see cref="BRenderList"/> has no command for a
+    /// gradient.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// This used to paint the first stop as a flat colour, so every gradient on a page came out as
-    /// one wrong solid block. <see cref="BRenderList"/> still has no gradient command, but banding
-    /// needs none: enough solid strips across the gradient line are indistinguishable from the real
-    /// thing at screen resolution, and one strip per pixel of gradient length is the most that can
-    /// ever be visible.
-    /// </para>
-    /// <para>
-    /// Bands run along the rotated x axis so any angle is covered by one code path, and the whole
-    /// figure is clipped to the fill rect — the rotated band box necessarily overhangs it. Radial
-    /// and conic gradients keep the flat-colour fallback: they are not a strip fill, and faking one
-    /// would look worse than a solid. A tiled gradient (a <c>background-size</c> smaller than the
-    /// box) also keeps it, rather than emitting bands per tile.
-    /// </para>
-    /// </remarks>
-    private static void DrawGradientFallback(BRenderList list, DrawTiledGradientItem item, double opacity)
+    private static void DrawGradient(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
+        DrawTiledGradientItem item, RectangleF? visible, double opacity)
     {
-        if (item.Stops == null || item.Stops.Count == 0 || opacity <= 0)
+        RectangleF shown = VisiblePart(item.FillRect, visible);
+
+        // Along an axis on which it does not repeat, a gradient fills no more than its tile.
+        var tile = new RectangleF(item.TileOrigin, new SizeF(item.TileWidth, item.TileHeight));
+        if (item.Repeat is "no-repeat" or "repeat-y")
+            shown = RectangleF.Intersect(shown, tile with { Y = shown.Y, Height = shown.Height });
+        if (item.Repeat is "no-repeat" or "repeat-x")
+            shown = RectangleF.Intersect(shown, tile with { X = shown.X, Width = shown.Width });
+
+        if (item.Stops is not { Count: > 0 } || !IsDrawable(shown) || opacity <= 0)
             return;
 
-        if (!IsDrawable(item.FillRect))
-            return;
-
-        if (item.IsRadial || item.IsConic || item.Stops.Count == 1 || !CoversFillRect(item))
-        {
-            FillRect(list, item.FillRect, item.Stops[0].Color, opacity);
-            return;
-        }
-
-        RectangleF fill = item.FillRect;
-        double angle = ((item.Angle % 360f) + 360f) % 360f;
-        double radians = angle * Math.PI / 180d;
-
-        // CSS Images §3.4: 0deg points to the top and angles run clockwise, with y down on screen.
-        double dirX = Math.Sin(radians);
-        double dirY = -Math.Cos(radians);
-
-        // The gradient line's length across the box, per the same section.
-        double length = (Math.Abs(fill.Width * dirX) + Math.Abs(fill.Height * dirY));
-        if (length <= 0)
-        {
-            FillRect(list, fill, item.Stops[0].Color, opacity);
-            return;
-        }
-
-        int bands = (int)Math.Clamp(Math.Ceiling(length), 2, MaxGradientBands);
-        double centreX = fill.X + (fill.Width / 2d);
-        double centreY = fill.Y + (fill.Height / 2d);
-
-        list.PushClip(ToRect(fill));
-
-        // Rotate about the box centre so the gradient runs along +x, then lay the bands out as
-        // upright rectangles in that space.
-        var rotation = new BMatrix3x2(dirX, dirY, -dirY, dirX, 0, 0);
-        list.PushTransform(
-            BMatrix3x2.Translation(-centreX, -centreY)
-            * rotation
-            * BMatrix3x2.Translation(centreX, centreY));
-
-        // The rotated band strip must still cover the box's corners.
-        double halfSpan = Math.Sqrt((fill.Width * fill.Width) + (fill.Height * fill.Height)) / 2d;
-        double bandWidth = length / bands;
-        double start = centreX - (length / 2d);
-
-        for (int index = 0; index < bands; index++)
-        {
-            double position = (index + 0.5d) / bands;
-            BColor color = SampleGradient(item.Stops, position);
-            if (color.A == 0)
-                continue;
-
-            // Overlap by a hair so no seam shows between adjacent bands after rasterisation.
-            list.FillRect(
-                new BRect(
-                    start + (index * bandWidth),
-                    centreY - halfSpan,
-                    bandWidth + 0.5d,
-                    halfSpan * 2d),
-                ToColor(color, opacity));
-        }
-
-        list.PopTransform();
-        list.PopClip();
+        BImageHandle image = renderer.CreateImage(Image.HtmlRender.CreatePixelBuffer(item, shown, out RectangleF source));
+        images.Add(image);
+        list.DrawImage(image, ToRect(source), ToRect(shown), opacity);
     }
-
-    /// <summary>Whether one gradient tile covers the whole fill rect, so no tiling is needed.</summary>
-    private static bool CoversFillRect(DrawTiledGradientItem item) =>
-        string.Equals(item.Repeat, "no-repeat", StringComparison.OrdinalIgnoreCase)
-        || ((item.TileWidth <= 0 || item.TileWidth >= item.FillRect.Width)
-            && (item.TileHeight <= 0 || item.TileHeight >= item.FillRect.Height));
-
-    /// <summary>
-    /// The gradient colour at <paramref name="position"/> (0..1), interpolated in sRGB between the
-    /// bracketing stops. Premultiplied so a fade to transparent does not travel through black.
-    /// </summary>
-    private static BColor SampleGradient(IReadOnlyList<GradientStop> stops, double position)
-    {
-        if (position <= stops[0].Position)
-            return stops[0].Color;
-
-        for (int index = 1; index < stops.Count; index++)
-        {
-            GradientStop previous = stops[index - 1];
-            GradientStop current = stops[index];
-            if (position > current.Position)
-                continue;
-
-            double span = current.Position - previous.Position;
-            double t = span <= 0 ? 0 : (position - previous.Position) / span;
-            return Lerp(previous.Color, current.Color, t);
-        }
-
-        return stops[^1].Color;
-    }
-
-    private static BColor Lerp(BColor from, BColor to, double t)
-    {
-        double fromA = from.A / 255d;
-        double toA = to.A / 255d;
-        double alpha = fromA + ((toA - fromA) * t);
-        if (alpha <= 0)
-            return new BColor(0, 0, 0, 0);
-
-        // Interpolate premultiplied, then un-premultiply: straight interpolation drags a fade to
-        // `transparent` (which is transparent *black*) through grey.
-        double r = ((from.R * fromA) + (((to.R * toA) - (from.R * fromA)) * t)) / alpha;
-        double g = ((from.G * fromA) + (((to.G * toA) - (from.G * fromA)) * t)) / alpha;
-        double b = ((from.B * fromA) + (((to.B * toA) - (from.B * fromA)) * t)) / alpha;
-
-        return new BColor(
-            (byte)Math.Clamp(Math.Round(r), 0, 255),
-            (byte)Math.Clamp(Math.Round(g), 0, 255),
-            (byte)Math.Clamp(Math.Round(b), 0, 255),
-            (byte)Math.Clamp(Math.Round(alpha * 255d), 0, 255));
-    }
-
-    /// <summary>
-    /// Enough bands that no seam is visible on a full-screen gradient, and few enough that a
-    /// pathological one cannot turn a frame into tens of thousands of fills.
-    /// </summary>
-    private const int MaxGradientBands = 256;
 
     private static void DrawLineFallback(BRenderList list, DrawLineItem item, double opacity)
     {

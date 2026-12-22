@@ -870,7 +870,11 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                 : g.CreateLinearGradientTile(width, height, colors, positions, item.Angle);
     }
 
-    private static (BColor[] colors, float[] positions) ExpandGradientStops(IReadOnlyList<GradientStop> stops, string interpolationSpace)
+    /// <summary>
+    /// The stops of a gradient for the canvas, which mixes the colours between them in sRGB. Those of a gradient
+    /// in another colour space get steps between them that follow it.
+    /// </summary>
+    internal static (BColor[] colors, float[] positions) ExpandGradientStops(IReadOnlyList<GradientStop> stops, string interpolationSpace)
     {
         if (stops.Count == 0)
             return ([], []);
