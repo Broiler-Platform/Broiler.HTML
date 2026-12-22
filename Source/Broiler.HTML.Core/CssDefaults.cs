@@ -68,10 +68,13 @@ internal static class CssDefaults
         kbd, samp       { font-family: monospace }
         listing, plaintext,
         pre, xmp        { white-space: pre }
+        /* HTML §15.3.10 (Form controls) resets the word spacing of these, so their text does not have that
+           of the page around them. Its other resets are not here yet, see docs/roadmap.md. */
         button, textarea,
         input, select   { display: inline-block; border: 1px solid #767676;
                           padding: 1px 2px; background-color: #ffffff;
-                          font-size: 13.3333px; font-family: Arial, sans-serif; }
+                          font-size: 13.3333px; font-family: Arial, sans-serif;
+                          word-spacing: normal; }
         input            { min-width: 173px; height: 1.2em; }
         input[type=""hidden""] { display: none; min-width: 0; height: auto;
                           border: none; padding: 0; }
