@@ -124,6 +124,53 @@ public sealed class LayeredBackgroundTests
         Assert.Equal(inset, Enumerable.Range(0, Width).First(x => painted.GetPixel(x, 45) == Blue));
     }
 
+    /// <summary>What names a picture is a picture, whatever else is in its name.</summary>
+    [Fact]
+    public void The_Address_Of_A_Picture_Is_No_Gradient()
+    {
+        const string Svg = "url(\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10'>" +
+            "<!-- linear-gradient(red,red) --><rect width='20' height='10' fill='blue'/></svg>\")";
+        using var image = Paint($"<style>div {{ width: 200px; height: 90px; background: {Fade} no-repeat 0 0 / 50px 50px, {Svg} }}</style><body style=\"margin:0\"><div></div>");
+
+        Assert.Equal(Blue, image.GetPixel(100, 45));
+        Assert.True(image.GetPixel(2, 2).R > 150, "The gradient on the picture is missing.");
+    }
+
+    /// <summary>A fixed background lies in the window, except in a box that a transform has moved.</summary>
+    [Fact]
+    public void Fixed_Ones_Move_With_A_Transformed_Box()
+    {
+        const string Style = "position:absolute;left:10px;top:20px;width:150px;height:60px;background:";
+        using var still = Paint($"<body style=\"margin:0\"><div style=\"{Style}{Fade} fixed,{Photo} fixed\"></div>");
+        using var expected = Paint($"<body style=\"margin:0\"><div style=\"transform:translate(13px,7px)\"><div style=\"{Style}{Fade},{Photo}\"></div></div>");
+        using var moved = Paint($"<body style=\"margin:0\"><div style=\"transform:translate(13px,7px)\"><div style=\"{Style}{Fade} fixed,{Photo} fixed\"></div></div>");
+
+        AssertSame(expected, moved);
+        Assert.NotEqual(still.GetPixel(60, 40), moved.GetPixel(73, 47));
+    }
+
+    /// <summary>With <c>background-clip: border-area</c>, colour, gradient and picture show in the border and nowhere else.</summary>
+    [Theory]
+    [InlineData("blue")]
+    [InlineData("linear-gradient(blue,blue)")]
+    [InlineData("PICTURE")]
+    [InlineData("PICTURE 0 0 / 7px 5px")]
+    public void The_Border_Can_Have_It_Alone(string background)
+    {
+        foreach (string picture in new[] { TestContent.Picture(Blue), TestContent.Picture() })
+        {
+            using var image = Paint(Box(
+                "box-sizing:border-box;border:solid transparent;border-width:4px 20px 10px 0;" +
+                $"background:{background.Replace("PICTURE", $"url({picture})")};background-clip:border-area"));
+
+            for (int y = 0; y < 90; y += 3)
+            {
+                for (int x = 1; x < 200; x += 7)
+                    Assert.True((x >= 180 || y is < 4 or >= 80) == (image.GetPixel(x, y) != BColor.White), $"({x}, {y}) is {image.GetPixel(x, y)}.");
+            }
+        }
+    }
+
     /// <summary>
     /// The background of the page, whether body gives it or html, is that of a box as large as the page. A fixed one
     /// is, however large the root element.
@@ -186,6 +233,30 @@ public sealed class LayeredBackgroundTests
 
         Assert.Equal(BColor.FromArgb(255, ofPage >> 16, (ofPage >> 8) & 255, ofPage & 255), image.GetPixel(10, 100));
         Assert.Equal(ofBody == "blue" ? Blue : Red, image.GetPixel(100, 20));
+    }
+
+    /// <summary>
+    /// Body keeps its background where containment is active on it or on html. Html gives its own in any case, and
+    /// neither does without a box.
+    /// </summary>
+    [Theory]
+    [InlineData("", "", 0x0000FF)]
+    [InlineData("", "contain:paint", 0xFFFFFF)]
+    [InlineData("", "content-visibility:auto", 0xFFFFFF)]
+    [InlineData("contain:layout", "", 0xFFFFFF)]
+    [InlineData("contain:none", "contain:none", 0x0000FF)]
+    [InlineData("contain:paint;background:linear-gradient(red,red)", "", 0xFF0000)]
+    [InlineData("", "display:none", 0xFFFFFF)]
+    [InlineData("", "display:contents", 0xFFFFFF)]
+    [InlineData("display:none;background:linear-gradient(red,red)", "", 0xFFFFFF)]
+    [InlineData("display:contents;background:red", "", 0xFF0000)]
+    public void Body_May_Keep_Its_Background(string html, string body, int ofPage)
+    {
+        // Its size is given, as the root element has no height, and a gradient none there either, if body has no box.
+        const string Squares = "background:linear-gradient(blue,blue) 0 0 / 10px 10px";
+        using var image = Paint($"<html style=\"{html}\"><body style=\"margin:0 40px;height:50px;{Squares};{body}\">");
+
+        Assert.Equal(BColor.FromArgb(255, ofPage >> 16, (ofPage >> 8) & 255, ofPage & 255), image.GetPixel(10, 100));
     }
 
     /// <summary>What is fixed stays in the window when the page is scrolled. The rest moves with the page.</summary>

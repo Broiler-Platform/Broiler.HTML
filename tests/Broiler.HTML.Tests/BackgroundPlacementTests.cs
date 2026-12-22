@@ -180,6 +180,21 @@ public sealed class BackgroundPlacementTests
         }
     }
 
+    /// <summary>
+    /// The centre of a gradient is a share of the tile, not of the pixels its image has. This circle ends 10.5 pixels
+    /// into the tile, five of whose sizes away it has its centre.
+    /// </summary>
+    [Theory]
+    [InlineData("at 500% 50%", "20.1px 20px", true)]
+    [InlineData("at 50% 500%", "20px 20.1px", false)]
+    public void Its_Centre_Is_A_Share_Of_The_Tile(string centre, string size, bool isAcross)
+    {
+        using var image = Paint($"<div style=\"height:60px;background:radial-gradient(circle 90px {centre},red 100%,blue 100%) no-repeat 0 0 / {size}\"></div>");
+
+        BColor At(int along) => isAcross ? image.GetPixel(along, 9) : image.GetPixel(9, along);
+        Assert.Equal([new BColor(0, 0, 255), new BColor(255, 0, 0), new BColor(255, 0, 0), BColor.White], new[] { At(8), At(12), At(19), At(21) });
+    }
+
     /// <summary>What comes after a moved box is where it always was.</summary>
     [Fact]
     public void What_Follows_A_Moved_Box_Is_Whole()

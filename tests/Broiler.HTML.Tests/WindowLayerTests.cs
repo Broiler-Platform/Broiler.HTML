@@ -1,5 +1,6 @@
-using Broiler.Graphics.Rendering;
+using System.Drawing;
 using Broiler.Graphics.Windows;
+using Broiler.HTML.Image;
 
 namespace Broiler.HTML.Tests;
 
@@ -57,6 +58,32 @@ public sealed class WindowLayerTests
         Assert.InRange(image.Destination.Height, 1, WindowPaint.Height);
         Assert.Equal((image.Destination.Width, image.Destination.Height), (image.Source.Width, image.Source.Height));
         Assert.Empty(window.List.UnsupportedItems);
+    }
+
+    /// <summary>A graphics device fails the whole frame over an image that is too large for it.</summary>
+    [Fact]
+    public void A_Huge_One_Is_Painted_Smaller()
+    {
+        using var container = TiledPaint.Lay(
+            $"<div style=\"height:9000px;background:linear-gradient(red,blue),{Photo};background-blend-mode:luminosity,normal\"></div>", 40, 9000);
+
+        var image = HtmlRender.CreatePixelBuffer(container.CreateDisplayList(), new RectangleF(0, 0, 40, 9000), out var source);
+
+        Assert.InRange(image.Height, 7000, 8000);
+        Assert.InRange(image.Width, 35, 36);
+        Assert.Equal(new SizeF(40f * 8000 / 9000, 8000), source.Size);
+    }
+
+    /// <summary>The image belongs to the render list and goes with it.</summary>
+    [Fact]
+    public void Its_Image_Is_Released_With_The_List()
+    {
+        using var window = new WindowPaint($"<div style=\"height:80px;background:{Solid},{Photo};background-blend-mode:multiply\"></div>");
+        window.Paint().Dispose();
+
+        window.List.Dispose();
+
+        Assert.Throws<ArgumentException>(() => window.Paint());
     }
 
     /// <summary>What blends with the page, or has text in it, is drawn unblended and named as something the window lacks.</summary>

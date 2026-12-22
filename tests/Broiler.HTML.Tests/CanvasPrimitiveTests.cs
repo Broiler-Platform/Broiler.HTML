@@ -81,27 +81,29 @@ public sealed class CanvasPrimitiveTests
 
     /// <summary>
     /// Every mode makes of two colours what Chromium does, which rounds more often and so ends up to two steps away.
-    /// The pairs reach each branch of the formulas: light and dark on either side, a channel at its end, and a colour that has to be drawn back into range.
+    /// The pairs reach each branch of the formulas: light and dark on either side, a channel at either end, and a
+    /// colour that has to be drawn back into range.
     /// </summary>
     [Theory]
-    [InlineData("multiply", 0x4F3B2B, 0x361613, 0x1E1302, 0x00FF14)]
-    [InlineData("screen", 0xDEBFE3, 0xECBDF1, 0xFBF130, 0x00FF94)]
-    [InlineData("overlay", 0x9D7FC6, 0xD82B26, 0xF6E304, 0x00FF28)]
-    [InlineData("darken", 0x646432, 0x3C1E14, 0x1E140A, 0x00FF28)]
-    [InlineData("lighten", 0xC896DC, 0xE6B4F0, 0xFAF028, 0x00FF80)]
-    [InlineData("color-dodge", 0xFFF7FF, 0xFF66FF, 0xFFFF2A, 0x00FF50)]
-    [InlineData("color-burn", 0x39004C, 0x950005, 0xD44000, 0x00FF00)]
-    [InlineData("hard-light", 0xBC7656, 0x6C7BE3, 0x3B2604, 0x00FF29)]
-    [InlineData("soft-light", 0x8689CA, 0xDA343A, 0xF6E409, 0x00FF28)]
-    [InlineData("difference", 0x6432AA, 0xAA96DC, 0xDCDC1E, 0x000058)]
-    [InlineData("exclusion", 0x8E84B8, 0xB6A6DE, 0xDCDE2E, 0x000080)]
-    [InlineData("hue", 0xCB7B53, 0x0076B1, 0xFFD5AB, 0x00F078)]
-    [InlineData("saturation", 0x5998EF, 0xD2261E, 0xE0DFCC, 0x00FF28)]
-    [InlineData("color", 0xDA7644, 0x0076B1, 0xE5DBD1, 0x00F078)]
-    [InlineData("luminosity", 0x5284CA, 0xFF6B64, 0x191800, 0x19FF3D)]
+    [InlineData("multiply", 0x4F3B2B, 0x361613, 0x1E1302, 0x00FF14, 0x000020)]
+    [InlineData("screen", 0xDEBFE3, 0xECBDF1, 0xFBF130, 0x00FF94, 0xFFFFA0)]
+    [InlineData("overlay", 0x9D7FC6, 0xD82B26, 0xF6E304, 0x00FF28, 0x00FF40)]
+    [InlineData("darken", 0x646432, 0x3C1E14, 0x1E140A, 0x00FF28, 0x000040)]
+    [InlineData("lighten", 0xC896DC, 0xE6B4F0, 0xFAF028, 0x00FF80, 0xFFFF80)]
+    [InlineData("color-dodge", 0xFFF7FF, 0xFF66FF, 0xFFFF2A, 0x00FF50, 0x00FF81)]
+    [InlineData("color-burn", 0x39004C, 0x950005, 0xD44000, 0x00FF00, 0x00FF00)]
+    [InlineData("hard-light", 0xBC7656, 0x6C7BE3, 0x3B2604, 0x00FF29, 0xFF0041)]
+    [InlineData("soft-light", 0x8689CA, 0xDA343A, 0xF6E409, 0x00FF28, 0x00FF40)]
+    [InlineData("difference", 0x6432AA, 0xAA96DC, 0xDCDC1E, 0x000058, 0xFFFF40)]
+    [InlineData("exclusion", 0x8E84B8, 0xB6A6DE, 0xDCDE2E, 0x000080, 0xFFFF80)]
+    [InlineData("hue", 0xCB7B53, 0x0076B1, 0xFFD5AB, 0x00F078, 0xFF68B4)]
+    [InlineData("saturation", 0x5998EF, 0xD2261E, 0xE0DFCC, 0x00FF28, 0x00FF40)]
+    [InlineData("color", 0xDA7644, 0x0076B1, 0xE5DBD1, 0x00F078, 0xFF68B4)]
+    [InlineData("luminosity", 0x5284CA, 0xFF6B64, 0x191800, 0x19FF3D, 0x009325)]
     public void A_Blend_Layer_Mixes_Like_Chromium(string mode, params int[] expected)
     {
-        (int Source, int Backdrop)[] pairs = [(0xC86432, 0x6496DC), (0x3CB4F0, 0xE61E14), (0x1E140A, 0xFAF028), (0x00FF80, 0x00FF28)];
+        (int Source, int Backdrop)[] pairs =
+            [(0xC86432, 0x6496DC), (0x3CB4F0, 0xE61E14), (0x1E140A, 0xFAF028), (0x00FF80, 0x00FF28), (0xFF0080, 0x00FF40)];
         for (int i = 0; i < pairs.Length; i++)
         {
             using var bitmap = new BBitmap(Size, Size);
