@@ -6,11 +6,11 @@ namespace Broiler.HTML.Tests;
 
 /// <summary>
 /// A background of several images shows all of them, gradients and pictures alike: the first one named on top, the
-/// last one on the colour.
+/// last one on the colour. That of the page does so as well.
 /// </summary>
 /// <remarks>
-/// A gradient beside a picture was left out. A photo darkened by a gradient, so that a headline can be read on it,
-/// was not dark.
+/// A gradient beside a picture was left out in a box, and so was a picture beside a gradient in the page's own
+/// background. A photo darkened by a gradient, so that a headline can be read on it, was not dark, or not there.
 /// </remarks>
 public sealed class LayeredBackgroundTests
 {
@@ -125,6 +125,87 @@ public sealed class LayeredBackgroundTests
     }
 
     /// <summary>
+    /// The background of the page, whether body gives it or html, is that of a box as large as the page. A fixed one
+    /// is, however large the root element.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Layers))]
+    public void The_Page_Shows_All_Of_Them(string[] layers)
+    {
+        string background = string.Join(",", layers[..^1]) + (layers[^1][0] == '#' ? " " : ",") + layers[^1];
+
+        using var expected = Paint($"<body style=\"margin:0\"><div style=\"height:{Height}px;background:{background}\"></div>");
+        using var ofBody = Paint($"<html style=\"height:100%\"><body style=\"margin:0;background:{background}\">");
+        using var ofHtml = Paint($"<html style=\"height:100%;background:{background}\"><body style=\"margin:0\">");
+
+        AssertSame(expected, ofBody);
+        AssertSame(expected, ofHtml);
+    }
+
+    [Theory]
+    [InlineData("center / cover")]
+    [InlineData("no-repeat center / contain")]
+    [InlineData("0 0 / 100% 100%")]
+    [InlineData("0 0 / 30px")]
+    [InlineData("no-repeat right bottom")]
+    public void A_Picture_Of_The_Page_Has_Its_Size_And_Place(string place)
+    {
+        using var expected = Paint($"<body style=\"margin:0\"><div style=\"height:{Height}px;background:{Photo} {place}\"></div>");
+        using var actual = Paint($"<html style=\"height:100%\"><body style=\"margin:0;background:{Photo} {place}\">");
+        using var isFixed = Paint($"<body style=\"margin:0;background:{Photo} {place} fixed\"><p style=\"height:20px\">");
+
+        AssertSame(expected, actual);
+        AssertSame(expected, isFixed);
+    }
+
+    /// <summary>
+    /// It lies in the root element's box, also if body gives it, and repeats from there over the whole page. Body's
+    /// margins do not move it.
+    /// </summary>
+    [Fact]
+    public void The_Page_Has_It_Where_The_Root_Element_Is()
+    {
+        using var image = Paint(
+            "<html style=\"margin:10px;border:5px solid transparent\">" +
+            $"<body style=\"margin:0 20px;height:30px;background:{Green} no-repeat,linear-gradient(90deg,red 50%,blue 50%)\">");
+
+        // The box inside the border: from 15 to 225 across, and from 15 to 45 down.
+        Assert.Equal([Blue, new BColor(0, 160, 60), Red, Red, Blue, Blue, Red], new[] { 14, 15, 35, 119, 120, 224, 225 }.Select(x => image.GetPixel(x, 20)));
+        Assert.Equal([Red, new BColor(0, 160, 60), Red, Red], new[] { 14, 15, 25, 119 }.Select(y => image.GetPixel(20, y)));
+    }
+
+    /// <summary>The root element's background is that of the page if it has any, even one that cannot be shown. Body keeps its own then.</summary>
+    [Theory]
+    [InlineData("url(data:image/png;base64,AAAA)", "blue", 0xFFFFFF)]
+    [InlineData("none,none", "blue", 0x0000FF)]
+    [InlineData("linear-gradient(red,red)", "blue", 0xFF0000)]
+    [InlineData("none", "linear-gradient(red,red)", 0xFF0000)]
+    public void One_Element_Gives_The_Page_All_Of_It(string ofHtml, string ofBody, int ofPage)
+    {
+        using var image = Paint($"<html style=\"background-image:{ofHtml}\"><body style=\"margin:0 40px;height:50px;background:{ofBody}\">");
+
+        Assert.Equal(BColor.FromArgb(255, ofPage >> 16, (ofPage >> 8) & 255, ofPage & 255), image.GetPixel(10, 100));
+        Assert.Equal(ofBody == "blue" ? Blue : Red, image.GetPixel(100, 20));
+    }
+
+    /// <summary>What is fixed stays in the window when the page is scrolled. The rest moves with the page.</summary>
+    [Theory]
+    [InlineData("", 7)]
+    [InlineData("fixed", 0)]
+    public void The_Page_Is_Scrolled_With_It(string attachment, int moved)
+    {
+        string page = $"<body style=\"margin:0;height:900px;background:{Fade} {attachment},{Photo} {attachment}\">";
+        using var still = Paint(page);
+        using var scrolled = Paint(page, scroll: -7);
+
+        for (int y = 0; y + moved < Height; y++)
+        {
+            for (int x = 0; x < Width; x++)
+                Assert.Equal(still.GetPixel(x, y + moved), scrolled.GetPixel(x, y));
+        }
+    }
+
+    /// <summary>
     /// They blend with what the background has below them (<c>background-blend-mode</c>), each in its own mode: here the
     /// gradient with the picture and the colour. The page behind the box has no part in it.
     /// </summary>
@@ -152,6 +233,7 @@ public sealed class LayeredBackgroundTests
     /// <summary>Where the background has nothing below them, there is nothing to blend with, whatever is behind the box.</summary>
     [Theory]
     [InlineData("<body style=\"margin:0;background:#0f0\"><div style=\"height:100px;{0}\"></div>")]
+    [InlineData("<body style=\"margin:0;height:60px;{0}\">")]
     public void Over_Nothing_They_Keep_Their_Colours(string page)
     {
         using var image = Paint(string.Format(page, $"background:linear-gradient(#c84,#c84),{Green} no-repeat;background-blend-mode:multiply"));
@@ -170,13 +252,14 @@ public sealed class LayeredBackgroundTests
             $"<div style=\"position:absolute;left:0;top:0;width:200px;height:90px;{box};border-color:transparent;background:{layer}\"></div>")) +
         $"<div style=\"position:absolute;left:0;top:0;width:200px;height:90px;{box}\"></div>";
 
-    private static BBitmap Paint(string page)
+    private static BBitmap Paint(string page, float scroll = 0f)
     {
         using var container = TestContent.Container();
         container.MaxSize = new SizeF(Width, Height);
 
         // Some of the pages name a picture that is none. With this address, layout does not look for it on the network.
         TestContent.Render(container, "<!DOCTYPE html>" + page, "about:blank");
+        container.ScrollOffset = new PointF(0f, scroll);
         var bitmap = new BBitmap(Width, Height);
         bitmap.Clear(BColor.White);
         container.PerformPaint(bitmap, new RectangleF(0, 0, Width, Height));

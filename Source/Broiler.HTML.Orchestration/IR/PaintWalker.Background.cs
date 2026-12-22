@@ -364,24 +364,6 @@ internal static partial class PaintWalker
         });
     }
 
-    private static void ApplyBackgroundPositionOffset(ref PointF tileOrigin, string position, float containerWidth, float containerHeight, float imageWidth, float imageHeight, float emSize)
-    {
-        if (string.IsNullOrEmpty(position))
-            return;
-
-        // `background-position` and `object-position` are the same <position> grammar, resolved by
-        // the same code — which is what brings the three- and four-component edge-offset forms
-        // (`top 25% left 25%`) here; reading the components positionally dropped them silently.
-        var offset = CssPositionValue.Resolve(
-            position,
-            new SizeF(containerWidth, containerHeight),
-            new SizeF(imageWidth, imageHeight),
-            emSize);
-
-        tileOrigin.X += offset.X;
-        tileOrigin.Y += offset.Y;
-    }
-
     private static float GetPositionEmSize(ComputedStyle style)
     {
         float fontSize;

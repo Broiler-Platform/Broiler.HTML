@@ -57,7 +57,7 @@ internal static partial class PaintWalker
         // background (found below) paints over it; a fully-transparent root and
         // body leave the dark backdrop showing. It is also the backdrop a
         // *translucent* propagated background composites against, so carry it
-        // down to EmitCanvasBackgroundLayers rather than assuming white there.
+        // down to EmitCanvasBackgroundOf rather than assuming white there.
         BColor canvasBackdrop = Broiler.Layout.Engine.CanvasBackdrop.Current ?? BColor.White;
         // §2.4: a nested browsing context's canvas is transparent unless its used colour
         // scheme differs from its embedding element's, so a dark frame inside a dark-scheme
@@ -70,17 +70,13 @@ internal static partial class PaintWalker
             items.Add(new FillRectItem { Bounds = viewport, Color = DarkCanvasColor });
         }
 
-        // Find which element supplies the canvas background (color + image
-        // as a unit, per CSS2.1 §14.2).
-        var (canvasBg, colorSource, imgSource) = FindCanvasBackgroundAndImage(root);
-
-        // Also check for CSS gradient layers in background-image.
-        var gradientSource = imgSource ?? colorSource ?? FindGradientSource(root);
+        var source = FindCanvasBackgroundSource(root);
+        var rootElement = FindRootElementFragment(root) ?? root;
 
         // Determine root opacity for canvas compositing.
         // CSS Compositing §2.11: the root element's opacity applies to
         // the canvas background (both color and image).
-        var htmlFragment = colorSource ?? imgSource ?? gradientSource ?? FindFirstBlockChild(root) ?? FindFirstVisibleChild(root);
+        var htmlFragment = source ?? FindFirstBlockChild(root) ?? FindFirstVisibleChild(root);
         float rootOpacity = 1f;
         if (htmlFragment != null
             && htmlFragment.Style.Opacity != null
@@ -112,9 +108,8 @@ internal static partial class PaintWalker
         if (canvasFilter != null)
             items.Add(new FilterItem { Bounds = viewport, Filter = canvasFilter });
 
-        var propagated = EmitCanvasBackgroundLayers(
-            viewport, items, canvasBg, colorSource, imgSource, gradientSource, rootOpacity,
-            canvasBackdrop);
+        if (source != null)
+            EmitCanvasBackgroundOf(source, rootElement, viewport, items, rootOpacity, canvasBackdrop);
 
         if (canvasFilter != null)
             items.Add(new RestoreFilterItem { Bounds = viewport });
@@ -122,211 +117,97 @@ internal static partial class PaintWalker
         if (canvasClipped)
             items.Add(new RestoreItem { Bounds = canvasClip.Bounds });
 
-        return propagated;
+        return source;
     }
 
     /// <summary>
-    /// Emits the canvas background fill / gradient / image layers (CSS2.1 §14.2), returning the
-    /// fragment whose background was propagated so it can be suppressed during normal painting.
+    /// Emits the background of <paramref name="source"/> as that of the canvas (CSS2.1 §14.2): it covers all of it,
+    /// and its images lie where they would if <paramref name="rootElement"/> had them, whichever element they come from.
     /// Kept separate from <see cref="EmitCanvasBackground"/> so the caller can wrap the whole
     /// emission in a single root-filter layer.
     /// </summary>
-    private static Fragment? EmitCanvasBackgroundLayers(
-        RectangleF viewport, List<DisplayItem> items,
-        BColor canvasBg, Fragment? colorSource, Fragment? imgSource, Fragment? gradientSource,
-        float rootOpacity, BColor canvasBackdrop)
+    private static void EmitCanvasBackgroundOf(
+        Fragment source, Fragment rootElement, RectangleF viewport, List<DisplayItem> items, float rootOpacity, BColor canvasBackdrop)
     {
-        if (canvasBg.A > 0)
+        BColor color = source.Style.ActualBackgroundColor;
+        var layers = BackgroundLayersOf(source);
+
+        // The colour and the images fade as one, and images blend with nothing but the two.
+        bool fades = layers.Count > 0 && rootOpacity < 1f;
+        bool blends = layers.Exists(static layer => layer.Blends);
+        if (fades)
+            items.Add(new OpacityItem { Bounds = viewport, Opacity = rootOpacity });
+        if (blends)
+            items.Add(new BlendModeItem { Bounds = viewport, Mode = "normal" });
+
+        if (color.A > 0)
         {
-            BColor finalBg = CompositOverCanvasBackdrop(canvasBg, rootOpacity, canvasBackdrop);
-            items.Add(new FillRectItem { Bounds = viewport, Color = finalBg });
+            if (!fades && !blends)
+                color = CompositOverCanvasBackdrop(color, rootOpacity, canvasBackdrop);
+            items.Add(new FillRectItem { Bounds = viewport, Color = color });
         }
 
-        // CSS3 Backgrounds: Handle multiple gradient background layers.
-        // These are stored as comma-separated gradient functions in background-image.
-        if (gradientSource != null && HasGradientBackgroundImage(gradientSource.Style.BackgroundImage))
+        float emSize = GetPositionEmSize(source.Style);
+        foreach (var layer in layers)
         {
-            bool needsOpacity = rootOpacity < 1f;
-            if (needsOpacity)
-                items.Add(new OpacityItem { Bounds = viewport, Opacity = rootOpacity });
-
-            var gradientClipRect = GetBackgroundClipRect(
-                gradientSource.Bounds,
-                gradientSource,
-                gradientSource.Style.BackgroundClip);
-            // CSS2.1 §14.2: the root element's background is propagated to the
-            // canvas and paints over the entire viewport, not just the source
-            // element's box. Scroll-attached layers stay anchored to the
-            // source's background positioning area (gradientClipRect); fixed
-            // layers anchor to the viewport (handled inside EmitGradientLayers).
-            EmitGradientLayers(gradientSource, viewport, viewport, items,
-                scrollPositioningArea: gradientClipRect);
-
-            if (needsOpacity)
-                items.Add(new RestoreOpacityItem { Bounds = viewport });
-
-            return gradientSource;
+            var area = GetBackgroundPositioningAreaRect(rootElement.Bounds, rootElement, layer.Origin);
+            EmitBackgroundLayer(layer, viewport, FixedToViewport(layer, area, viewport), emSize, items);
         }
 
-        // CSS2.1 §14.2: The root element's background-image is also
-        // propagated to the canvas.  The image source comes from the
-        // same cascade step as the color (root → html → body as a unit).
-        if (imgSource != null && imgSource.BackgroundImageHandle != null)
-        {
-            // When the root has opacity < 1, wrap the background image
-            // in an opacity layer so it composites correctly over the
-            // canvas (white backdrop).
-            bool needsOpacity = rootOpacity < 1f;
-            if (needsOpacity)
-                items.Add(new OpacityItem { Bounds = viewport, Opacity = rootOpacity });
-
-            // A multi-layer background (e.g. `background: url(a), url(b), red`)
-            // stores its per-layer handles as an object?[]; the canvas
-            // propagation must draw every image layer, not pass the array as a
-            // single handle (which the rasterizer can't draw -> the image
-            // silently vanishes and the canvas colour shows through).
-            int layerCount = imgSource.BackgroundImageHandle is object?[] arr
-                ? arr.Length
-                : 1;
-            var handles = NormalizeBackgroundImageHandles(imgSource.BackgroundImageHandle, layerCount);
-            var repeats = SplitOnTopLevelCommas(imgSource.Style.BackgroundRepeat ?? "repeat");
-            var positions = SplitOnTopLevelCommas(imgSource.Style.BackgroundPosition ?? "0% 0%");
-            float emSize = GetPositionEmSize(imgSource.Style);
-
-            // Paint from the bottom-most layer (last in source order) up, so
-            // earlier layers composite on top, matching normal layer ordering.
-            for (int i = handles.Length - 1; i >= 0; i--)
-            {
-                if (handles[i] is not BImage layerImage)
-                    continue;
-
-                var repeat = repeats.Count > 0
-                    ? repeats[i % repeats.Count].Trim()
-                    : "repeat";
-                var posStr = positions.Count > 0
-                    ? positions[i % positions.Count].Trim()
-                    : "0% 0%";
-
-                var tileOrigin = new PointF(viewport.X, viewport.Y);
-                ApplyBackgroundPositionOffset(
-                    ref tileOrigin,
-                    posStr,
-                    viewport.Width,
-                    viewport.Height,
-                    (float)layerImage.Width,
-                    (float)layerImage.Height,
-                    emSize);
-
-                items.Add(new DrawTiledImageItem
-                {
-                    Bounds = viewport,
-                    ImageHandle = layerImage,
-                    SourceRect = RectangleF.Empty,
-                    FillRect = viewport,
-                    PositioningArea = viewport,
-                    TileOrigin = tileOrigin,
-                    Repeat = repeat,
-                });
-            }
-
-            if (needsOpacity)
-                items.Add(new RestoreOpacityItem { Bounds = viewport });
-
-            // Return the image source fragment so its background image
-            // is not painted again at the element's box position.
-            return imgSource;
-        }
-
-        return colorSource;
+        if (blends)
+            items.Add(new RestoreBlendModeItem { Bounds = viewport });
+        if (fades)
+            items.Add(new RestoreOpacityItem { Bounds = viewport });
     }
 
     /// <summary>
-    /// Finds the canvas background color AND image source per CSS2.1 §14.2.
-    /// The cascade is: root → html → body, but body is only considered when
-    /// html has BOTH transparent background-color AND no background-image.
-    /// <para>
+    /// The element whose background, its colour and its images as a unit, becomes that of the canvas
+    /// (CSS2.1 §14.2): the root element if it has any, or else body. An image that cannot be loaded counts as well.
+    /// <c>null</c> if neither has one to give.
+    /// </summary>
+    /// <remarks>
     /// Two different things stop a background from reaching the canvas, and they
-    /// apply to different steps of that cascade. An element that generates no
+    /// apply to different steps. An element that generates no
     /// principal box has no background to give (CSS Backgrounds §2.11.2), which
     /// applies at every step; containment (CSS Contain 2 §2) disables propagation
-    /// <em>from body</em> only — see <see cref="HasActiveContainment"/>.
-    /// </para>
-    /// Returns (color, colorSource, imageSource).
-    /// </summary>
-    private static (BColor Color, Fragment? ColorSource, Fragment? ImageSource) FindCanvasBackgroundAndImage(Fragment root)
+    /// <em>from body</em> only — see <see cref="HasActiveContainment"/>. The root element's own
+    /// background <em>is</em> that of the canvas rather than something propagated to it (verified against
+    /// Chromium: <c>html { contain: paint; background: green }</c> paints the whole canvas green).
+    /// </remarks>
+    private static Fragment? FindCanvasBackgroundSource(Fragment root)
     {
-        // Check root itself.
-        if (root.Style.ActualBackgroundColor.A > 0 || root.BackgroundImageHandle != null)
-        {
-            // CSS Backgrounds §2.11.2: if the root element has display:none
-            // its background must not propagate to the canvas.
-            if (GeneratesNoBox(root, isRootElement: true))
-                return (BColor.Empty, null, null);
+        if (HasBackground(root))
+            return GeneratesNoBox(root, isRootElement: true) ? null : root;
 
-            return (root.Style.ActualBackgroundColor, root,
-                root.BackgroundImageHandle != null ? root : null);
-        }
-
-        // Step 1: html element — prefer TagName-based lookup, then
+        // The html element: prefer TagName-based lookup, then
         // fall back to structural heuristics for trees without tag info.
-        Fragment? html = FindFragmentByTag(root, "html")
-            ?? FindFirstBlockChild(root) ?? FindFirstVisibleChild(root);
-        if (html == null)
-            return (BColor.Empty, null, null);
-
         // A display:none root generates no box, so neither it nor body has a
         // background to give the canvas. The html element is the document root,
         // so CSS Display §2.5 blockifies a display:contents value here — it does
         // not remove the root's box, and its background still propagates.
-        if (GeneratesNoBox(html, isRootElement: true))
-            return (BColor.Empty, null, null);
+        var html = FindFragmentByTag(root, "html") ?? FindFirstBlockChild(root) ?? FindFirstVisibleChild(root);
+        if (html == null || GeneratesNoBox(html, isRootElement: true))
+            return null;
 
-        bool htmlHasBg = html.Style.ActualBackgroundColor.A > 0;
-        bool htmlHasImg = html.BackgroundImageHandle != null;
+        if (HasBackground(html))
+            return html;
 
-        // The root element's own background *is* the canvas background rather
-        // than something propagated to it, so containment on the root does not
-        // hold it back (verified against Chromium: `html { contain: paint;
-        // background: green }` paints the whole canvas green).
-        if (htmlHasBg || htmlHasImg)
-        {
-            return (html.Style.ActualBackgroundColor,
-                htmlHasBg ? html : null,
-                htmlHasImg ? html : null);
-        }
-
-        // Step 2: html has no background at all → fall back to body.
         // When body has display:inline, anonymous block wrappers may
         // intervene between the html fragment and the body fragment.
         // Use a recursive tag-based search (depth-limited) to locate
         // the body regardless of box-tree restructuring.
-        Fragment? body = FindFragmentByTag(html, "body")
-            ?? FindFirstBlockChild(html) ?? FindFirstVisibleChild(html);
-        if (body == null)
-            return (BColor.Empty, null, null);
+        var body = FindFragmentByTag(html, "body") ?? FindFirstBlockChild(html) ?? FindFirstVisibleChild(html);
 
         // CSS Backgrounds §2.11.2: a body with no principal box has no
         // background to propagate. CSS Contain 2 §2: containment on *either*
         // html or body disables propagation from body.
-        if (GeneratesNoBox(body)
-            || HasActiveContainment(html)
-            || HasActiveContainment(body))
-        {
-            return (BColor.Empty, null, null);
-        }
-
-        bool bodyHasBg = body.Style.ActualBackgroundColor.A > 0;
-        bool bodyHasImg = body.BackgroundImageHandle != null;
-
-        if (bodyHasBg || bodyHasImg)
-        {
-            return (body.Style.ActualBackgroundColor,
-                bodyHasBg ? body : null,
-                bodyHasImg ? body : null);
-        }
-
-        return (BColor.Empty, null, null);
+        return body == null || GeneratesNoBox(body) || HasActiveContainment(html) || HasActiveContainment(body) || !HasBackground(body)
+            ? null
+            : body;
     }
+
+    private static bool HasBackground(Fragment fragment) =>
+        fragment.Style.ActualBackgroundColor.A > 0 || HasBackgroundImage(fragment.Style);
 
     // CSS Color Adjust §2.3: the UA-defined dark canvas backdrop colour that
     // Chromium paints for a dark used color scheme (rgb(18, 18, 18)).
