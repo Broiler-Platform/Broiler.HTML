@@ -317,6 +317,9 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     public PointF Location { get; set; }
 
+    /// <summary>
+    /// The size of the window. If the width or the height is 0, nobody knows it, and the page gets as wide or as tall as its content.
+    /// </summary>
     public SizeF MaxSize { get; set; }
 
     /// <summary>
@@ -339,15 +342,28 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     public SizeF PageSize { get; set; }
 
+    /// <summary>
+    /// The window as media queries see it: one whose height nobody knows has no end, so that nothing is left out or pressed
+    /// together for a low one. No box gets as tall as that, though: see <see cref="EndlessWindow"/>.
+    /// </summary>
     public SizeF ViewportSize
     {
         get
         {
             float w = MaxSize.Width > 0 ? Math.Min(MaxSize.Width, PageSize.Width) : PageSize.Width;
-            float h = MaxSize.Height > 0 ? Math.Min(MaxSize.Height, PageSize.Height) : PageSize.Height;
+            float h = MaxSize.Height > 0 ? Math.Min(MaxSize.Height, PageSize.Height) : _heightWithoutOne ?? PageSize.Height;
             return new SizeF(w, h);
         }
     }
+
+    /// <summary>How high a window counts as that nobody has given a height, while a page is laid out in it.</summary>
+    private float? _heightWithoutOne;
+
+    /// <summary>The window of the last layout, if nobody had given it a height.</summary>
+    private EndlessWindow? _endlessWindow;
+
+    /// <summary>A page this high does not end (<see cref="PageSize"/>). Layout draws the line there as well.</summary>
+    private const float ContinuousPageHeight = 90000;
 
     public int MarginTop
     {
@@ -768,6 +784,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         CssTreeFactory createTree)
     {
         _loadComplete = false;
+        _endlessWindow = null;
 
         // Before the tree, whose parse loads the link sheets: every load of this tree, fonts and
         // images included, uses the transport and document the container holds now.
@@ -1559,25 +1576,23 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         if (Root == null)
             return;
 
+        // The boxes get back what the last layout took from them, for this one may be in a window with a height.
+        _endlessWindow?.Close();
+        _endlessWindow = null;
+
         // Set viewport dimensions for CSS viewport-relative units (vh, vw, vmin,
         // vmax, and the logical vi/vb).
         // MaxSize represents the actual rendering viewport when set; PageSize is the
-        // fallback (may be 99999 in auto-size scenarios).
-        float vpW = MaxSize.Width > 0 ? Math.Min(MaxSize.Width, PageSize.Width) : PageSize.Width;
-        float vpH = MaxSize.Height > 0 ? Math.Min(MaxSize.Height, PageSize.Height) : PageSize.Height;
+        // fallback, which is that of a page in print. Without either the window has no height.
+        bool isHeightKnown = MaxSize.Height > 0 || PageSize.Height is > 0 and < ContinuousPageHeight;
+        var viewport = ViewportSize;
+        string? writingMode = GetRootWritingMode();
         // Phase 3.2 dual-run: layout now resolves lengths via the Broiler.CSS port,
         // which keeps its own viewport ThreadStatic — sync it from the same source.
         // CSS Values 4 §6.1.4: vi/vb name the ROOT element's inline/block axes, so
         // the root's writing mode goes with the dimensions.
-        CssLengthParser.SetViewportSize(vpW, vpH, GetRootWritingMode());
+        CssLengthParser.SetViewportSize(viewport.Width, isHeightKnown ? viewport.Height : EndlessWindow.UsualHeight, writingMode);
 
-        // if width is not restricted we set it to large value to get the actual later
-        // CSS2.1 §10.5: Percentage heights on the root element resolve against
-        // the initial containing block, whose height is the viewport height.
-        // Set the root box's height to the viewport height so that
-        // html { height: 100% } resolves correctly.
-        float rootH = MaxSize.Height > 0 ? vpH : 0;
-        Root.Size = new SizeF(MaxSize.Width > 0 ? MaxSize.Width : 99999, rootH);
         Root.Location = Location;
         // Reuse the container-owned environment bound when the root was created
         // (so font/colour resolve through it even before this pass); just refresh
@@ -1598,20 +1613,19 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         try
         {
-            LayoutPassCounter.Record();
-            Root.PerformLayout(layoutEnvironment);
-
-            if (MaxSize.Width <= 0.1)
+            if (isHeightKnown)
             {
-                // in case the width is not restricted we need to double layout, first will find the width so second can layout by it (center alignment)
-                Root.Size = new SizeF((int)Math.Ceiling(ActualSize.Width), 0);
-                ActualSize = SizeF.Empty;
-                LayoutPassCounter.Record();
-                Root.PerformLayout(layoutEnvironment);
+                LayOutPage(height: null);
+            }
+            else
+            {
+                _endlessWindow = new EndlessWindow(this, Root, writingMode);
+                _endlessWindow.LayOut();
             }
         }
         finally
         {
+            _heightWithoutOne = null;
             NativeAnchorPlacement.Enabled = anchorPlacementBefore;
             NativeAnchorPlacement.PositionTryRules = positionTryRulesBefore;
         }
@@ -1623,9 +1637,50 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         }
 
         // Build fragment tree after layout — consumed by PaintWalker during paint.
-        BuildFragmentTree(Root);
+        LookAtPage();
         _selectionPaintDirty = false;
+        if (_endlessWindow?.End is { } end)
+            ActualSize = new SizeF(ActualSize.Width, Math.Max(ActualSize.Height, end - Location.Y));
+    }
+
+    /// <summary>Lays the page out, and nothing else.</summary>
+    /// <param name="height">How high the window counts as if nobody has given it a height. If this is null, it has no end.</param>
+    /// <param name="isAgain">Whether the page has been laid out before, and is as wide as it was then.</param>
+    internal void LayOutPage(float? height, bool isAgain = false)
+    {
+        _heightWithoutOne = height;
+        if (isAgain)
+        {
+            LayOut(Root!.Size.Width, 0);
+            return;
+        }
+
+        // if width is not restricted we set it to large value to get the actual later
+        // CSS2.1 §10.5: Percentage heights on the root element resolve against
+        // the initial containing block, whose height is the viewport height.
+        // Set the root box's height to the viewport height so that
+        // html { height: 100% } resolves correctly.
+        LayOut(MaxSize.Width > 0 ? MaxSize.Width : 99999, MaxSize.Height > 0 ? ViewportSize.Height : 0);
+
+        // in case the width is not restricted we need to double layout, first will find the width so second can layout by it (center alignment)
+        if (MaxSize.Width <= 0.1)
+            LayOut((int)Math.Ceiling(ActualSize.Width), 0);
+
+        void LayOut(float width, float rootHeight)
+        {
+            Root!.Size = new SizeF(width, rootHeight);
+            ActualSize = SizeF.Empty;
+            LayoutPassCounter.Record();
+            Root.PerformLayout(Root.LayoutEnvironment);
+        }
+    }
+
+    /// <summary>Takes over what has been laid out, with the boxes where their transforms move them.</summary>
+    internal PaintPlan LookAtPage()
+    {
+        BuildFragmentTree(Root!);
         MakeRoomForMovedBoxes();
+        return _paintPlan!;
     }
 
     /// <summary>

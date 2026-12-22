@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Numerics;
+using Broiler.Layout.Engine;
 using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Orchestration.IR;
@@ -58,6 +59,25 @@ internal sealed partial class PaintPlan
                     Add(child, matrix);
             }
         }
+    }
+
+    /// <summary>Whether a transform of its own moves a box.</summary>
+    public bool IsMoved(CssBox box) => _layers.TryGetValue(box, out var layer) && !layer.Transform.IsIdentity;
+
+    /// <summary>Where something in a box lies when the transform of that box has moved it.</summary>
+    public RectangleF Moved(CssBox box, RectangleF place)
+    {
+        if (!IsMoved(box))
+            return place;
+
+        var (start, end) = (new Vector2(float.PositiveInfinity), new Vector2(float.NegativeInfinity));
+        foreach (var corner in (ReadOnlySpan<Vector2>)[new(place.Left, place.Top), new(place.Right, place.Top), new(place.Left, place.Bottom), new(place.Right, place.Bottom)])
+        {
+            var moved = Vector2.Transform(corner, _layers[box].Transform);
+            (start, end) = (Vector2.Min(start, moved), Vector2.Max(end, moved));
+        }
+
+        return RectangleF.FromLTRB(start.X, start.Y, end.X, end.Y);
     }
 
     internal sealed partial class Layer

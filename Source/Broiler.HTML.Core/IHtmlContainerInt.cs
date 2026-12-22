@@ -45,7 +45,8 @@ internal interface IHtmlContainerInt
     /// The effective viewport dimensions.  This is the smaller of
     /// <see cref="PageSize"/> and the layout max-size, matching the
     /// initial containing block for <c>position:fixed</c> elements
-    /// and viewport-relative units (<c>vh</c>/<c>vw</c>).
+    /// and viewport-relative units (<c>vh</c>/<c>vw</c>).  A window that
+    /// nobody has given a height has no end here, but no box gets as tall as that.
     /// </summary>
     SizeF ViewportSize { get; }
 
