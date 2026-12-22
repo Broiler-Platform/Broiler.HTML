@@ -22,7 +22,6 @@ internal sealed partial class PaintPlan
 {
     private readonly HashSet<Fragment> _fragments = [];
     private readonly Dictionary<CssBox, Layer> _layers = [];
-    private readonly Dictionary<CssBox, Clip> _clips = [];
     private readonly Dictionary<Fragment, IReadOnlyList<LineFragment>> _lines = [];
     private List<Layer> _topLayer = [];
 
@@ -118,7 +117,13 @@ internal sealed partial class PaintPlan
 
         // A box is clipped by those that contain it, and not by one between it and its containing block (CSS 2.1 §11.1.1).
         var clip = box.Position switch { "fixed" => around.Fixed, "absolute" => around.Absolute, _ => around.Flow };
-        var contentClip = PaintWalker.ClipsOverflow(fragment) ? _clips[box] = new Clip(fragment, clip) : clip;
+        var contentClip = clip;
+        if (ClipRectOf(fragment) is { } rect)
+        {
+            _clipRects[fragment] = rect;
+            contentClip = _clips[box] = new Clip(fragment, rect, clip);
+        }
+
         bool isPositioned = box.Position is "relative" or "absolute" or "fixed" or "sticky";
         bool holdsFixed = HoldsFixedBoxes(box), hasClipPath = IsSet(fragment.Style.ClipPath);
         int? level = LevelOf(box, isPositioned);
@@ -281,30 +286,6 @@ internal sealed partial class PaintPlan
     private readonly record struct Surroundings(Clip? Flow, Clip? Absolute, Clip? Fixed, bool ScrollsWithPage, Fragment[] TextFilledBy)
     {
         public static readonly Surroundings Viewport = new(null, null, null, ScrollsWithPage: true, []);
-    }
-
-    /// <summary>A box that clips what overflows it, and the next one around that clips the same content.</summary>
-    internal sealed class Clip(Fragment box, Clip? outer)
-    {
-        private readonly int _depth = (outer?._depth ?? 0) + 1;
-
-        public Fragment Box { get; } = box;
-
-        public Clip? Outer { get; } = outer;
-
-        /// <summary>The innermost clip that two contents share.</summary>
-        public static Clip? Common(Clip? one, Clip? other)
-        {
-            while (one != other)
-            {
-                if ((one?._depth ?? 0) >= (other?._depth ?? 0))
-                    one = one!.Outer;
-                else
-                    other = other!.Outer;
-            }
-
-            return one;
-        }
     }
 
     /// <summary>One of the boxes that are painted by themselves.</summary>

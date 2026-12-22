@@ -72,7 +72,7 @@ internal sealed partial class PaintPlan
         {
             for (; clip is not null && clip != Outside; clip = clip.Outer)
             {
-                if (!PaintWalker.OverflowClipRect(clip.Box, clip.Box.Style).Contains(Point))
+                if (!clip.Rect.Contains(Point))
                     return false;
             }
 

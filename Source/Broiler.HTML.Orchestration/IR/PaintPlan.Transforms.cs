@@ -49,7 +49,7 @@ internal sealed partial class PaintPlan
                     reach = Vector2.Max(reach, end);
             }
 
-            if (PaintWalker.ClipsOverflow(fragment))
+            if (ClipOf(fragment) is not null)
                 return;
 
             foreach (var child in fragment.Children)

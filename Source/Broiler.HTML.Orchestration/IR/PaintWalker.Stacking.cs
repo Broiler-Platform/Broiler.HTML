@@ -15,64 +15,6 @@ namespace Broiler.HTML.Orchestration.IR;
 internal static partial class PaintWalker
 {
     /// <summary>
-    /// Whether the box clips its overflowing content to its overflow clip edge.
-    /// True for the scroll/clip <c>overflow</c> values, and — CSS Containment
-    /// §3.1 — for paint containment (<c>contain: paint</c>, and the composite
-    /// keywords <c>strict</c> and <c>content</c> which both include paint
-    /// containment), which clips descendants to the box just like
-    /// <c>overflow: clip</c>. The rows and columns of a table clip nothing, and neither do inline
-    /// boxes of text: it does not apply to them.
-    /// </summary>
-    internal static bool ClipsOverflow(Fragment fragment)
-    {
-        if (TableTrack.IsOne(fragment) || IsInlineText(fragment))
-            return false;
-
-        var style = fragment.Style;
-        if (style.Overflow is "hidden" or "clip" or "auto" or "scroll")
-            return true;
-
-        var contain = style.Contain;
-        if (!string.IsNullOrEmpty(contain) && contain != "none"
-            && (contain.Contains("paint", StringComparison.OrdinalIgnoreCase)
-                || contain.Equals("strict", StringComparison.OrdinalIgnoreCase)
-                || contain.Equals("content", StringComparison.OrdinalIgnoreCase)))
-            return true;
-
-        return false;
-    }
-
-    /// <summary>
-    /// The overflow clip edge for a box that <see cref="ClipsOverflow"/> — the
-    /// padding box (border-box inset by the border widths). CSS Overflow §4:
-    /// <c>overflow-clip-margin</c> expands the edge outward for boxes that clip
-    /// without scrolling (<c>overflow: clip</c> or paint containment); it has no
-    /// effect on scroll containers (<c>overflow: hidden/scroll/auto</c>), whose
-    /// margin stays 0.
-    /// </summary>
-    internal static RectangleF OverflowClipRect(Fragment fragment, ComputedStyle style)
-    {
-        var bounds = fragment.Bounds;
-        var border = fragment.Border;
-        float left = bounds.X + (float)border.Left;
-        float top = bounds.Y + (float)border.Top;
-        float width = bounds.Width - (float)(border.Left + border.Right);
-        float height = bounds.Height - (float)(border.Top + border.Bottom);
-
-        if (style.OverflowClipMargin > 0
-            && style.Overflow is not ("hidden" or "auto" or "scroll"))
-        {
-            float m = (float)style.OverflowClipMargin;
-            left -= m;
-            top -= m;
-            width += 2 * m;
-            height += 2 * m;
-        }
-
-        return new RectangleF(left, top, width, height);
-    }
-
-    /// <summary>
     /// Whether a box paints itself: its background, border, shadow, outline and picture, and the words that
     /// are its own.
     /// </summary>
@@ -142,7 +84,7 @@ internal static partial class PaintWalker
                 return;
 
             Enter(clip!.Outer);
-            items.Add(new ClipItem { Bounds = clip.Box.Bounds, ClipRect = OverflowClipRect(clip.Box, clip.Box.Style) });
+            items.Add(new ClipItem { Bounds = clip.Box.Bounds, ClipRect = clip.Rect });
             _current = clip;
         }
     }
@@ -303,9 +245,9 @@ internal static partial class PaintWalker
         // Applied after background/borders so they remain visible.
         if (layer is not null)
             page.Clips.MoveTo(layer.ContentClip);
-        bool clipped = layer is null && ClipsOverflow(fragment);
-        if (clipped)
-            items.Add(new ClipItem { Bounds = bounds, ClipRect = OverflowClipRect(fragment, style) });
+        var clip = layer is null ? page.Plan.ClipOf(fragment) : null;
+        if (clip is { } shownIn)
+            items.Add(new ClipItem { Bounds = bounds, ClipRect = shownIn });
 
         // Replaced image (e.g. <img> elements)
         if (isVisible)
@@ -330,7 +272,7 @@ internal static partial class PaintWalker
         PaintChildren(fragment, items, page, textBackground);
 
         // Restore clip
-        if (clipped)
+        if (clip is not null)
             items.Add(new RestoreItem { Bounds = bounds });
 
         // CSS UI §2: the outline is painted just outside the border edge, over the
@@ -386,7 +328,7 @@ internal static partial class PaintWalker
     /// Whether this is an inline box of text, and not a picture or frame that stands on a line. Neither <c>overflow</c>
     /// nor <c>transform</c> applies to it (CSS 2.1 §11.1.1, CSS Transforms 1 §2).
     /// </summary>
-    private static bool IsInlineText(Fragment fragment) =>
+    internal static bool IsInlineText(Fragment fragment) =>
         fragment is { Style.Display: "inline", InlineRects.Count: > 0, ImageHandle: null, EmbeddedDocumentHtml: null }
         && !string.Equals(fragment.Style.TagName, "img", StringComparison.OrdinalIgnoreCase);
 
@@ -521,13 +463,9 @@ internal static partial class PaintWalker
 
         // Overflow clipping — paired with RestoreItem at the end.
         // Applied after background/borders so they remain visible.
-        bool clipped = false;
-        if (ClipsOverflow(fragment))
-        {
-            var clipRect = OverflowClipRect(fragment, style);
-            items.Add(new ClipItem { Bounds = bounds, ClipRect = clipRect });
-            clipped = true;
-        }
+        var clip = page.Plan.ClipOf(fragment);
+        if (clip is { } shownIn)
+            items.Add(new ClipItem { Bounds = bounds, ClipRect = shownIn });
 
         if (isVisible)
             EmitReplacedImage(fragment, items);
@@ -536,7 +474,7 @@ internal static partial class PaintWalker
         if (style.Display is not ("table" or "inline-table"))
             PaintChildrenBackgroundPhase(fragment, items, page);
 
-        if (clipped)
+        if (clip is not null)
             items.Add(new RestoreItem { Bounds = bounds });
     }
 
@@ -589,13 +527,9 @@ internal static partial class PaintWalker
         var bounds = BoundsOf(fragment);
 
         // Overflow clipping — paired with RestoreItem at the end
-        bool clipped = false;
-        if (ClipsOverflow(fragment))
-        {
-            var clipRect = OverflowClipRect(fragment, style);
-            items.Add(new ClipItem { Bounds = bounds, ClipRect = clipRect });
-            clipped = true;
-        }
+        var clip = page.Plan.ClipOf(fragment);
+        if (clip is { } shownIn)
+            items.Add(new ClipItem { Bounds = bounds, ClipRect = shownIn });
 
         // Foreground content: selection, text, text-decoration.
         // CSS2.1 Appendix E: in-flow display:inline descendants' backgrounds/
@@ -611,7 +545,7 @@ internal static partial class PaintWalker
         // by the corresponding PaintChildrenBackgroundPhase call.
         PaintChildren(fragment, items, page, textBackground, skipBlockBackgrounds: true);
 
-        if (clipped)
+        if (clip is not null)
             items.Add(new RestoreItem { Bounds = bounds });
 
         // CSS UI §2: the outline paints just outside the border edge, over the
