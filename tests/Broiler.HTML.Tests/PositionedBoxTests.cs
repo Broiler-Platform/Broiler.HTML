@@ -93,6 +93,7 @@ public sealed class PositionedBoxTests
         { Menu + Box("120x60", "#9cf"), "0 0 120 60 #9cf, 10 20 70 50 #c33" },
         { Menu + Box("120x60", "#9cf", "float:left"), "0 0 120 60 #9cf, 10 20 70 50 #c33" },
         { Menu + Box("120x60", "#9cf", "display:inline-block"), "0 0 120 60 #9cf, 10 20 70 50 #c33" },
+        { Box("60x40", "#c33", "float:left") + Box("60x30", "#9cf", "display:inline-flex;vertical-align:top;margin-left:-30px"), "0 0 60 40 #c33, 30 0 60 30 #9cf" },
 
         // Headers with a fixed or sticky position cover the page.
         { Box("200x30", "#c33", "position:fixed;left:0;top:0") + Box("120x60", "#9cf", "float:left"), "0 0 120 60 #9cf, 0 0 200 30 #c33" },
@@ -110,6 +111,11 @@ public sealed class PositionedBoxTests
         { Box("100x40", "#c33", "z-index:5;margin-bottom:-20px") + Box("120x40", "#9cf"), "0 0 100 40 #c33, 0 20 120 40 #9cf" },
         { Box("100x40", "#c33", "z-index:5;opacity:.99999;margin-bottom:-20px") + Box("120x40", "#9cf", "position:relative"), "0 0 100 40 #c33, 0 20 120 40 #9cf" },
         { "<div style=\"display:flex\">" + Box("100x40", "#c33", "z-index:1;margin-right:-30px") + Box("100x60", "#9cf") + "</div>", "70 0 100 60 #9cf, 0 0 100 40 #c33" },
+
+        // Flex items are painted one after another, each with what is in it, and each once.
+        { "<div style=\"display:flex\">" + Box("60x40", "rgba(204,51,51,.5)") + Box("60x60", "rgba(0,51,255,.4)", "margin-left:-20px") + "</div>", "0 0 60 40 rgba(204,51,51,.5), 40 0 60 60 rgba(0,51,255,.4)" },
+        { "<div style=\"display:flex\">" + Box("60x40", "#ddd", "", Box("90x20", "#c33")) + Box("60x60", "#9cf") + "</div>", "0 0 60 40 #ddd, 0 0 90 20 #c33, 60 0 60 60 #9cf" },
+        { "<div style=\"display:flex\">" + Box("60x40", "#ddd", "", Box("90x20", "#c33", "display:inline-block;vertical-align:top")) + Box("60x60", "#9cf") + "</div>", "0 0 60 40 #ddd, 0 0 90 20 #c33, 60 0 60 60 #9cf" },
     };
 
     [Theory]

@@ -438,6 +438,9 @@ internal static partial class PaintWalker
             items.Add(new RestoreTransformItem { Bounds = bounds });
     }
 
+    private static bool IsInlineLevel(Fragment fragment) =>
+        fragment.Style.Display is "inline" or "inline-block" or "inline-table" or "inline-flex" or "inline-grid";
+
     /// <summary>
     /// Whether this is an inline box of text, and not a picture or frame that stands on a line. Neither <c>overflow</c>
     /// nor <c>transform</c> applies to it (CSS 2.1 §11.1.1, CSS Transforms 1 §2).
@@ -445,6 +448,12 @@ internal static partial class PaintWalker
     private static bool IsInlineText(Fragment fragment) =>
         fragment is { Style.Display: "inline", InlineRects.Count: > 0, ImageHandle: null, EmbeddedDocumentHtml: null }
         && !string.Equals(fragment.Style.TagName, "img", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether the children of a box are painted one after another, each with all that is in it, as inline blocks are:
+    /// flex and grid items (CSS Flexbox 1 §5.4, CSS Grid 1 §6.3).
+    /// </summary>
+    private static bool PaintsItems(Fragment fragment) => fragment.Style.Display is "flex" or "inline-flex" or "grid" or "inline-grid";
 
     /// <summary>Whether a CSS <c>filter</c> value contains at least one colour-matrix function
     /// this renderer applies (invert/grayscale/brightness/contrast/sepia/saturate/opacity/
@@ -481,14 +490,17 @@ internal static partial class PaintWalker
         List<Fragment>? blocks = null;
         List<Fragment>? floats = null;
         List<Fragment>? inlineLevel = null;
+        bool paintsItems = PaintsItems(fragment);
         foreach (var child in fragment.Children)
         {
             if (page.Plan.IsLayer(child))
                 continue;
 
-            if (child.Style.Float is "left" or "right")
+            if (paintsItems)
+                (inlineLevel ??= []).Add(child);
+            else if (child.Style.Float is "left" or "right")
                 (floats ??= []).Add(child);
-            else if (child.Style.Display is "inline" or "inline-block" or "inline-table")
+            else if (IsInlineLevel(child))
                 (inlineLevel ??= []).Add(child);
             else
                 (blocks ??= []).Add(child);
@@ -644,6 +656,9 @@ internal static partial class PaintWalker
     /// </summary>
     private static void PaintChildrenBackgroundPhase(Fragment fragment, List<DisplayItem> items, Page page)
     {
+        if (PaintsItems(fragment))
+            return;
+
         foreach (var child in fragment.Children)
         {
             if (page.Plan.IsLayer(child))
@@ -652,7 +667,7 @@ internal static partial class PaintWalker
             if (child.Style.Float is "left" or "right")
                 continue;
             // Skip inline-level — handled in Step 7
-            if (child.Style.Display is "inline" or "inline-block" or "inline-table")
+            if (IsInlineLevel(child))
                 continue;
 
             // This includes tables: their own background, borders and shadow are Step-4 decorations
