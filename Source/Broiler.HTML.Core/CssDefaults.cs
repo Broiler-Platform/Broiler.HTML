@@ -112,7 +112,8 @@ internal static class CssDefaults
         s, strike, del  { text-decoration: line-through }
         hr              { border: 1px inset; }
         ol, ul, dir,
-        menu, dd        { margin-left: 40px }
+        menu            { padding-left: 40px }
+        dd              { margin-left: 40px }
         ol              { list-style-type: decimal }
         ol ul, ul ol,
         ul ul, ol ol    { margin-top: 0; margin-bottom: 0 }
