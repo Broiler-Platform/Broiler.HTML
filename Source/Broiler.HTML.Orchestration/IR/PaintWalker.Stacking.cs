@@ -205,42 +205,12 @@ internal static partial class PaintWalker
                 return;
         }
 
-        // CSS Transforms Level 1: apply 2D transform around the element's
-        // transform-origin (default: center center).  The transform is
-        // applied before opacity/blend-mode layers so that the compositing
-        // group is in the transformed coordinate space.
-        bool hasTransform = !isRoot && !IsInlineText(fragment)
-            && !string.IsNullOrEmpty(style.Transform)
-            && !style.Transform.Equals("none", StringComparison.OrdinalIgnoreCase);
-        if (hasTransform)
-        {
-            var matrix = ParseCssTransformMatrix(style.Transform, bounds);
-            if (matrix != null)
-            {
-                // CSS Transforms 1 §8: the transform is applied about `transform-origin`, whose
-                // initial value is the box centre. The centre was used unconditionally here, so
-                // every declared origin was ignored and the painted position disagreed with the
-                // one the box's own script measured: `transform-origin: 0 0; transform: scale(0.5)`
-                // on a 100x100 box reports a rect at (0, 0) from getBoundingClientRect and painted
-                // it at (25, 25). The grammar lives in Broiler.Layout so the bridge's transform
-                // chain, the SVG renderer and this all read it the same way.
-                var origin = Layout.IR.CssTransformOrigin.Resolve(
-                    style.TransformOrigin, bounds, initialIsBoxCorner: false);
-                float originX = origin.X;
-                float originY = origin.Y;
-                items.Add(new TransformItem
-                {
-                    Bounds = bounds,
-                    Matrix = matrix,
-                    OriginX = originX,
-                    OriginY = originY,
-                });
-            }
-            else
-            {
-                hasTransform = false;
-            }
-        }
+        // CSS Transforms Level 1: the transform is applied before
+        // opacity/blend-mode layers so that the compositing group is in the
+        // transformed coordinate space.
+        var transform = isRoot ? null : TransformOf(fragment);
+        if (transform is not null)
+            items.Add(transform);
 
         // CSS Compositing §3: mix-blend-mode creates a compositing layer
         // that blends with the backdrop using the specified blend mode.
@@ -401,7 +371,7 @@ internal static partial class PaintWalker
         if (hasBlendMode)
             items.Add(new RestoreBlendModeItem { Bounds = bounds });
         // Restore transform layer (outermost layer)
-        if (hasTransform)
+        if (transform is not null)
             items.Add(new RestoreTransformItem { Bounds = bounds });
     }
 

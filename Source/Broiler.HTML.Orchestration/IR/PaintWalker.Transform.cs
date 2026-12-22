@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using Broiler.CSS;
 using Broiler.HTML.Core.Utils;
+using Broiler.Layout.IR;
 
 
 namespace Broiler.HTML.Orchestration.IR;
@@ -12,11 +14,36 @@ namespace Broiler.HTML.Orchestration.IR;
 internal static partial class PaintWalker
 {
     /// <summary>
+    /// The transform that a box is painted with, around its <c>transform-origin</c>. There is none if it does not apply to
+    /// the box, which is an inline one of text, or cannot be read.
+    /// </summary>
+    internal static TransformItem? TransformOf(Fragment fragment)
+    {
+        var style = fragment.Style;
+        if (string.IsNullOrEmpty(style.Transform) || style.Transform.Equals("none", StringComparison.OrdinalIgnoreCase) || IsInlineText(fragment))
+            return null;
+
+        var bounds = BoundsOf(fragment);
+        if (ParseCssTransformMatrix(style.Transform, bounds, GetPositionEmSize(style)) is not { } matrix)
+            return null;
+
+        // CSS Transforms 1 §8: the transform is applied about `transform-origin`, whose
+        // initial value is the box centre. The centre was used unconditionally here, so
+        // every declared origin was ignored and the painted position disagreed with the
+        // one the box's own script measured: `transform-origin: 0 0; transform: scale(0.5)`
+        // on a 100x100 box reports a rect at (0, 0) from getBoundingClientRect and painted
+        // it at (25, 25). The grammar lives in Broiler.Layout so the bridge's transform
+        // chain, the SVG renderer and this all read it the same way.
+        var origin = CssTransformOrigin.Resolve(style.TransformOrigin, bounds, initialIsBoxCorner: false);
+        return new TransformItem { Bounds = bounds, Matrix = matrix, OriginX = origin.X, OriginY = origin.Y };
+    }
+
+    /// <summary>
     /// Parses a CSS transform property value (e.g. "rotate(45deg) scale(2)")
     /// into a flat 2D affine matrix [a, b, c, d, e, f].
     /// Returns <c>null</c> if the value is "none" or cannot be parsed.
     /// </summary>
-    private static float[]? ParseCssTransformMatrix(string transform, RectangleF bounds)
+    private static float[]? ParseCssTransformMatrix(string transform, RectangleF bounds, float emSize)
     {
         if (string.IsNullOrWhiteSpace(transform)
             || transform.Equals("none", StringComparison.OrdinalIgnoreCase))
@@ -59,7 +86,7 @@ internal static partial class PaintWalker
             string argsStr = transform[argsStart..pos];
             pos++; // skip ')'
 
-            var args = ParseTransformArgs(argsStr, bounds, funcName);
+            var args = ParseTransformArgs(argsStr, bounds, funcName, emSize);
 
             // Compute the function's matrix and multiply
             float fa, fb, fc, fd, fe, ff;
@@ -204,66 +231,35 @@ internal static partial class PaintWalker
         m[14] == 0 && m[15] == 1;      // m43, m44
 
     /// <summary>
-    /// Parses the comma-or-space-separated arguments of a CSS transform function.
-    /// Handles angle units (deg, rad, grad, turn) and length units (px, %).
-    /// Returns the parsed values as an array of floats (angles in radians, lengths in pixels).
-    /// <para>
-    /// <paramref name="funcName"/> decides what a percentage means. A scale factor is
-    /// <c>&lt;number&gt; | &lt;percentage&gt;</c> and the percentage is simply the ratio —
-    /// <c>scale(50%)</c> is <c>scale(0.5)</c> (css-transforms-2 §"scale") — while only the translate
-    /// family resolves one against the box. Resolving every percentage against the box multiplied a
-    /// scaled element by its own pixel size: a 100px box given <c>scale(50%)</c> came out 50× and
-    /// filled the canvas.
-    /// </para>
+    /// The arguments of a transform function, separated by commas or spaces: angles in radians, lengths in pixels, and
+    /// plain numbers. What cannot be read is left out.
     /// </summary>
-    private static float[] ParseTransformArgs(string argsStr, RectangleF bounds, string funcName)
+    /// <param name="funcName">
+    /// The name in lower case. It decides what a percentage means: a part of the width or height of the box to move it by,
+    /// or a factor to scale it by.
+    /// </param>
+    private static float[] ParseTransformArgs(string argsStr, RectangleF bounds, string funcName, float emSize)
     {
-        // funcName is already lower-cased by the caller; this covers scale/scaleX/scaleY/scale3d.
-        bool percentageIsRatio = funcName.StartsWith("scale", StringComparison.Ordinal);
-
-        var parts = argsStr.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var result = new List<float>(parts.Length);
-
-        for (int idx = 0; idx < parts.Length; idx++)
+        bool scales = funcName.StartsWith("scale", StringComparison.Ordinal);
+        var result = new List<float>();
+        int index = 0;
+        foreach (string list in SplitOnTopLevelCommas(argsStr))
         {
-            string p = parts[idx];
-            if (TryParseAngleOrLength(p, bounds, idx, percentageIsRatio, out float val))
-                result.Add(val);
-        }
-
-        return result.ToArray();
-    }
-
-    /// <summary>
-    /// Parses a single CSS transform argument value, handling angle units
-    /// (deg, rad, grad, turn), length units (px, %), and plain numbers.
-    /// For percentage values, <paramref name="argIndex"/> determines whether
-    /// to reference <c>bounds.Width</c> (even indices) or <c>bounds.Height</c>
-    /// (odd indices), matching the CSS spec for translate(x,y).
-    /// </summary>
-    private static bool TryParseAngleOrLength(
-        string p, RectangleF bounds, int argIndex, bool percentageIsRatio, out float result)
-    {
-        result = 0;
-        if (CssAngle.TryParseRadians(p, out result))
-            return true;
-        if (p.EndsWith('%'))
-        {
-            if (!float.TryParse(p.AsSpan(0, p.Length - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out float pct))
-                return false;
-            if (percentageIsRatio)
+            foreach (string arg in SplitOnTopLevelSpaces(list))
             {
-                result = pct / 100f;
-                return true;
+                bool isVertical = funcName == "translatey" || index % 2 == 1;
+                index++;
+
+                float value;
+                if (CssAngle.TryParseRadians(arg, out value) || float.TryParse(arg, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+                    result.Add(value);
+                else if (scales && arg.EndsWith('%') && float.TryParse(arg.AsSpan(0, arg.Length - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+                    result.Add(value / 100f);
+                else if (!scales && CssLengthParser.IsValidLength(arg))
+                    result.Add((float)CssLengthParser.ParseLength(arg, isVertical ? bounds.Height : bounds.Width, emSize, defaultUnit: null));
             }
-            float refDim = (argIndex % 2 == 0) ? bounds.Width : bounds.Height;
-            result = pct / 100f * refDim;
-            return true;
         }
 
-        // Strip optional 'px' suffix
-        ReadOnlySpan<char> numSpan = p.EndsWith("px", StringComparison.OrdinalIgnoreCase)
-            ? p.AsSpan(0, p.Length - 2) : p.AsSpan();
-        return float.TryParse(numSpan, NumberStyles.Float, CultureInfo.InvariantCulture, out result);
+        return [.. result];
     }
 }
