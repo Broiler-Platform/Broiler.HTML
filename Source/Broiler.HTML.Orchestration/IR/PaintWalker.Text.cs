@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using System.Linq;
 using Broiler.Graphics;
 using Broiler.Graphics.Color;
 using Broiler.Layout.IR;
@@ -13,42 +14,70 @@ namespace Broiler.HTML.Orchestration.IR;
 // Split out of PaintWalker.cs for size.
 internal static partial class PaintWalker
 {
-    private static void EmitText(Fragment fragment, List<DisplayItem> items, BColor? bgClipTextColor = null)
+    /// <summary>Whether the background of a box shows through the text in it (<c>background-clip: text</c>).</summary>
+    internal static bool IsClippedToText(Fragment fragment) =>
+        fragment.Style.BackgroundClip?.Contains("text", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>
+    /// What shows through the text in <paramref name="fragment"/>: what shows through the text around it and, if
+    /// it is clipped to the text, the fragment's own background on top.
+    /// </summary>
+    private static TextBackground? TextBackgroundOf(Fragment fragment, TextBackground? outer, RectangleF viewport)
     {
-        if (fragment.Lines == null || fragment.Lines.Count == 0)
+        if (!IsClippedToText(fragment) || !IsVisible(fragment.Style))
+            return outer;
+
+        var items = new List<DisplayItem>(outer?.Items ?? []);
+        EmitBackground(fragment, items, viewport, throughText: true);
+        return items.Count > 0 ? new TextBackground(items) : null;
+    }
+
+    /// <summary>
+    /// The inline boxes under <paramref name="parent"/> whose background shows through their text, each before
+    /// those inside it, but for those that are painted by themselves. Their words are in the lines of the block
+    /// around them, which do not say whose they are.
+    /// </summary>
+    private static void CollectTextBackgrounds(
+        Fragment parent, TextBackground? outer, Page page, List<(IReadOnlyList<RectangleF> Rects, TextBackground? Background)> boxes)
+    {
+        foreach (var child in parent.Children)
+        {
+            if (!string.Equals(child.Style.Display, "inline", StringComparison.Ordinal) || page.Plan.IsLayer(child))
+                continue;
+
+            var background = TextBackgroundOf(child, outer, page.Viewport);
+            if (!ReferenceEquals(background, outer))
+                boxes.Add((GetPaintRects(child), background));
+
+            CollectTextBackgrounds(child, background, page, boxes);
+        }
+    }
+
+    /// <summary>
+    /// What shows through a word: that of the innermost of the inline <paramref name="boxes"/> it is in, or else
+    /// that of the <paramref name="block"/> around them.
+    /// </summary>
+    private static TextBackground? TextBackgroundAt(
+        RectangleF word, List<(IReadOnlyList<RectangleF> Rects, TextBackground? Background)> boxes, TextBackground? block)
+    {
+        var middle = new PointF(word.X + (word.Width / 2f), word.Y + (word.Height / 2f));
+        int box = boxes.FindLastIndex(candidate => candidate.Rects.Any(rect => rect.Contains(middle)));
+        return box >= 0 ? boxes[box].Background : block;
+    }
+
+    private static void EmitText(Fragment fragment, List<DisplayItem> items, TextBackground? background, Page page)
+    {
+        var lines = page.Plan.LinesOf(fragment);
+        if (lines.Count == 0)
             return;
 
         var style = fragment.Style;
         bool isRtl = style.Direction == "rtl";
-        GradientInfo? bgClipTextGradient = null;
-        if (string.Equals(style.BackgroundClip, "text", StringComparison.OrdinalIgnoreCase)
-            && HasGradientBackgroundImage(style.BackgroundImage))
+        var boxes = new List<(IReadOnlyList<RectangleF> Rects, TextBackground? Background)>();
+        CollectTextBackgrounds(fragment, background, page, boxes);
+
+        foreach (var line in lines)
         {
-            foreach (var layer in SplitGradientLayers(style.BackgroundImage))
-            {
-                bgClipTextGradient = ParseGradientFunction(layer.Trim());
-                if (bgClipTextGradient?.Stops.Count > 0)
-                    break;
-            }
-        }
-
-        foreach (var line in fragment.Lines)
-        {
-            RectangleF lineGradientBounds = RectangleF.Empty;
-            if (bgClipTextGradient != null)
-            {
-                foreach (var candidate in line.Inlines)
-                {
-                    if (string.IsNullOrEmpty(candidate.Text) || candidate.Text == "\n")
-                        continue;
-
-                    var candidateBounds = new RectangleF(candidate.X, candidate.Y, candidate.Width, candidate.Height);
-                    lineGradientBounds = lineGradientBounds == RectangleF.Empty
-                        ? candidateBounds
-                        : RectangleF.Union(lineGradientBounds, candidateBounds);
-                }
-            }
-
             foreach (var inline in line.Inlines)
             {
                 if (string.IsNullOrEmpty(inline.Text))
@@ -58,16 +87,14 @@ internal static partial class PaintWalker
                 if (inline.Text == "\n")
                     continue;
 
+                // A line holds the words of every box on it, hidden ones among visible ones.
                 var inlineStyle = inline.Style;
-                var inlineBounds = new RectangleF(inline.X, inline.Y, inline.Width, inline.Height);
-                var gradientBounds = lineGradientBounds == RectangleF.Empty ? inlineBounds : lineGradientBounds;
+                if (!IsVisible(inlineStyle))
+                    continue;
 
-                // CSS Backgrounds Level 4: background-clip: text — the text
-                // color is composited with the background color so that the
-                // background is visible through the text shape.
-                BColor textColor = inlineStyle.ActualColor;
-                if (bgClipTextColor.HasValue)
-                    textColor = CompositeTextColor(bgClipTextColor.Value, textColor);
+                var inlineBounds = new RectangleF(inline.X, inline.Y, inline.Width, inline.Height);
+                var filling = boxes.Count > 0 ? TextBackgroundAt(inlineBounds, boxes, background) : background;
+                var textColor = ColorOver(ref filling, inlineStyle.ActualColor);
 
                 var (shadowX, shadowY, shadowColor) = ParseTextShadow(inlineStyle.TextShadow);
                 // Paint-only used length (CSS zoom, increment 5): the text-shadow offsets are resolved here
@@ -94,10 +121,12 @@ internal static partial class PaintWalker
                     TextShadowOffsetX = shadowX,
                     TextShadowOffsetY = shadowY,
                     TextShadowColor = shadowColor,
-                    GradientStops = bgClipTextGradient?.Stops,
-                    GradientAngle = bgClipTextGradient?.Angle ?? 180f,
-                    GradientInterpolationSpace = bgClipTextGradient?.InterpolationSpace ?? "srgb",
-                    GradientBounds = gradientBounds,
+                    GradientStops = filling,
+                    GradientAngle = filling?.Gradient?.Angle ?? 180f,
+                    GradientInterpolationSpace = filling?.Gradient?.InterpolationSpace ?? "srgb",
+                    GradientBounds = filling?.Gradient is { } gradient
+                        ? new RectangleF(gradient.TileOrigin, new SizeF(gradient.TileWidth, gradient.TileHeight))
+                        : inlineBounds,
                 });
             }
         }
@@ -116,19 +145,19 @@ internal static partial class PaintWalker
     /// the whole line, so the box one level further down never was: no link and no <c>&lt;u&gt;</c>
     /// was underlined.
     /// </remarks>
-    private static void EmitTextDecoration(Fragment fragment, List<DisplayItem> items, BColor? bgClipTextColor = null)
+    private static void EmitTextDecoration(Fragment fragment, List<DisplayItem> items, TextBackground? background, Page page)
     {
-        if (fragment.Lines == null || fragment.Lines.Count == 0)
+        var lines = page.Plan.LinesOf(fragment);
+        if (lines.Count == 0)
             return;
 
-        var lines = fragment.Lines;
-        if (DecorationLines(fragment.Style.TextDecoration) != TextDecorationLines.None)
+        if (IsVisible(fragment.Style) && DecorationLines(fragment.Style.TextDecoration) != TextDecorationLines.None)
         {
             foreach (var line in lines)
-                EmitDecoration(fragment.Style, new RectangleF(line.X, line.Y, line.Width, line.Height), lines, items, bgClipTextColor);
+                EmitDecoration(fragment.Style, new RectangleF(line.X, line.Y, line.Width, line.Height), lines, items, background);
         }
 
-        EmitInlineTextDecorations(fragment, lines, items, bgClipTextColor);
+        EmitInlineTextDecorations(fragment, lines, items, background, page);
     }
 
     /// <summary>
@@ -136,22 +165,23 @@ internal static partial class PaintWalker
     /// the containing block's <paramref name="lines"/>: one set per line the box is on.
     /// </summary>
     private static void EmitInlineTextDecorations(
-        Fragment parent, IReadOnlyList<LineFragment> lines, List<DisplayItem> items, BColor? bgClipTextColor)
+        Fragment parent, IReadOnlyList<LineFragment> lines, List<DisplayItem> items, TextBackground? background, Page page)
     {
         foreach (var child in parent.Children)
         {
-            if (!string.Equals(child.Style.Display, "inline", StringComparison.Ordinal))
+            if (!string.Equals(child.Style.Display, "inline", StringComparison.Ordinal) || page.Plan.IsLayer(child))
                 continue;
 
+            var filling = TextBackgroundOf(child, background, page.Viewport);
             if (child.InlineRects is { Count: > 0 } rects
-                && child.Style.Visibility == "visible"
+                && IsVisible(child.Style)
                 && DecorationLines(child.Style.TextDecoration) != TextDecorationLines.None)
             {
                 foreach (var rect in rects)
-                    EmitDecoration(child.Style, rect, lines, items, bgClipTextColor);
+                    EmitDecoration(child.Style, rect, lines, items, filling);
             }
 
-            EmitInlineTextDecorations(child, lines, items, bgClipTextColor);
+            EmitInlineTextDecorations(child, lines, items, filling, page);
         }
     }
 
@@ -161,17 +191,13 @@ internal static partial class PaintWalker
     /// middle, each as thick as the 0.07em stroke of the common sans-serif faces.
     /// </summary>
     private static void EmitDecoration(
-        ComputedStyle style, RectangleF rect, IReadOnlyList<LineFragment> lines, List<DisplayItem> items, BColor? bgClipTextColor)
+        ComputedStyle style, RectangleF rect, IReadOnlyList<LineFragment> lines, List<DisplayItem> items, TextBackground? background)
     {
         if (rect.Width <= 0 || rect.Height <= 0)
             return;
 
-        // CSS Backgrounds Level 4: background-clip: text — text-decoration
-        // uses the composited color so decorations also show the background.
-        BColor color = style.ActualTextDecorationColor;
-        if (bgClipTextColor.HasValue)
-            color = CompositeTextColor(bgClipTextColor.Value, color);
-
+        // A background that shows through the text shows through its lines as well.
+        var color = ColorOver(ref background, style.ActualTextDecorationColor);
         var font = FontWithin(lines, rect);
         double sizePt = font?.Size ?? ParseFontSize(style.FontSize);
         float thickness = MathF.Max(1f, MathF.Round((float)(sizePt * 96.0 / 72.0) / 14f));
@@ -183,21 +209,23 @@ internal static partial class PaintWalker
             float offset = font is { UnderlineOffset: > 0 } && font.UnderlineOffset < rect.Height
                 ? (float)font.UnderlineOffset
                 : rect.Height * 0.85f;
-            EmitDecorationStroke(items, rect, MathF.Round(rect.Y + offset), thickness, color, style.TextDecorationStyle);
+            EmitDecorationStroke(items, rect, MathF.Round(rect.Y + offset), thickness, color, style.TextDecorationStyle, background);
         }
 
         if ((decoration & TextDecorationLines.Overline) != 0)
-            EmitDecorationStroke(items, rect, MathF.Round(rect.Y), thickness, color, style.TextDecorationStyle);
+            EmitDecorationStroke(items, rect, MathF.Round(rect.Y), thickness, color, style.TextDecorationStyle, background);
 
         if ((decoration & TextDecorationLines.LineThrough) != 0)
-            EmitDecorationStroke(items, rect, MathF.Round(rect.Y + (rect.Height - thickness) / 2f), thickness, color, style.TextDecorationStyle);
+            EmitDecorationStroke(items, rect, MathF.Round(rect.Y + (rect.Height - thickness) / 2f), thickness, color, style.TextDecorationStyle, background);
     }
 
     /// <summary>
     /// A decoration stroke whose top edge is <paramref name="top"/>; <c>double</c> adds a second one a
-    /// stroke's width below it, and <c>wavy</c> is drawn straight.
+    /// stroke's width below it, and <c>wavy</c> is drawn straight. A <paramref name="background"/> that shows
+    /// through it does so without gaps, whatever the style.
     /// </summary>
-    private static void EmitDecorationStroke(List<DisplayItem> items, RectangleF rect, float top, float thickness, BColor color, string? style)
+    private static void EmitDecorationStroke(
+        List<DisplayItem> items, RectangleF rect, float top, float thickness, BColor color, string? style, TextBackground? background)
     {
         var dashStyle = style is "dotted" or "dashed" ? style : "solid";
         AddStroke(top);
@@ -207,9 +235,17 @@ internal static partial class PaintWalker
         void AddStroke(float strokeTop)
         {
             float y = strokeTop + (thickness / 2f);
+            var stroke = new RectangleF(rect.X, strokeTop, rect.Width, thickness);
+            if (background is not null)
+            {
+                items.Add(new ClipItem { Bounds = stroke, ClipRect = stroke });
+                items.AddRange(background.Items);
+                items.Add(new RestoreItem { Bounds = stroke });
+            }
+
             items.Add(new DrawLineItem
             {
-                Bounds = new RectangleF(rect.X, strokeTop, rect.Width, thickness),
+                Bounds = stroke,
                 Start = new PointF(rect.X, y),
                 End = new PointF(rect.Right, y),
                 Color = color,
@@ -272,18 +308,37 @@ internal static partial class PaintWalker
     }
 
     /// <summary>
-    /// Composites a foreground text color over a background color using
-    /// standard alpha compositing (src-over).  For <c>background-clip: text</c>,
-    /// the background shows through the text shape and the foreground text color
-    /// is painted on top.
+    /// The colour to draw a text in over the <paramref name="background"/> that shows through it. A background of
+    /// colours alone is mixed into it. Nothing shows through an opaque text, so the background is dropped there
+    /// as well.
     /// </summary>
+    private static BColor ColorOver(ref TextBackground? background, BColor color)
+    {
+        if (background?.Colors is { } colors)
+        {
+            color = colors.Append(color).Aggregate(CompositeTextColor);
+            background = null;
+        }
+        else if (color.A == 255)
+        {
+            background = null;
+        }
+
+        return color;
+    }
+
+    /// <summary>One colour over another (src-over).</summary>
     private static BColor CompositeTextColor(BColor bg, BColor fg)
     {
-        float fgA = fg.A / 255f;
-        int r = (int)(bg.R * (1 - fgA) + fg.R * fgA);
-        int g = (int)(bg.G * (1 - fgA) + fg.G * fgA);
-        int b = (int)(bg.B * (1 - fgA) + fg.B * fgA);
-        return BColor.FromArgb(255, Math.Clamp(r, 0, 255), Math.Clamp(g, 0, 255), Math.Clamp(b, 0, 255));
+        float over = fg.A / 255f;
+        float under = bg.A / 255f * (1 - over);
+        float alpha = over + under;
+        if (alpha <= 0)
+            return BColor.Transparent;
+
+        return BColor.FromArgb((int)MathF.Round(alpha * 255), Channel(bg.R, fg.R), Channel(bg.G, fg.G), Channel(bg.B, fg.B));
+
+        int Channel(byte below, byte above) => Math.Clamp((int)(((below * under) + (above * over)) / alpha), 0, 255);
     }
 
     private static double ParseFontSize(string fontSize)

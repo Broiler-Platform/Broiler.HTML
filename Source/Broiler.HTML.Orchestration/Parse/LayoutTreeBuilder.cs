@@ -141,14 +141,13 @@ internal sealed class LayoutTreeBuilder
 
         using (Broiler.Layout.Diagnostics.RenderStageTrace.Measure(Broiler.Layout.Diagnostics.RenderStageTrace.SubStages.CascadeProject))
         {
-            var combinedStyleSheet = styleSet.StyleSheet;
             CascadeApplyStyles(
                 root,
                 styleSet,
                 baseUrl,
                 engine,
-                RendererStyleQueries.HasGeneratedPseudoElementRules(combinedStyleSheet, before: true),
-                RendererStyleQueries.HasGeneratedPseudoElementRules(combinedStyleSheet, before: false));
+                GeneratesPseudoElements(styleSet, before: true),
+                GeneratesPseudoElements(styleSet, before: false));
             GenerateNativeBackdrops(root, engine, baseUrl);
             SetTextSelectionStyle(htmlContainer, root, engine);
         }
@@ -228,14 +227,13 @@ internal sealed class LayoutTreeBuilder
         _authorEngine = authorEngine;
         try
         {
-            var combinedStyleSheet = styleSet.StyleSheet;
             CascadeApplyStyles(
                 nestedRoot,
                 styleSet,
                 baseUrl,
                 engine,
-                RendererStyleQueries.HasGeneratedPseudoElementRules(combinedStyleSheet, before: true),
-                RendererStyleQueries.HasGeneratedPseudoElementRules(combinedStyleSheet, before: false));
+                GeneratesPseudoElements(styleSet, before: true),
+                GeneratesPseudoElements(styleSet, before: false));
         }
         finally
         {
@@ -480,7 +478,7 @@ internal sealed class LayoutTreeBuilder
         // CSS2.1 §12.1: Generate ::before and ::after pseudo-element boxes
         // after child style cascading to avoid modifying the child list
         // during iteration.
-        if (box.HtmlTag != null && (hasBeforeRules || hasAfterRules))
+        if (box.HtmlTag != null && (hasBeforeRules || hasAfterRules || box.IsBrElement))
             ApplyPseudoElementBoxes(box, engine, baseUrl, hasBeforeRules, hasAfterRules);
     }
 
@@ -604,6 +602,21 @@ internal sealed class LayoutTreeBuilder
     }
 
     /// <summary>
+    /// Whether the page's CSS may generate content before (or after) any element, so that the style of
+    /// that pseudo-element has to be resolved for all of them.
+    /// </summary>
+    /// <remarks>
+    /// The built-in sheet names both pseudo-elements, which made every element of every page resolve two
+    /// more cascades. It generates content for one element only, <c>br:before</c>, and
+    /// <see cref="ApplyPseudoElementBoxes"/> asks for that one regardless, so the sheet itself is not
+    /// asked here. One that a host gives in its place is.
+    /// </remarks>
+    private static bool GeneratesPseudoElements(HtmlStyleSet styleSet, bool before) =>
+        RendererStyleQueries.HasGeneratedPseudoElementRules(styleSet.AuthorStyleSheet, before)
+        || (!ReferenceEquals(styleSet.UserAgentStyleSheet, HtmlStyleSet.Default.UserAgentStyleSheet)
+            && RendererStyleQueries.HasGeneratedPseudoElementRules(styleSet.UserAgentStyleSheet, before));
+
+    /// <summary>
     /// Creates generated-content boxes from the shared pseudo-element cascade.
     /// </summary>
     private static void ApplyPseudoElementBoxes(
@@ -616,7 +629,8 @@ internal sealed class LayoutTreeBuilder
         if (engine == null || box.SourceElement == null)
             return;
 
-        if (hasBeforeRules)
+        // The built-in sheet's own generated content is br:before (GeneratesPseudoElements).
+        if (hasBeforeRules || box.IsBrElement)
         {
             var before = engine.GetCascadedStyle(box.SourceElement, "::before");
             if (before.ContainsKey("content"))
@@ -672,6 +686,8 @@ internal sealed class LayoutTreeBuilder
             if (value is not null)
                 CssUtils.SetPropertyValue(pseudoBox, prop.Key, value);
         }
+
+        IndividualTransforms.Apply(pseudoBox, properties);
 
         // A floated pseudo-element is block-level, as a floated element is (CSS2.1 §9.7); left
         // inline, a floated ::after with text laid out no content and painted nothing.
@@ -924,7 +940,9 @@ internal sealed class LayoutTreeBuilder
                     TranslateAlign(tag, box, value);
                     break;
                 case HtmlConstants.Background:
-                    box.BackgroundImage = value.ToLowerInvariant();
+                    // A URL, not a CSS value: its case counts, and a comma or bracket in it is part of it.
+                    if (!string.IsNullOrWhiteSpace(value))
+                        box.BackgroundImage = $"url(\"{value.Trim()}\")";
                     break;
                 case HtmlConstants.Bgcolor:
                     box.BackgroundColor = value.ToLowerInvariant();
@@ -2000,45 +2018,32 @@ internal sealed class LayoutTreeBuilder
                 && (followingBlock || childBox.IsBlock);
         }
 
-        int lastBr = -1;
-        CssBox? brBox;
-
-        do
+        // Measured again from the block's content-start context, since the value the child walk
+        // left behind misclassifies a leading <br>. One pass settles every <br>: all that precedes
+        // it, earlier <br>s included, is final by the time the pass reaches it.
+        followingBlock = entryFollowingBlock;
+        foreach (var childBox in box.Boxes)
         {
-            // Re-scan from the block's content-start context each pass so the
-            // run preceding *this* <br> is measured fresh; otherwise the value
-            // left over from the previous <br> (or the child walk) misclassifies
-            // a leading <br>.
-            followingBlock = entryFollowingBlock;
-            brBox = null;
-            for (int i = 0; i < box.Boxes.Count && brBox == null; i++)
+            if (childBox.IsBrElement)
             {
-                if (i > lastBr && box.Boxes[i].IsBrElement)
-                {
-                    brBox = box.Boxes[i];
-                    lastBr = i;
-                }
-                else if (box.Boxes[i].Position is CssConstants.Absolute or CssConstants.Fixed)
-                {
-                    // Out-of-flow: transparent to the in-flow block/inline run.
-                }
-                else if (box.Boxes[i].Words.Count > 0 || IsAtomicInlineLevel(box.Boxes[i]))
-                {
-                    followingBlock = false;
-                }
-                else if (box.Boxes[i].IsBlock)
-                {
-                    followingBlock = true;
-                }
+                childBox.Display = CssConstants.Block;
+                if (followingBlock)
+                    childBox.Height = ".95em"; // TODO:a check the height to min-height when it is supported
             }
 
-            if (brBox != null)
+            if (childBox.Position is CssConstants.Absolute or CssConstants.Fixed)
             {
-                brBox.Display = CssConstants.Block;
-                if (followingBlock)
-                    brBox.Height = ".95em"; // TODO:a check the height to min-height when it is supported
+                // Out-of-flow: transparent to the in-flow block/inline run.
             }
-        } while (brBox != null);
+            else if (childBox.Words.Count > 0 || IsAtomicInlineLevel(childBox))
+            {
+                followingBlock = false;
+            }
+            else if (childBox.IsBlock)
+            {
+                followingBlock = true;
+            }
+        }
     }
 
     /// <summary>
@@ -2371,15 +2376,32 @@ internal sealed class LayoutTreeBuilder
                 or CssConstants.InlineBlock)
             && ContainsVariantBoxes(box))
         {
-            for (int i = 0; i < box.Boxes.Count; i++)
+            // The corrected children are collected in a list of their own. A box that changes its
+            // parent is searched for in the list it leaves, which was quadratic for a long list of
+            // siblings; here that list is empty by then.
+            var children = box.Boxes.ToArray();
+            var corrected = new List<CssBox>(children.Length);
+            CssBox? wrapper = null;
+            foreach (var childBox in children)
             {
-                if (box.Boxes[i].IsInline)
+                if (!childBox.IsInline)
                 {
-                    var newbox = CssBoxHelper.CreateBlock(box, baseUrl, before: box.Boxes[i++]);
-                    while (i < box.Boxes.Count && box.Boxes[i].IsInline)
-                        box.Boxes[i].ParentBox = newbox;
+                    corrected.Add(childBox);
+                    wrapper = null;
+                    continue;
                 }
+
+                if (wrapper == null)
+                {
+                    corrected.Add(wrapper = CssBoxHelper.CreateBlock(box, baseUrl));
+                    box.Boxes.Clear();
+                }
+
+                childBox.ParentBox = wrapper;
             }
+
+            box.Boxes.Clear();
+            box.Boxes.AddRange(corrected);
         }
 
         if (!LayoutBoxUtils.ContainsInlinesOnly(box))

@@ -164,21 +164,7 @@ internal static class BRasterParallelism
             return;
 
         var threads = BandCount(rows, rowWidth, concurrentWritesAllowed);
-        if (CollectDiagnostics)
-        {
-            var area = (long)rows * Math.Max(0, rowWidth);
-            if (threads <= 1)
-            {
-                _inlineFills++;
-                _inlineArea += area;
-            }
-            else
-            {
-                _splitFills++;
-                _splitArea += area;
-            }
-        }
-
+        Count(rows, rowWidth, threads);
         if (threads <= 1)
         {
             band(minY, maxY);
@@ -197,6 +183,42 @@ internal static class BRasterParallelism
                 if (from <= to)
                     band(from, to);
             });
+    }
+
+    /// <summary>
+    /// Whether <see cref="ForEachBand"/> would run a fill on the calling thread, counted here if so as it
+    /// would count it there.
+    /// </summary>
+    /// <remarks>
+    /// For glyphs. A page fills thousands of them, nearly all far below the threshold, and each would
+    /// allocate the delegate <see cref="ForEachBand"/> takes only to have it called once.
+    /// </remarks>
+    internal static bool StaysInline(int minY, int maxY, int rowWidth, bool concurrentWritesAllowed)
+    {
+        var rows = maxY - minY + 1;
+        if (BandCount(rows, rowWidth, concurrentWritesAllowed) > 1)
+            return false;
+
+        Count(rows, rowWidth, threads: 1);
+        return true;
+    }
+
+    private static void Count(int rows, int rowWidth, int threads)
+    {
+        if (!CollectDiagnostics)
+            return;
+
+        var area = (long)rows * Math.Max(0, rowWidth);
+        if (threads <= 1)
+        {
+            _inlineFills++;
+            _inlineArea += area;
+        }
+        else
+        {
+            _splitFills++;
+            _splitArea += area;
+        }
     }
 
     /// <summary>How many bands this fill is worth, which is <c>1</c> whenever it should stay inline.</summary>

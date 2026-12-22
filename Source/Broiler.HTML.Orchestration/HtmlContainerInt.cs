@@ -121,6 +121,9 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// </summary>
     internal Fragment? LatestFragmentTree { get; private set; }
 
+    /// <summary>The order in which <see cref="LatestFragmentTree"/> is painted.</summary>
+    private PaintPlan? _paintPlan;
+
     internal void InvalidateSelectionPaint() => _selectionPaintDirty = true;
 
     /// <summary>
@@ -1282,6 +1285,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         Root.Dispose();
         Root = null;
+        _paintPlan?.ReleaseBoxes();
 
         _selectionHandler?.Dispose();
         _selectionHandler = null;
@@ -1357,7 +1361,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     public HtmlLinkClickedEventArgs? GetLinkTargetAt(PointF location)
     {
-        var link = DomUtils.GetLinkBox(Root, OffsetByScroll(location));
+        var link = GetLinkBoxAt(OffsetByScroll(location));
         if (link?.HtmlTag?.Attributes is not { } attributes || !attributes.TryGetValue("href", out string? href))
             return null;
 
@@ -1371,9 +1375,13 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         }
     }
 
+    /// <summary>The link that shows at a point of the page.</summary>
+    internal CssBox? GetLinkBoxAt(PointF onPage) =>
+        _paintPlan?.LinkAt(onPage, inViewport: new PointF(onPage.X + ScrollOffset.X, onPage.Y + ScrollOffset.Y));
+
     public string? GetLinkAt(PointF location)
     {
-        var link = DomUtils.GetLinkBox(Root, OffsetByScroll(location));
+        var link = GetLinkBoxAt(OffsetByScroll(location));
         return link?.HrefLink;
     }
 
@@ -1615,8 +1623,27 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         }
 
         // Build fragment tree after layout — consumed by PaintWalker during paint.
-        LatestFragmentTree = FragmentTreeBuilder.Build(Root);
+        BuildFragmentTree(Root);
         _selectionPaintDirty = false;
+        MakeRoomForMovedBoxes();
+    }
+
+    /// <summary>
+    /// Lets the page go on as far as the boxes that a transform has moved, so that their end is not cut off. It does not get
+    /// wider than it may be for that.
+    /// </summary>
+    private void MakeRoomForMovedBoxes()
+    {
+        var reach = _paintPlan!.ReachOfMovedBoxes(Location);
+        float width = MaxSize.Width > 0 ? Math.Min(reach.X - Location.X, MaxSize.Width) : reach.X - Location.X;
+        ActualSize = new SizeF(Math.Max(ActualSize.Width, width), Math.Max(ActualSize.Height, reach.Y - Location.Y));
+    }
+
+    /// <summary>Takes over what has been laid out for painting.</summary>
+    private void BuildFragmentTree(CssBox root)
+    {
+        LatestFragmentTree = FragmentTreeBuilder.Build(root);
+        _paintPlan = PaintPlan.Of(root, LatestFragmentTree);
     }
 
     /// <summary>
@@ -1679,7 +1706,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     private DisplayList CreateDisplayList(RectangleF viewport)
     {
-        if (LatestFragmentTree == null)
+        if (_paintPlan == null)
         {
             LatestDisplayList = new DisplayList();
             return LatestDisplayList;
@@ -1690,7 +1717,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         if (_selectionPaintDirty && Root is not null)
         {
             EstablishDocumentMode();
-            LatestFragmentTree = FragmentTreeBuilder.Build(Root);
+            BuildFragmentTree(Root);
             _selectionPaintDirty = false;
         }
 
@@ -1710,7 +1737,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         // Paint path: Fragment tree → DisplayList. Raster backends can replay this
         // into RGraphics, or other frontends can translate it into their own command list.
-        var displayList = PaintWalker.Paint(LatestFragmentTree, paintViewport);
+        var displayList = PaintWalker.Paint(_paintPlan, paintViewport);
 
         // Apply scroll offset: shift all display items so that content scrolls
         // within the fixed viewport clip.
@@ -1763,7 +1790,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
             if (activateLink && !ignore && e.LeftButton && IsMouseInContainer(location))
             {
                 var loc = OffsetByScroll(location);
-                var link = DomUtils.GetLinkBox(Root, loc);
+                var link = GetLinkBoxAt(loc);
                 if (link != null)
                     HandleLinkClicked(parent, location, link);
             }
@@ -1960,7 +1987,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     private static CssBox? GetEditableInputBoxAt(CssBox? box, PointF documentLocation)
     {
-        if (box == null || box.Visibility != CssConstants.Visible)
+        if (box == null)
             return null;
 
         for (int i = box.Boxes.Count - 1; i >= 0; i--)
@@ -1970,7 +1997,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
                 return found;
         }
 
-        return IsEditableInputControl(box) && IsPointInBox(box, documentLocation)
+        return box.Visibility == CssConstants.Visible && IsEditableInputControl(box) && IsPointInBox(box, documentLocation)
             ? box
             : null;
     }
@@ -2160,6 +2187,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     BImage? IHtmlContainerInt.ImageFromBody(byte[] body) => Adapter.ImageFromBody(body);
 
+    InlineImageBodies? IHtmlContainerInt.InlineImages => _subresourceScope?.InlineImages;
+
     void IHtmlContainerInt.DownloadImage(Uri uri, string filePath, bool async, Action<Uri, string, Exception?, bool> callback)
         => _imageDownloader?.DownloadImage(uri, filePath, async, (imageUri, fp, error, canceled) => callback(imageUri, fp, error, canceled));
 
@@ -2185,12 +2214,14 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     private PointF OffsetByScroll(PointF location) => new(location.X - ScrollOffset.X, location.Y - ScrollOffset.Y);
 
+    /// <summary>Whether the mouse is on the page, or on a link below its end: a fixed menu may be longer than the page.</summary>
     private bool IsMouseInContainer(PointF location)
     {
-        return location.X >= Location.X
-            && location.X <= Location.X + ActualSize.Width
-            && location.Y >= Location.Y + ScrollOffset.Y
-            && location.Y <= Location.Y + ScrollOffset.Y + ActualSize.Height;
+        return (location.X >= Location.X
+                && location.X <= Location.X + ActualSize.Width
+                && location.Y >= Location.Y + ScrollOffset.Y
+                && location.Y <= Location.Y + ScrollOffset.Y + ActualSize.Height)
+            || GetLinkBoxAt(OffsetByScroll(location)) is not null;
     }
 
     private void Dispose(bool all)

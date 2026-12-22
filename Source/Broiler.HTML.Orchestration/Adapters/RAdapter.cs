@@ -13,7 +13,6 @@ namespace Broiler.HTML.Adapters;
 public abstract class RAdapter : IColorResolver, IResourceFactory, IFontCreator, IAdapter
 {
     private readonly ConcurrentDictionary<BColor, BBrush> _brushesCache = new();
-    private readonly ConcurrentDictionary<BColor, BPen> _penCache = new();
     private readonly FontsHandler _fontsHandler;
 
     protected RAdapter() => _fontsHandler = new FontsHandler(this);
@@ -26,7 +25,12 @@ public abstract class RAdapter : IColorResolver, IResourceFactory, IFontCreator,
         return GetColorInt(colorName);
     }
 
-    public BPen GetPen(BColor color) => _penCache.GetOrAdd(color, CreatePen);
+    /// <summary>
+    /// A new pen for every caller, which sets its width and dash style. The adapter serves every page of
+    /// the process: a pen kept per colour carried one page's dashes to the next, and pages painted at the
+    /// same time set it under each other.
+    /// </summary>
+    public BPen GetPen(BColor color) => CreatePen(color);
 
     public BBrush GetSolidBrush(BColor color) => _brushesCache.GetOrAdd(color, CreateSolidBrush);
 

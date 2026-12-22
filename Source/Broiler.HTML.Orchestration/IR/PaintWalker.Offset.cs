@@ -63,7 +63,7 @@ internal static partial class PaintWalker
                 TextShadowOffsetX = t.TextShadowOffsetX,
                 TextShadowOffsetY = t.TextShadowOffsetY,
                 TextShadowColor = t.TextShadowColor,
-                GradientStops = t.GradientStops,
+                GradientStops = t.GradientStops is TextBackground filling ? filling.Offset(dx, dy) : t.GradientStops,
                 GradientAngle = t.GradientAngle,
                 GradientInterpolationSpace = t.GradientInterpolationSpace,
                 GradientBounds = OffsetRect(t.GradientBounds, dx, dy),

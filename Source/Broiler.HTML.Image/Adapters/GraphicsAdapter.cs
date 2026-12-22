@@ -1,13 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Numerics;
 using Broiler.Graphics.Adapters;
 using Broiler.Graphics.Color;
+using Broiler.HTML.Orchestration.IR;
 using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Image.Adapters;
 
-internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBoundsCullingSurface
+internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBoundsCullingSurface, IRadialGradientSurface, ITextFillSurface, IRoundBorderSurface
 {
     private readonly Func<object> _canvasFactory;
     private readonly BCanvas? _rasterCanvas;
@@ -165,13 +167,18 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
                 cornerSw, cornerSwY);
         });
 
-        _rasterCanvas?.PushClipRounded(
+        _rasterCanvas?.PushClip(new RoundBox(
             rect,
-            cornerNw, cornerNwY,
-            cornerNe, cornerNeY,
-            cornerSe, cornerSeY,
-            cornerSw, cornerSwY);
+            new SizeF((float)cornerNw, (float)cornerNwY),
+            new SizeF((float)cornerNe, (float)cornerNeY),
+            new SizeF((float)cornerSe, (float)cornerSeY),
+            new SizeF((float)cornerSw, (float)cornerSwY)));
     }
+
+    public bool CanFillRings => CanUseRaster;
+
+    public void FillRing(RoundBox outer, RoundBox inner, RoundBorder border, RingDashes? dashes) =>
+        _rasterCanvas!.FillRing(outer, inner, border, dashes);
 
     public override object? SetAntiAliasSmoothingMode() => null;
 
@@ -197,11 +204,27 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
         if (colors == null || colors.Length == 0)
             return;
 
-        if (CanUseRaster && _textShaper.TryDrawGradientString(_rasterCanvas!, (FontAdapter)font, str, rect, point, size, colors, positions, angle))
+        FillString(str, font, point, size, rtl, () => _rasterCanvas!.FillLinearGradientRect(rect, colors, positions, angle));
+    }
+
+    /// <remarks>
+    /// The letters are drawn first, into a layer of their own, and what fills them goes into a second one that
+    /// shows only inside them. So no more of a background is painted than lies behind the letters.
+    /// </remarks>
+    public void FillString(string text, BFont font, PointF point, SizeF size, bool rtl, Action drawFilling)
+    {
+        if (!CanUseRaster)
             return;
 
-        var canvas = EnsureCanvas();
-        _textShaper.DrawGradientString(canvas, (FontAdapter)font, str, rect, point, size, colors, positions, angle);
+        _rasterCanvas!.SaveOpacityLayer(1f);
+        DrawString(text, font, BColor.Black, point, size, rtl);
+        if (_rasterCanvas.TrySaveLayerInside())
+        {
+            drawFilling();
+            _rasterCanvas.RestoreLayerInside();
+        }
+
+        _rasterCanvas.RestoreOpacityLayer();
     }
 
     public override BBrush GetTextureBrush(BImage image, RectangleF dstRect, PointF translateTransformLocation)
@@ -380,9 +403,8 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
         _nextLayerCanUseRaster = canUseRaster;
 
     /// <summary>
-    /// Opens the compositing group for <c>0 &lt; opacity &lt; 1</c>. When the group's contents are
-    /// raster-compatible it becomes a real opacity layer; otherwise the contents are drawn
-    /// directly, at full opacity.
+    /// Opens the compositing group for <c>0 &lt; opacity &lt; 1</c>. It is a real opacity layer when the
+    /// raster canvas can take it; otherwise the contents are drawn directly, at full opacity.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -395,12 +417,12 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
     /// degrades this way.
     /// </para>
     /// <para>
-    /// What made the difference between an inaccuracy and a blank page is that a group is declared
-    /// non-raster by its <em>contents</em>: one <c>TransformItem</c> anywhere inside is enough
-    /// (<c>RGraphicsRasterBackend.IsRasterCompatibleItem</c>), however ordinary everything else in
-    /// it is. <c>duckduckgo.com</c> wraps its entire page in <c>#__next { isolation: isolate }</c>
-    /// and has transforms under it, so the start page rendered as an empty white viewport — the
-    /// blend-layer counterpart of this method, with <c>isolation</c>'s own <c>normal</c> blend.
+    /// The replay asks for every layer it opens (<see cref="HintNextLayerCanUseRaster"/>). It used to
+    /// decline one for its <em>contents</em>: a transform, a
+    /// dashed border or an SVG polygon anywhere inside was enough, however ordinary everything else in
+    /// it. <c>duckduckgo.com</c> wraps its entire page in <c>#__next { isolation: isolate }</c> and has
+    /// transforms under it, so the start page rendered as an empty white viewport; and once the contents
+    /// were drawn directly instead, such a group was visible but had lost its effect.
     /// </para>
     /// </remarks>
     public override void SaveOpacityLayer(float opacity)
@@ -421,10 +443,10 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
 
     public override void SaveFilterLayer(string filter)
     {
-        // Filters need pixel readback to apply, which only the raster canvas offers. When the
-        // layer is raster-compatible, push a real filter layer there; otherwise render the content
-        // directly (unfiltered but visible) rather than route it to the stub compat backend and
-        // lose it — the same graceful degradation the ignored-filter path had before.
+        // Filters need pixel readback to apply, which only the raster canvas offers. Without one,
+        // render the content directly (unfiltered but visible) rather than route it to the stub
+        // compat backend and lose it — the same graceful degradation the ignored-filter path had
+        // before.
         bool useRaster = _rasterCanvas is not null && _activeCompatLayerDepth == 0 && _nextLayerCanUseRaster;
         _nextLayerCanUseRaster = false;
         _rasterLayerStack.Push(useRaster);
@@ -441,8 +463,8 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
 
     /// <summary>
     /// Opens the compositing group for a <c>mix-blend-mode</c>, and for the <c>normal</c>-blend
-    /// group <c>isolation: isolate</c> emits. When the group's contents are raster-compatible it
-    /// becomes a real blend layer; otherwise the contents are drawn directly, unblended.
+    /// group <c>isolation: isolate</c> emits. It is a real blend layer when the raster canvas can take
+    /// it; otherwise the contents are drawn directly, unblended.
     /// </summary>
     /// <remarks>
     /// See <see cref="SaveOpacityLayer"/> for why the compat fall-through this replaces lost the
@@ -485,6 +507,11 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
     /// </remarks>
     public override void SaveTransformLayer(float[] matrix, float originX, float originY)
     {
+        PushClipInside(
+            Matrix3x2.CreateTranslation(-originX, -originY)
+            * (matrix is { Length: >= 6 } ? new Matrix3x2(matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]) : Matrix3x2.Identity)
+            * Matrix3x2.CreateTranslation(originX, originY));
+
         bool canUseCanvas = _rasterCanvas is not null && _activeCompatLayerDepth == 0;
 
         // Cheapest first: a matrix the canvas's point mapping expresses needs no offscreen at all,
@@ -511,6 +538,9 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
 
     public override void RestoreTransformLayer()
     {
+        if (_transformWarpStack.Count > 0)
+            _clipStack.Pop();
+
         bool usedRaster = _rasterLayerStack.Count > 0 && _rasterLayerStack.Pop();
         bool usedWarp = _transformWarpStack.Count > 0 && _transformWarpStack.Pop();
         if (usedRaster)
@@ -534,9 +564,37 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
         // backend) this is a no-op; the document-root viewport zoom targets the Broiler raster path.
         _rasterCanvas?.Save();
         _rasterCanvas?.Scale(scale);
+        PushClipInside(Matrix3x2.CreateScale(scale));
     }
 
-    public override void PopViewportScale() => _rasterCanvas?.Restore();
+    public override void PopViewportScale()
+    {
+        _clipStack.Pop();
+        _rasterCanvas?.Restore();
+    }
+
+    /// <summary>
+    /// Restates the clip for what is drawn through <paramref name="transform"/>: whoever asks for it
+    /// (<see cref="BGraphics.GetClip"/>) compares it with boxes in the coordinates they draw in. Taken for one of
+    /// those, the clip of the page cut off what a transform moves or shrinks into view.
+    /// </summary>
+    /// <remarks>
+    /// It is the box around all that can show, and a pixel more, as resampling reaches that far; the canvas decides
+    /// what does. A transform that flattens its content shows none of it, and has no way back.
+    /// </remarks>
+    private void PushClipInside(Matrix3x2 transform)
+    {
+        var clip = GetClip();
+        if (Matrix3x2.Invert(transform, out var inverse))
+        {
+            Vector2 a = Vector2.Transform(new(clip.Left, clip.Top), inverse), b = Vector2.Transform(new(clip.Right, clip.Top), inverse);
+            Vector2 c = Vector2.Transform(new(clip.Right, clip.Bottom), inverse), d = Vector2.Transform(new(clip.Left, clip.Bottom), inverse);
+            Vector2 min = Vector2.Min(Vector2.Min(a, b), Vector2.Min(c, d)), max = Vector2.Max(Vector2.Max(a, b), Vector2.Max(c, d));
+            clip = RectangleF.Inflate(RectangleF.FromLTRB(min.X, min.Y, max.X, max.Y), 1f, 1f);
+        }
+
+        _clipStack.Push(clip);
+    }
 
     public override BImage? CreateLinearGradientTile(int width, int height, BColor[] colors, float[] positions, float angle)
     {
@@ -554,7 +612,13 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
         return new ImageAdapter(bitmap);
     }
 
-    public override BImage? CreateRadialGradientTile(int width, int height, BColor[] colors, float[] positions, float centerX, float centerY)
+    public override BImage? CreateRadialGradientTile(int width, int height, BColor[] colors, float[] positions, float centerX, float centerY) =>
+        CreateRadialGradientTile(width, height, colors, positions, centerX, centerY, radii: null);
+
+    BImage? IRadialGradientSurface.CreateRadialGradientTile(int width, int height, BColor[] colors, float[] positions, float centerX, float centerY, SizeF radii) =>
+        CreateRadialGradientTile(width, height, colors, positions, centerX, centerY, radii);
+
+    private static ImageAdapter? CreateRadialGradientTile(int width, int height, BColor[] colors, float[] positions, float centerX, float centerY, SizeF? radii)
     {
         if (width <= 0 || height <= 0 || colors == null || colors.Length == 0)
             return null;
@@ -565,7 +629,7 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
         for (int i = 0; i < colors.Length; i++)
             gradientColors[i] = new BColor(colors[i].R, colors[i].G, colors[i].B, colors[i].A);
 
-        tileCanvas.FillRadialGradientRect(new RectangleF(0, 0, width, height), gradientColors, positions, centerX, centerY);
+        tileCanvas.FillRadialGradientRect(new RectangleF(0, 0, width, height), gradientColors, positions, centerX, centerY, radii);
 
         return new ImageAdapter(bitmap);
     }

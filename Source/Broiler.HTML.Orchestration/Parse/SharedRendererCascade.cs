@@ -102,7 +102,8 @@ internal static class SharedRendererCascade
                 authorClaimed.Add(pair.Key);
         }
 
-        foreach (var pair in engine.GetCascadedStyle(element, includeInlineStyle: true))
+        var style = engine.GetCascadedStyle(element, includeInlineStyle: true);
+        foreach (var pair in style)
         {
             // The cascade winner here merges UA + author. When a presentation hint
             // set this property and no author rule claims it, the winner is a UA
@@ -114,6 +115,8 @@ internal static class SharedRendererCascade
 
             CssUtils.SetPropertyValue(box, pair.Key, pair.Value);
         }
+
+        IndividualTransforms.Apply(box, style);
     }
 
     /// <summary>Finds the canonical <see cref="Broiler.Dom.DomDocument"/> behind a box tree, if any.</summary>

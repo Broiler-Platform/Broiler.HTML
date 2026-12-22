@@ -127,7 +127,7 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
             else if (parent.RightMouseButton)
             {
                 var rect = DomUtils.GetCssBoxWord(_root, loc);
-                var link = DomUtils.GetLinkBox(_root, loc);
+                var link = _htmlContainer.GetLinkBoxAt(loc);
 
                 if (_htmlContainer.IsContextMenuEnabled)
                     _contextMenuHandler.ShowContextMenu(parent, rect, link);
@@ -187,7 +187,7 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
         }
         else
         {
-            var link = DomUtils.GetLinkBox(_root, loc);
+            var link = _htmlContainer.GetLinkBoxAt(loc);
             if (link != null)
             {
                 _cursorChanged = true;

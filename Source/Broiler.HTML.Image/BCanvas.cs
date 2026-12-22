@@ -1,10 +1,11 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Drawing;
 using Broiler.Graphics.Color;
+using Broiler.HTML.Orchestration.IR;
 using Broiler.Layout.Engine;
 using Broiler.Layout.IR;
-using System.Text.RegularExpressions;
 
 namespace Broiler.HTML.Image;
 
@@ -13,6 +14,14 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     private readonly BBitmap _rootBitmap = bitmap ?? throw new ArgumentNullException(nameof(bitmap));
     private readonly Stack<CanvasState> _stateStack = new();
     private readonly Stack<LayerState> _layerStack = new();
+
+    /// <summary>
+    /// Blank buffers of layers that have been composited. A layer's buffer is the size of the surface,
+    /// so a page with forty translucent boxes allocated forty surfaces per paint; with the buffers kept,
+    /// it needs as many as its layers nest deep.
+    /// </summary>
+    private readonly Stack<BBitmap> _spareLayerBuffers = new();
+
     private readonly List<ClipOperation> _clipOperations = [];
 
     /// <summary>
@@ -21,7 +30,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     /// pixel the clip stack can admit.
     /// </summary>
     /// <remarks>
-    /// <b>It exists to bound loops, not to decide visibility.</b> <see cref="IsVisible"/> is still
+    /// <b>It exists to bound loops, not to decide visibility.</b> <see cref="VisibilityOf"/> is still
     /// the authority — it handles exclusions, rounded corners and polygons, none of which a
     /// bounding box can express. What the box buys is that a primitive no longer walks pixels the
     /// clip is certain to reject: the sequential rasterizer stops paying per-pixel for the clipped-
@@ -176,6 +185,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     public void Clear(BColor color)
     {
         CurrentTarget.ErasePixels(color);
+        MarkPainted(new Rectangle(0, 0, SurfaceWidth, SurfaceHeight));
     }
 
     public void PushClip(RectangleF rect) => AddClip(ClipOperation.Include(Translate(rect)));
@@ -202,46 +212,6 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         AddClip(ClipOperation.IncludePolygon(translated));
     }
 
-    public void PushClipRounded(
-        RectangleF rect,
-        double cornerNw,
-        double cornerNwY,
-        double cornerNe,
-        double cornerNeY,
-        double cornerSe,
-        double cornerSeY,
-        double cornerSw,
-        double cornerSwY)
-    {
-        // A mirrored axis moves each corner to the opposite side of the normalised rectangle, so
-        // the radii travel with it: the north-west corner of a horizontally mirrored box is drawn
-        // where north-east now is. Scaling a radius by a negative axis would also make it negative,
-        // which no corner can be.
-        float sx = MathF.Abs(_scaleX);
-        float sy = MathF.Abs(_scaleY);
-        var corners = new[]
-        {
-            ((float)cornerNw * sx, (float)cornerNwY * sy),
-            ((float)cornerNe * sx, (float)cornerNeY * sy),
-            ((float)cornerSe * sx, (float)cornerSeY * sy),
-            ((float)cornerSw * sx, (float)cornerSwY * sy),
-        };
-
-        // Indices into `corners` for NW, NE, SE, SW after the mirrors.
-        int nw = 0, ne = 1, se = 2, sw = 3;
-        if (FlipX)
-            (nw, ne, se, sw) = (ne, nw, sw, se);
-        if (FlipY)
-            (nw, ne, se, sw) = (sw, se, ne, nw);
-
-        AddClip(ClipOperation.IncludeRounded(
-            Translate(rect),
-            corners[nw].Item1, corners[nw].Item2,
-            corners[ne].Item1, corners[ne].Item2,
-            corners[se].Item1, corners[se].Item2,
-            corners[sw].Item1, corners[sw].Item2));
-    }
-
     public void PopClip()
     {
         if (_clipOperations.Count == 0)
@@ -257,7 +227,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     /// <remarks>
     /// An <em>excluding</em> operation carries the running box forward unchanged: it removes pixels
     /// from the admitted set and can never add one, so it cannot narrow a bound that has to stay a
-    /// superset of what <see cref="IsVisible"/> accepts. A rounded or polygon clip narrows to its
+    /// superset of what <see cref="VisibilityOf"/> accepts. A rounded or polygon clip narrows to its
     /// bounding box, which is exactly what <see cref="ClipOperation.Rect"/> already holds.
     /// </remarks>
     private void AddClip(ClipOperation operation)
@@ -298,19 +268,25 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         int minY = (int)Math.Floor(translated.Top);
         int maxX = (int)Math.Ceiling(translated.Right) - 1;
         int maxY = (int)Math.Ceiling(translated.Bottom) - 1;
-        if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
+        if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
             return;
 
+        bool fillsRows = target.SupportsConcurrentPixelWrites;
         ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
         {
             for (int y = fromY; y <= toY; y++)
             {
+                var row = RowAt(y, minX, maxX, allVisible);
+                bool fillsMiddle = fillsRows && row.WholeFrom <= row.WholeTo;
+                if (fillsMiddle)
+                    BlendRow(target, y, row.WholeFrom, row.WholeTo, color);
+
                 for (int x = minX; x <= maxX; x++)
                 {
-                    if (!IsVisible(x, y))
-                        continue;
-
-                    BlendPixel(CurrentTarget, x, y, color, blendMode: "normal");
+                    if (fillsMiddle && x == row.WholeFrom)
+                        x = row.WholeTo + 1;
+                    if (x <= maxX && row[x] is > 0f and var shown)
+                        BlendPixel(target, x, y, Shown(color, shown));
                 }
             }
         });
@@ -347,21 +323,23 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         int minY = (int)Math.Floor(Math.Min(p1.Y, p2.Y) - radius);
         int maxX = (int)Math.Ceiling(Math.Max(p1.X, p2.X) + radius);
         int maxY = (int)Math.Ceiling(Math.Max(p1.Y, p2.Y) + radius);
-        if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
+        if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
             return;
 
         ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
         {
             for (int y = fromY; y <= toY; y++)
             {
+                var row = RowAt(y, minX, maxX, allVisible);
                 for (int x = minX; x <= maxX; x++)
                 {
-                    if (!IsVisible(x, y))
+                    float shown = row[x];
+                    if (shown <= 0f)
                         continue;
 
                     float distance = DistanceToSegment(x + 0.5f, y + 0.5f, p1, p2);
                     if (distance <= radius)
-                        BlendPixel(CurrentTarget, x, y, color, blendMode: "normal");
+                        BlendPixel(target, x, y, Shown(color, shown));
                 }
             }
         });
@@ -401,7 +379,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         int startY = (int)Math.Floor(minY);
         int endX = (int)Math.Ceiling(maxX);
         int endY = (int)Math.Ceiling(maxY);
-        if (!NarrowToClip(ref startX, ref startY, ref endX, ref endY))
+        if (!BeginPrimitive(ref startX, ref startY, ref endX, ref endY, out var target, out bool allVisible))
             return;
 
         // A border side's mitres are anti-aliased; its own axis-aligned edges, and every other
@@ -415,15 +393,17 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         {
             for (int y = fromY; y <= toY; y++)
             {
+                var row = RowAt(y, startX, endX, allVisible);
                 for (int x = startX; x <= endX; x++)
                 {
-                    if (!IsVisible(x, y))
+                    float shown = row[x];
+                    if (shown <= 0f)
                         continue;
 
                     if (!antialias)
                     {
                         if (ContainsPolygonPoint(translated, x + 0.5f, y + 0.5f))
-                            BlendPixel(CurrentTarget, x, y, color, blendMode: "normal");
+                            BlendPixel(target, x, y, Shown(color, shown));
                         continue;
                     }
 
@@ -436,165 +416,203 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
                         : BColor.FromArgb((byte)Math.Clamp((int)Math.Round(color.A * coverage), 0, 255),
                             color.R, color.G, color.B);
                     if (covered.A > 0)
-                        BlendPixel(CurrentTarget, x, y, covered, blendMode: "normal");
+                        BlendPixel(target, x, y, Shown(covered, shown));
                 }
             }
         });
     }
 
+    /// <summary>One edge of an outline in device space, and the rows it spans: from <c>Top</c> up to, not including, <c>Bottom</c>.</summary>
+    private readonly record struct GlyphEdge(float Top, float Bottom, PointF From, float DeltaX, float DeltaY)
+    {
+        public int Direction => DeltaY > 0f ? 1 : -1;
+    }
+
     /// <summary>
-    /// Fills glyph contours (closed polygons given in user-space pixels) using
-    /// the non-zero winding rule with anti-aliasing (vertical supersampling plus
-    /// horizontal fractional coverage).  Used by the text backend to rasterise
-    /// scaled glyph outlines.  The <paramref name="color"/>'s alpha is modulated
-    /// by per-pixel coverage.
+    /// Fills glyph contours (closed polygons) using the non-zero winding rule with anti-aliasing
+    /// (vertical supersampling plus horizontal fractional coverage).  Used by the text backend to
+    /// rasterise glyph outlines.  The <paramref name="color"/>'s alpha is modulated by per-pixel
+    /// coverage.
     /// </summary>
-    public void FillGlyphContours(IReadOnlyList<PointF[]> contours, BColor color)
+    /// <param name="contours">
+    /// The polygons: in user-space pixels, or in the font's units when <paramref name="placement"/> says
+    /// where they go.
+    /// </param>
+    /// <remarks>
+    /// Text is the one primitive a page issues thousands of times, so a glyph allocates nothing here: its
+    /// edges go from the font's own outline straight into a pooled list. Sorted by where they start, the
+    /// edges let a scanline look only at those that reach it instead of at the whole outline.
+    /// </remarks>
+    public void FillGlyphContours(IReadOnlyList<PointF[]> contours, BColor color, GlyphPlacement? placement = null)
     {
         if (contours == null || contours.Count == 0 || color.A == 0)
             return;
 
-        // Reject the glyph on its bounding box before transforming and copying its points. Text is
-        // the one primitive a page issues thousands of times — and under a tile view all but a
-        // tile's share of them miss the clip entirely — so the allocation below is worth skipping
-        // rather than doing and then discarding. The box goes through the same affine mapping as
-        // the points do, so a glyph that survives it is measured no differently than before.
-        if (!IntersectsClip(Translate(BoundingBox(contours))))
-            return;
-
-        // Transform contours to device space and compute the pixel bounds.
-        float minXf = float.PositiveInfinity, minYf = float.PositiveInfinity;
-        float maxXf = float.NegativeInfinity, maxYf = float.NegativeInfinity;
-        var devContours = new PointF[contours.Count][];
+        int pointCount = 0;
         for (int ci = 0; ci < contours.Count; ci++)
+            pointCount += contours[ci].Length;
+        if (pointCount == 0)
+            return;
+
+        var edges = ArrayPool<GlyphEdge>.Shared.Rent(pointCount);
+        try
         {
-            var src = contours[ci];
-            var dst = new PointF[src.Length];
-            for (int i = 0; i < src.Length; i++)
-            {
-                var p = Translate(src[i]);
-                dst[i] = p;
-                if (p.X < minXf) minXf = p.X;
-                if (p.Y < minYf) minYf = p.Y;
-                if (p.X > maxXf) maxXf = p.X;
-                if (p.Y > maxYf) maxYf = p.Y;
-            }
-            devContours[ci] = dst;
+            int edgeCount = CollectGlyphEdges(contours, placement, edges, out var bounds);
+            int minX = (int)Math.Floor(bounds.Left);
+            int minY = (int)Math.Floor(bounds.Top);
+            int maxX = (int)Math.Ceiling(bounds.Right);
+            int maxY = (int)Math.Ceiling(bounds.Bottom);
+            if (edgeCount == 0 || !BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
+                return;
+
+            var sorted = edges.AsSpan(0, edgeCount);
+            sorted.Sort(static (left, right) => left.Top.CompareTo(right.Top));
+
+            if (BRasterParallelism.StaysInline(minY, maxY, maxX - minX + 1, !_bandsDisabled && target.SupportsConcurrentPixelWrites))
+                FillGlyphRows(sorted, target, color, minX, maxX, minY, maxY, allVisible);
+            else
+                FillGlyphBands(edges, edgeCount, target, color, minX, maxX, minY, maxY, allVisible);
         }
-
-        if (float.IsInfinity(minXf))
-            return;
-
-        int minX = (int)Math.Floor(minXf);
-        int minY = (int)Math.Floor(minYf);
-        int maxX = (int)Math.Ceiling(maxXf);
-        int maxY = (int)Math.Ceiling(maxYf);
-        if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
-            return;
-
-        const int subSamples = 4;
-        int width = maxX - minX + 1;
-
-        // The coverage accumulator and the crossing list are per band, not per canvas: they are
-        // the only mutable state a scanline carries, and giving each band its own is what lets the
-        // bands run at once. A glyph is normally far below the parallel threshold and takes the
-        // inline path with exactly one band — this matters for the large fills (drop caps, SVG
-        // outlines, headline text) that are not.
-        ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
+        finally
         {
-            var coverage = new float[width];
-            var crossings = new List<(float x, int dir)>(16);
-
-            for (int y = fromY; y <= toY; y++)
-            {
-                Array.Clear(coverage, 0, width);
-
-                for (int s = 0; s < subSamples; s++)
-                {
-                    float sampleY = y + (s + 0.5f) / subSamples;
-                    crossings.Clear();
-
-                    foreach (var poly in devContours)
-                    {
-                        int n = poly.Length;
-                        for (int i = 0; i < n; i++)
-                        {
-                            PointF p0 = poly[i];
-                            PointF p1 = poly[(i + 1) % n];
-                            if (p0.Y == p1.Y)
-                                continue;
-
-                            float lo = Math.Min(p0.Y, p1.Y);
-                            float hi = Math.Max(p0.Y, p1.Y);
-                            if (sampleY < lo || sampleY >= hi)
-                                continue;
-
-                            float t = (sampleY - p0.Y) / (p1.Y - p0.Y);
-                            float xCross = p0.X + t * (p1.X - p0.X);
-                            crossings.Add((xCross, p1.Y > p0.Y ? 1 : -1));
-                        }
-                    }
-
-                    if (crossings.Count < 2)
-                        continue;
-
-                    crossings.Sort(static (l, r) => l.x.CompareTo(r.x));
-
-                    int winding = 0;
-                    for (int i = 0; i < crossings.Count - 1; i++)
-                    {
-                        winding += crossings[i].dir;
-                        if (winding != 0)
-                            AccumulateGlyphSpan(coverage, minX, crossings[i].x, crossings[i + 1].x, 1f / subSamples);
-                    }
-                }
-
-                for (int i = 0; i < width; i++)
-                {
-                    float cov = coverage[i];
-                    if (cov <= 0f)
-                        continue;
-                    if (cov > 1f)
-                        cov = 1f;
-
-                    int x = minX + i;
-                    if (!IsVisible(x, y))
-                        continue;
-
-                    byte a = (byte)Math.Clamp((int)Math.Round(color.A * cov), 0, 255);
-                    if (a == 0)
-                        continue;
-
-                    BlendPixel(CurrentTarget, x, y, new BColor(color.R, color.G, color.B, a), blendMode: "normal");
-                }
-            }
-        });
+            ArrayPool<GlyphEdge>.Shared.Return(edges);
+        }
     }
 
-    /// <summary>User-space bounding box of a set of contours, empty when they hold no points.</summary>
-    private static RectangleF BoundingBox(IReadOnlyList<PointF[]> contours)
+    /// <summary>
+    /// Writes the edges of <paramref name="contours"/> that cross a scanline into <paramref name="edges"/>
+    /// and returns how many there are.
+    /// </summary>
+    private int CollectGlyphEdges(IReadOnlyList<PointF[]> contours, GlyphPlacement? placement, GlyphEdge[] edges, out RectangleF bounds)
     {
+        bool isPlaced = placement.HasValue;
+        var place = placement.GetValueOrDefault();
+        int count = 0;
         float minX = float.PositiveInfinity, minY = float.PositiveInfinity;
         float maxX = float.NegativeInfinity, maxY = float.NegativeInfinity;
+
         for (int ci = 0; ci < contours.Count; ci++)
         {
-            var points = contours[ci];
-            for (int i = 0; i < points.Length; i++)
+            var contour = contours[ci];
+            if (contour.Length == 0)
+                continue;
+
+            var first = Translate(isPlaced ? place.Map(contour[0]) : contour[0]);
+            var from = first;
+            for (int i = 1; i <= contour.Length; i++)
             {
-                var p = points[i];
-                if (p.X < minX) minX = p.X;
-                if (p.Y < minY) minY = p.Y;
-                if (p.X > maxX) maxX = p.X;
-                if (p.Y > maxY) maxY = p.Y;
+                if (from.X < minX) minX = from.X;
+                if (from.Y < minY) minY = from.Y;
+                if (from.X > maxX) maxX = from.X;
+                if (from.Y > maxY) maxY = from.Y;
+
+                // The last point closes the contour back to the first.
+                var to = first;
+                if (i < contour.Length)
+                    to = Translate(isPlaced ? place.Map(contour[i]) : contour[i]);
+
+                if (from.Y != to.Y)
+                    edges[count++] = new GlyphEdge(Math.Min(from.Y, to.Y), Math.Max(from.Y, to.Y), from, to.X - from.X, to.Y - from.Y);
+
+                from = to;
             }
         }
 
-        return float.IsInfinity(minX)
-            ? RectangleF.Empty
-            : new RectangleF(minX, minY, maxX - minX, maxY - minY);
+        bounds = RectangleF.FromLTRB(minX, minY, maxX, maxY);
+        return count;
     }
 
-    private static void AccumulateGlyphSpan(float[] coverage, int minX, float spanStart, float spanEnd, float weight)
+    /// <summary>
+    /// Fills a glyph large enough to be split: a drop cap, headline text. On its own so that only such a
+    /// glyph pays for the delegate.
+    /// </summary>
+    private void FillGlyphBands(GlyphEdge[] edges, int edgeCount, BBitmap target, BColor color, int minX, int maxX, int minY, int maxY, bool allVisible) =>
+        ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
+            FillGlyphRows(edges.AsSpan(0, edgeCount), target, color, minX, maxX, fromY, toY, allVisible));
+
+    /// <summary>
+    /// Fills the rows from <paramref name="fromY"/> to <paramref name="toY"/> of a glyph whose
+    /// <paramref name="edges"/> are sorted by <see cref="GlyphEdge.Top"/>.
+    /// </summary>
+    private void FillGlyphRows(ReadOnlySpan<GlyphEdge> edges, BBitmap target, BColor color, int minX, int maxX, int fromY, int toY, bool allVisible)
+    {
+        const int subSamples = 4;
+        const int stackLimit = 256;
+        int width = maxX - minX + 1;
+        Span<float> coverage = width <= stackLimit ? stackalloc float[width] : new float[width];
+
+        // The edges that reach the current scanline, by index, and where they cross it, left to right.
+        Span<int> active = edges.Length <= stackLimit ? stackalloc int[edges.Length] : new int[edges.Length];
+        Span<float> crossings = edges.Length <= stackLimit ? stackalloc float[edges.Length] : new float[edges.Length];
+        Span<int> directions = edges.Length <= stackLimit ? stackalloc int[edges.Length] : new int[edges.Length];
+        int activeCount = 0;
+        int next = 0;
+
+        for (int y = fromY; y <= toY; y++)
+        {
+            coverage.Clear();
+
+            for (int s = 0; s < subSamples; s++)
+            {
+                float sampleY = y + (s + 0.5f) / subSamples;
+                while (next < edges.Length && edges[next].Top <= sampleY)
+                    active[activeCount++] = next++;
+
+                int crossingCount = 0;
+                for (int i = 0; i < activeCount;)
+                {
+                    ref readonly var edge = ref edges[active[i]];
+                    if (sampleY >= edge.Bottom)
+                    {
+                        // Passed for good: the last active edge takes its place and is looked at next.
+                        active[i] = active[--activeCount];
+                        continue;
+                    }
+
+                    float t = (sampleY - edge.From.Y) / edge.DeltaY;
+                    float x = edge.From.X + t * edge.DeltaX;
+                    int slot = crossingCount++;
+                    for (; slot > 0 && crossings[slot - 1] > x; slot--)
+                    {
+                        crossings[slot] = crossings[slot - 1];
+                        directions[slot] = directions[slot - 1];
+                    }
+
+                    crossings[slot] = x;
+                    directions[slot] = edge.Direction;
+                    i++;
+                }
+
+                int winding = 0;
+                for (int i = 0; i < crossingCount - 1; i++)
+                {
+                    winding += directions[i];
+                    if (winding != 0)
+                        AccumulateGlyphSpan(coverage, minX, crossings[i], crossings[i + 1], 1f / subSamples);
+                }
+            }
+
+            var row = RowAt(y, minX, maxX, allVisible);
+            for (int i = 0; i < width; i++)
+            {
+                float cov = coverage[i];
+                if (cov <= 0f)
+                    continue;
+                if (cov > 1f)
+                    cov = 1f;
+
+                int x = minX + i;
+                cov *= row[x];
+                if (cov <= 0f)
+                    continue;
+
+                byte a = (byte)Math.Clamp((int)Math.Round(color.A * cov), 0, 255);
+                BlendPixel(target, x, y, new BColor(color.R, color.G, color.B, a));
+            }
+        }
+    }
+
+    private static void AccumulateGlyphSpan(Span<float> coverage, int minX, float spanStart, float spanEnd, float weight)
     {
         if (spanEnd <= spanStart)
             return;
@@ -627,7 +645,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         int startY = (int)Math.Floor(translatedDest.Top);
         int endX = (int)Math.Ceiling(translatedDest.Right) - 1;
         int endY = (int)Math.Ceiling(translatedDest.Bottom) - 1;
-        if (!NarrowToClip(ref startX, ref startY, ref endX, ref endY))
+        if (!BeginPrimitive(ref startX, ref startY, ref endX, ref endY, out var target, out bool allVisible))
             return;
 
         bool flipX = FlipX;
@@ -645,9 +663,11 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         {
             for (int y = fromY; y <= toY; y++)
             {
+                var row = RowAt(y, startX, endX, allVisible);
                 for (int x = startX; x <= endX; x++)
                 {
-                    if (!IsVisible(x, y))
+                    float shown = row[x];
+                    if (shown <= 0f)
                         continue;
 
                     float normalizedX = ((x + 0.5f) - translatedDest.Left) / translatedDest.Width;
@@ -677,7 +697,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
                         sample = source.GetPixel(srcX, srcY);
                     }
 
-                    BlendPixel(CurrentTarget, x, y, sample, blendMode: "normal");
+                    BlendPixel(target, x, y, Shown(sample, shown));
                 }
             }
         });
@@ -751,43 +771,41 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         int minY = (int)Math.Floor(translatedDest.Top);
         int maxX = (int)Math.Ceiling(translatedDest.Right) - 1;
         int maxY = (int)Math.Ceiling(translatedDest.Bottom) - 1;
-        if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
+        if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
             return;
 
-        bool flipX = FlipX;
-        bool flipY = FlipY;
+        // The tile phase runs along the element's own axes and in its own pixels. A mirrored axis
+        // reverses the offset from the tile origin, which mirrors both the tiling order and the tile's
+        // own content — reading the source at the local coordinate does both. The source column depends
+        // on x alone, so it is worked out once for all rows.
+        var srcColumns = new int[maxX - minX + 1];
+        for (int x = minX; x <= maxX; x++)
+        {
+            float phaseX = (x + 0.5f - translatedOrigin.X) / _scaleX;
+            srcColumns[x - minX] = Math.Clamp(
+                (int)Math.Floor(srcRect.Left + PositiveModulo(phaseX, srcRect.Width)),
+                0,
+                source.Width - 1);
+        }
 
         ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
         {
             for (int y = fromY; y <= toY; y++)
             {
+                float phaseY = (y + 0.5f - translatedOrigin.Y) / _scaleY;
+                int srcY = Math.Clamp(
+                    (int)Math.Floor(srcRect.Top + PositiveModulo(phaseY, srcRect.Height)),
+                    0,
+                    source.Height - 1);
+
+                var row = RowAt(y, minX, maxX, allVisible);
                 for (int x = minX; x <= maxX; x++)
                 {
-                    if (!IsVisible(x, y))
+                    float shown = row[x];
+                    if (shown <= 0f)
                         continue;
 
-                    float sampleX = x + 0.5f;
-                    float sampleY = y + 0.5f;
-
-                    // The tile phase runs along the element's own axes. A mirrored axis reverses
-                    // the offset from the tile origin, which mirrors both the tiling order and the
-                    // tile's own content — reading the source at the local coordinate does both.
-                    float phaseX = sampleX - translatedOrigin.X;
-                    float phaseY = sampleY - translatedOrigin.Y;
-                    if (flipX)
-                        phaseX = -phaseX;
-                    if (flipY)
-                        phaseY = -phaseY;
-
-                    int srcX = Math.Clamp(
-                        (int)Math.Floor(srcRect.Left + PositiveModulo(phaseX, srcRect.Width)),
-                        0,
-                        source.Width - 1);
-                    int srcY = Math.Clamp(
-                        (int)Math.Floor(srcRect.Top + PositiveModulo(phaseY, srcRect.Height)),
-                        0,
-                        source.Height - 1);
-                    BlendPixel(CurrentTarget, x, y, source.GetPixel(srcX, srcY), blendMode: "normal");
+                    BlendPixel(target, x, y, Shown(source.GetPixel(srcColumns[x - minX], srcY), shown));
                 }
             }
         });
@@ -809,7 +827,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         int minY = (int)Math.Floor(translatedRect.Top);
         int maxX = (int)Math.Ceiling(translatedRect.Right) - 1;
         int maxY = (int)Math.Ceiling(translatedRect.Bottom) - 1;
-        if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
+        if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
             return;
         var normalizedPositions = NormalizeGradientPositions(colors.Count, positions);
         var (startPoint, endPoint) = GetGradientEndpoints(translatedRect, angle);
@@ -830,20 +848,33 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
             return;
         }
 
+        var ramp = AsArray(colors);
+
         ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
         {
+            // Every pixel of a row of a vertical gradient is at the same point of the ramp.
+            float sampledT = float.NaN;
+            BColor color = default;
+
             for (int y = fromY; y <= toY; y++)
             {
+                var row = RowAt(y, minX, maxX, allVisible);
                 for (int x = minX; x <= maxX; x++)
                 {
-                    if (!IsVisible(x, y))
+                    float shown = row[x];
+                    if (shown <= 0f)
                         continue;
 
                     float sampleX = x + 0.5f;
                     float sampleY = y + 0.5f;
-                    float t = (((sampleX - startPoint.X) * gradientX) + ((sampleY - startPoint.Y) * gradientY)) / gradientLengthSquared;
-                    var color = SampleGradientColor(colors, normalizedPositions, Math.Clamp(t, 0f, 1f));
-                    BlendPixel(CurrentTarget, x, y, color, blendMode: "normal");
+                    float t = Math.Clamp((((sampleX - startPoint.X) * gradientX) + ((sampleY - startPoint.Y) * gradientY)) / gradientLengthSquared, 0f, 1f);
+                    if (t != sampledT)
+                    {
+                        sampledT = t;
+                        color = SampleGradientColor(ramp, normalizedPositions, t);
+                    }
+
+                    BlendPixel(target, x, y, Shown(color, shown));
                 }
             }
         });
@@ -852,11 +883,13 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     /// <summary>
     /// Fills a rectangle with a radial gradient.  The gradient centre is given as
     /// normalised fractions of the rectangle dimensions (<paramref name="centerX"/>
-    /// and <paramref name="centerY"/> are in the range 0.0–1.0).  The gradient
-    /// radius extends to the farthest corner of the rectangle from the centre,
-    /// matching the CSS <c>farthest-corner</c> keyword behaviour.
+    /// and <paramref name="centerY"/>); one outside 0.0–1.0 lies outside the rectangle.
     /// </summary>
-    public void FillRadialGradientRect(RectangleF rect, IReadOnlyList<BColor> colors, IReadOnlyList<float>? positions, float centerX, float centerY)
+    /// <param name="radii">
+    /// The radii of the ellipse on which the last position, 1.0, lies. Without them it runs through the
+    /// corner farthest from the centre, as CSS's default, <c>farthest-corner</c>, has it.
+    /// </param>
+    public void FillRadialGradientRect(RectangleF rect, IReadOnlyList<BColor> colors, IReadOnlyList<float>? positions, float centerX, float centerY, SizeF? radii = null)
     {
         if (colors == null || colors.Count == 0 || rect.Width <= 0 || rect.Height <= 0)
             return;
@@ -872,7 +905,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         int minY = (int)Math.Floor(translatedRect.Top);
         int maxX = (int)Math.Ceiling(translatedRect.Right) - 1;
         int maxY = (int)Math.Ceiling(translatedRect.Bottom) - 1;
-        if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
+        if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
             return;
 
         var normalizedPositions = NormalizeGradientPositions(colors.Count, positions);
@@ -882,27 +915,41 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         float cx = translatedRect.Left + ((FlipX ? 1f - centerX : centerX) * translatedRect.Width);
         float cy = translatedRect.Top + ((FlipY ? 1f - centerY : centerY) * translatedRect.Height);
 
-        // Radii to farthest corner (elliptical, one per axis).
-        float rx = Math.Max(Math.Abs(cx - translatedRect.Left), Math.Abs(cx - translatedRect.Right));
-        float ry = Math.Max(Math.Abs(cy - translatedRect.Top), Math.Abs(cy - translatedRect.Bottom));
+        // The ellipse through the farthest corner has the proportions of the one that reaches the
+        // farthest sides, and is √2 times as large (CSS Images 3 §3.2).
+        float rx = radii is { } given
+            ? given.Width * MathF.Abs(_scaleX)
+            : MathF.Sqrt(2f) * Math.Max(Math.Abs(cx - translatedRect.Left), Math.Abs(cx - translatedRect.Right));
+        float ry = radii is { } alsoGiven
+            ? alsoGiven.Height * MathF.Abs(_scaleY)
+            : MathF.Sqrt(2f) * Math.Max(Math.Abs(cy - translatedRect.Top), Math.Abs(cy - translatedRect.Bottom));
 
         if (rx <= 0 || ry <= 0)
+        {
+            FillRect(rect, colors[^1]);
             return;
+        }
+
+        var ramp = AsArray(colors);
 
         ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
         {
             for (int y = fromY; y <= toY; y++)
             {
+                var row = RowAt(y, minX, maxX, allVisible);
                 for (int x = minX; x <= maxX; x++)
                 {
-                    if (!IsVisible(x, y))
+                    float shown = row[x];
+                    if (shown <= 0f)
                         continue;
 
                     float dx = (x + 0.5f - cx) / rx;
                     float dy = (y + 0.5f - cy) / ry;
-                    float t = Math.Clamp((float)Math.Sqrt((dx * dx) + (dy * dy)), 0f, 1f);
-                    var color = SampleGradientColor(colors, normalizedPositions, t);
-                    BlendPixel(CurrentTarget, x, y, color, blendMode: "normal");
+                    float t = (float)Math.Sqrt((dx * dx) + (dy * dy));
+
+                    // Past the end is the last colour, whatever other stops lie on the end itself.
+                    var color = t > 1f ? ramp[^1] : SampleGradientColor(ramp, normalizedPositions, t);
+                    BlendPixel(target, x, y, Shown(color, shown));
                 }
             }
         });
@@ -932,7 +979,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         int minY = (int)Math.Floor(translatedRect.Top);
         int maxX = (int)Math.Ceiling(translatedRect.Right) - 1;
         int maxY = (int)Math.Ceiling(translatedRect.Bottom) - 1;
-        if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
+        if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
             return;
 
         var normalizedPositions = NormalizeGradientPositions(colors.Count, positions);
@@ -944,14 +991,17 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
 
         bool flipX = FlipX;
         bool flipY = FlipY;
+        var ramp = AsArray(colors);
 
         ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
         {
             for (int y = fromY; y <= toY; y++)
             {
+                var row = RowAt(y, minX, maxX, allVisible);
                 for (int x = minX; x <= maxX; x++)
                 {
-                    if (!IsVisible(x, y))
+                    float shown = row[x];
+                    if (shown <= 0f)
                         continue;
 
                     float dx = x + 0.5f - cx;
@@ -969,47 +1019,63 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
                     float angleDeg = (float)(Math.Atan2(dx, -dy) * 180.0 / Math.PI);
                     float t = PositiveModulo(angleDeg - fromAngleDeg, 360f) / 360f;
 
-                    var color = SampleGradientColor(colors, normalizedPositions, t);
-                    BlendPixel(CurrentTarget, x, y, color, blendMode: "normal");
+                    var color = SampleGradientColor(ramp, normalizedPositions, t);
+                    BlendPixel(target, x, y, Shown(color, shown));
                 }
             }
         });
     }
 
-    public void SaveOpacityLayer(float opacity) => _layerStack.Push(new LayerState(
-            new BBitmap(_rootBitmap.Width, _rootBitmap.Height), opacity, "normal", CurrentClipBounds));
+    public void SaveOpacityLayer(float opacity) => OpenLayer(opacity, PixelBlend.Normal);
 
-    public void RestoreOpacityLayer()
+    public void RestoreOpacityLayer() => CloseLayer();
+
+    public void SaveFilterLayer(string filter) => OpenLayer(1f, PixelBlend.Normal, ColorFilter.Parse(filter));
+
+    public void RestoreFilterLayer() => CloseLayer();
+
+    public void SaveBlendLayer(string blendMode) => OpenLayer(1f, PixelBlending.Parse(blendMode));
+
+    public void RestoreBlendLayer() => CloseLayer();
+
+    /// <summary>
+    /// Opens a layer that fills what has been drawn into the layer below it: its content shows there and
+    /// nowhere else, as opaque as that was. Opens none if there is nothing to fill.
+    /// </summary>
+    public bool TrySaveLayerInside()
     {
-        if (_layerStack.Count == 0)
-            return;
+        if (!_layerStack.TryPeek(out var shape) || shape.Painted.IsEmpty)
+            return false;
 
-        var layer = _layerStack.Pop();
-        CompositeLayer(layer);
+        Save();
+        AddClip(ClipOperation.Include(shape.Painted));
+        _layerStack.Push(new LayerState(RentLayerBuffer(), 1f, PixelBlend.Normal, CurrentClipBounds) { FillsLayerBelow = true });
+        return true;
     }
 
-    public void SaveFilterLayer(string filter) => _layerStack.Push(new LayerState(
-            new BBitmap(_rootBitmap.Width, _rootBitmap.Height), 1f, "normal", CurrentClipBounds, filter));
-
-    public void RestoreFilterLayer()
+    public void RestoreLayerInside()
     {
-        if (_layerStack.Count == 0)
-            return;
-
-        var layer = _layerStack.Pop();
-        CompositeLayer(layer);
+        CloseLayer();
+        Restore();
     }
 
-    public void SaveBlendLayer(string blendMode) => _layerStack.Push(new LayerState(
-            new BBitmap(_rootBitmap.Width, _rootBitmap.Height), 1f, blendMode ?? "normal", CurrentClipBounds));
+    private void OpenLayer(float opacity, PixelBlend blendMode, ColorFilter? filter = null) =>
+        _layerStack.Push(new LayerState(RentLayerBuffer(), opacity, blendMode, CurrentClipBounds, filter));
 
-    public void RestoreBlendLayer()
+    private void CloseLayer()
     {
-        if (_layerStack.Count == 0)
-            return;
+        if (_layerStack.Count > 0)
+            CompositeLayer(_layerStack.Pop());
+    }
 
-        var layer = _layerStack.Pop();
-        CompositeLayer(layer);
+    private BBitmap RentLayerBuffer() =>
+        _spareLayerBuffers.TryPop(out var spare) ? spare : new BBitmap(_rootBitmap.Width, _rootBitmap.Height);
+
+    /// <summary>Makes a composited layer's buffer blank again and keeps it for the next layer.</summary>
+    private void ReturnLayerBuffer(LayerState layer)
+    {
+        layer.Bitmap.ClearBox(layer.Painted);
+        _spareLayerBuffers.Push(layer.Bitmap);
     }
 
     /// <summary>
@@ -1034,13 +1100,18 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         // set aside, and applied at the composite instead, where the content is where CSS puts it.
         //
         // What replaces them is the *pre-image* of what is still visible: the part of the layer
-        // that can land inside the suspended clip, and no more. Content outside it cannot reach
+        // that can land inside the suspended clip, and a pixel around it. Content outside it cannot reach
         // the surface however it is transformed, so clipping it away changes no pixel — and
         // leaving the stack empty instead is what a first cut did, which cost a factor of ten on
         // the whole suite: `_clipBounds` is what bounds a rasterizer's loops, and with nothing in
         // it every fill inside a warp layer walks the entire surface.
+        //
+        // The pixel around it is for the composite, which reads the layer pixel that a destination
+        // pixel's centre falls into. That pixel may straddle the edge, its own centre outside, and it
+        // is by its centre that the clip would drop it: a seam along the edge of every tile that a
+        // border turned by 90° crosses.
         var visible = CurrentClipBounds ?? SurfaceBounds;
-        var reachable = RectangleF.Intersect(warp.InverseMapBounds(visible), SurfaceBounds);
+        var reachable = RectangleF.Intersect(RectangleF.Inflate(warp.InverseMapBounds(visible), 1f, 1f), SurfaceBounds);
 
         var suspendedClips = new List<ClipOperation>(_clipOperations);
         var suspendedBounds = new List<RectangleF>(_clipBounds);
@@ -1049,8 +1120,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         AddClip(ClipOperation.Include(reachable));
 
         _layerStack.Push(new LayerState(
-            new BBitmap(_rootBitmap.Width, _rootBitmap.Height), 1f, "normal", reachable, null, warp,
-            suspendedClips, suspendedBounds));
+            RentLayerBuffer(), 1f, PixelBlend.Normal, reachable, null, warp, suspendedClips, suspendedBounds));
         return true;
     }
 
@@ -1063,7 +1133,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
 
         var layer = _layerStack.Pop();
 
-        // Back in force before the composite, which is the point: IsVisible there is the one
+        // Back in force before the composite, which is the point: VisibilityOf there is the one
         // place the suspended clips apply, and it applies them to the transformed result.
         if (layer.SuspendedClipOperations is { } clips && layer.SuspendedClipBounds is { } bounds)
         {
@@ -1080,6 +1150,8 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     {
         while (_layerStack.Count > 0)
             _layerStack.Pop().Bitmap.Dispose();
+        while (_spareLayerBuffers.Count > 0)
+            _spareLayerBuffers.Pop().Dispose();
     }
 
     private BBitmap CurrentTarget => _layerStack.Count > 0 ? _layerStack.Peek().Bitmap : _rootBitmap;
@@ -1135,7 +1207,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>It never drops a pixel <see cref="IsVisible"/> would have kept.</b> A pixel is visible
+    /// <b>It never drops a pixel <see cref="VisibilityOf"/> would have kept.</b> A pixel is visible
     /// only if every including clip rectangle contains its centre <c>(x + 0.5, y + 0.5)</c>, so the
     /// leftmost visible column is at least <c>Left - 0.5</c> and <c>floor(Left)</c> is at or below
     /// it; the same argument, mirrored, gives the right edge. The clamp is therefore a conservative
@@ -1170,6 +1242,91 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         }
 
         return minX <= maxX && minY <= maxY;
+    }
+
+    /// <summary>
+    /// Narrows a primitive's box to the pixels it may write, settles, once for all of them, what they
+    /// are drawn into, and notes them on the open layer. Returns <see langword="false"/> when nothing is
+    /// left to draw.
+    /// </summary>
+    /// <param name="allVisible">
+    /// Whether every pixel left in the box is visible, so the primitive need not ask
+    /// <see cref="VisibilityOf"/> about each. True under a clip of nothing but plain rectangles.
+    /// </param>
+    private bool BeginPrimitive(ref int minX, ref int minY, ref int maxX, ref int maxY, out BBitmap target, out bool allVisible)
+    {
+        target = CurrentTarget;
+        allVisible = false;
+        if (!NarrowToClip(ref minX, ref minY, ref maxX, ref maxY))
+            return false;
+
+        if (ClipIsRectangular())
+        {
+            // The visible pixels of a rectangular clip are themselves a box: a column is visible or
+            // not whatever the row, and the visible columns are adjacent. Trimming the columns and
+            // rows that fail at the edges therefore leaves exactly the pixels VisibilityOf accepts.
+            while (minX <= maxX && !IsColumnVisible(minX)) minX++;
+            while (minX <= maxX && !IsColumnVisible(maxX)) maxX--;
+            while (minY <= maxY && !IsRowVisible(minY)) minY++;
+            while (minY <= maxY && !IsRowVisible(maxY)) maxY--;
+            if (minX > maxX || minY > maxY)
+                return false;
+
+            allVisible = true;
+        }
+
+        MarkPainted(Rectangle.FromLTRB(minX, minY, maxX + 1, maxY + 1));
+        return true;
+    }
+
+    /// <summary>
+    /// Records that pixels of <paramref name="box"/> may have been written. Everything that draws into a
+    /// layer has to say so: the composite reads the noted box and no more, and only that box is blanked
+    /// before the buffer serves another layer.
+    /// </summary>
+    private void MarkPainted(Rectangle box)
+    {
+        if (box is { Width: > 0, Height: > 0 } && _layerStack.TryPeek(out var layer))
+            layer.MarkPainted(box);
+    }
+
+    private bool ClipIsRectangular()
+    {
+        foreach (var operation in _clipOperations)
+        {
+            if (!operation.IsRectangle)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>The horizontal half of <see cref="RectangleF.Contains(float, float)"/>, for every clip rectangle.</summary>
+    private bool IsColumnVisible(int x)
+    {
+        float sampleX = x + 0.5f;
+        foreach (var operation in _clipOperations)
+        {
+            var rect = operation.Rect;
+            if (!(rect.X <= sampleX && sampleX < rect.X + rect.Width))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>The vertical half of <see cref="RectangleF.Contains(float, float)"/>, for every clip rectangle.</summary>
+    private bool IsRowVisible(int y)
+    {
+        float sampleY = y + 0.5f;
+        foreach (var operation in _clipOperations)
+        {
+            var rect = operation.Rect;
+            if (!(rect.Y <= sampleY && sampleY < rect.Y + rect.Height))
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -1225,39 +1382,74 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         return NarrowToClip(ref minX, ref minY, ref maxX, ref maxY);
     }
 
-    private bool IsVisible(int x, int y)
+    /// <summary>
+    /// How much of a pixel the clips let show. A rectangle or polygon has it or not, by its centre; only the edge of a
+    /// round corner leaves a part of it.
+    /// </summary>
+    private float VisibilityOf(int x, int y)
     {
         float sampleX = x + 0.5f;
         float sampleY = y + 0.5f;
+        float visibility = 1f;
 
         foreach (var operation in _clipOperations)
         {
-            bool contains = operation.Contains(sampleX, sampleY);
-            if (operation.IsExclude)
-            {
-                if (contains)
-                    return false;
-            }
-            else if (!contains)
-            {
-                return false;
-            }
+            visibility *= operation.VisibilityAt(sampleX, sampleY);
+            if (visibility <= 0f)
+                return 0f;
         }
 
-        return true;
+        return visibility;
+    }
+
+    /// <summary>The colour as far as a pixel of it shows.</summary>
+    private static BColor Shown(BColor color, float visibility) => visibility >= 1f ? color : ApplyOpacity(color, visibility);
+
+    /// <summary>A row of pixels, and how much of each the clips let show.</summary>
+    /// <param name="wholeFrom">The first pixel of those next to each other of which it is known that they show whole.</param>
+    /// <param name="wholeTo">The last of them. It lies before the first if there are none.</param>
+    private readonly ref struct ClippedRow(BCanvas canvas, int y, int wholeFrom, int wholeTo)
+    {
+        public int WholeFrom { get; } = wholeFrom;
+
+        public int WholeTo { get; } = wholeTo;
+
+        public float this[int x] => x >= WholeFrom && x <= WholeTo ? 1f : canvas.VisibilityOf(x, y);
     }
 
     /// <summary>
-    /// Blends a finished layer back into what is now the current target, over the box the layer
-    /// could have written.
+    /// The pixels from <paramref name="minX"/> to <paramref name="maxX"/> in a row. Most rows of a box with round corners
+    /// lie between these, and need no look at any pixel.
+    /// </summary>
+    private ClippedRow RowAt(int y, int minX, int maxX, bool allVisible)
+    {
+        if (allVisible)
+            return new ClippedRow(this, y, minX, maxX);
+
+        int from = minX, to = maxX;
+        foreach (var operation in _clipOperations)
+        {
+            if (operation.IsExclude || operation.Polygon is not null)
+                return new ClippedRow(this, y, minX, minX - 1);
+
+            var (first, last) = operation.Box.WholeAt(y);
+            from = Math.Max(from, first);
+            to = Math.Min(to, last);
+        }
+
+        return new ClippedRow(this, y, from, to);
+    }
+
+    /// <summary>
+    /// Blends a finished layer back into what is now the current target, over the box that was drawn
+    /// into, and gives its buffer back.
     /// </summary>
     /// <remarks>
     /// <b>The bound is what makes a layer affordable under tiling.</b> A layer buffer is the size of
     /// the surface, so an unbounded composite is a full-surface scan per layer — and under a tile
     /// view, per layer <em>per tile</em>, which would have made a page with layers slower with more
-    /// threads than with one. The layer's own clip box is a superset of everything it can hold, so
-    /// walking it composites exactly the same pixels: outside it every source pixel is transparent
-    /// and the loop below would have skipped it anyway.
+    /// threads than with one. Outside <see cref="LayerState.Painted"/> every source pixel is
+    /// transparent, so walking that box composites exactly the same pixels.
     /// </remarks>
     private void CompositeLayer(LayerState layer)
     {
@@ -1267,35 +1459,73 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
             return;
         }
 
-        var destination = CurrentTarget;
-        int minX = 0, minY = 0, maxX = destination.Width - 1, maxY = destination.Height - 1;
-        if (layer.ContentBounds is { } bounds)
+        if (layer.FillsLayerBelow)
         {
-            minX = Math.Max(minX, (int)Math.Floor(bounds.Left));
-            minY = Math.Max(minY, (int)Math.Floor(bounds.Top));
-            maxX = Math.Min(maxX, (int)Math.Ceiling(bounds.Right) - 1);
-            maxY = Math.Min(maxY, (int)Math.Ceiling(bounds.Bottom) - 1);
+            FillShape(_layerStack.Peek(), layer);
+            return;
         }
 
-        for (int y = minY; y <= maxY; y++)
+        var destination = CurrentTarget;
+        var box = layer.Painted;
+        if (layer.ContentBounds is { } bounds)
+            box.Intersect(SurfacePixels(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom));
+
+        MarkPainted(box);
+        for (int y = box.Top; y < box.Bottom; y++)
         {
-            for (int x = minX; x <= maxX; x++)
+            for (int x = box.Left; x < box.Right; x++)
+                CompositeLayerPixel(layer, destination, x, y, layer.Bitmap.GetPixel(x, y));
+        }
+
+        ReturnLayerBuffer(layer);
+    }
+
+    /// <summary>
+    /// Gives every pixel of <paramref name="shape"/> the colour that <paramref name="filling"/> has there, and
+    /// takes away those where it has none.
+    /// </summary>
+    private void FillShape(LayerState shape, LayerState filling)
+    {
+        var box = shape.Painted;
+        for (int y = box.Top; y < box.Bottom; y++)
+        {
+            for (int x = box.Left; x < box.Right; x++)
             {
-                var source = layer.Bitmap.GetPixel(x, y);
-                if (source.A == 0)
+                byte coverage = shape.Bitmap.GetPixel(x, y).A;
+                if (coverage == 0)
                     continue;
 
-                if (layer.Filter is { } filter)
-                    source = ApplyColorFilter(source, filter);
-
-                if (layer.Opacity < 1f)
-                    source = ApplyOpacity(source, layer.Opacity);
-
-                BlendPixel(destination, x, y, source, layer.BlendMode);
+                var color = filling.Bitmap.GetPixel(x, y);
+                shape.Bitmap.SetPixel(x, y, new BColor(color.R, color.G, color.B, (byte)(((color.A * coverage) + 127) / 255)));
             }
         }
 
-        layer.Bitmap.Dispose();
+        ReturnLayerBuffer(filling);
+    }
+
+    private static void CompositeLayerPixel(LayerState layer, BBitmap destination, int x, int y, BColor source)
+    {
+        if (source.A == 0)
+            return;
+
+        if (layer.Filter is { } filter)
+            source = filter.Apply(source);
+
+        if (layer.Opacity < 1f)
+            source = ApplyOpacity(source, layer.Opacity);
+
+        BlendPixel(destination, x, y, source, layer.BlendMode);
+    }
+
+    /// <summary>The surface's pixels that a box in device space touches.</summary>
+    private Rectangle SurfacePixels(float left, float top, float right, float bottom)
+    {
+        // Clamped before they are subtracted: a clip may reach far beyond what an int can hold.
+        int fromX = Math.Max(0, (int)Math.Floor(left));
+        int fromY = Math.Max(0, (int)Math.Floor(top));
+        int toX = Math.Min(SurfaceWidth, (int)Math.Ceiling(right));
+        int toY = Math.Min(SurfaceHeight, (int)Math.Ceiling(bottom));
+        return toX > fromX && toY > fromY ? Rectangle.FromLTRB(fromX, fromY, toX, toY) : Rectangle.Empty;
     }
 
     /// <summary>
@@ -1314,7 +1544,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     /// <para>
     /// <b>The clip is applied twice, and the second time is the one CSS asks for.</b> Content was
     /// already clipped on its way into the layer, in pre-transform space, which is not where an
-    /// ancestor's <c>overflow</c> clip belongs; <see cref="IsVisible"/> here applies it in
+    /// ancestor's <c>overflow</c> clip belongs; <see cref="VisibilityOf"/> here applies it in
     /// post-transform space, which is. The intersection of the two is conservative: content
     /// rotated <em>into</em> an ancestor's clip from outside it is not recovered. With no ancestor
     /// clip — the ordinary case — both are the whole surface and neither costs anything.
@@ -1327,21 +1557,19 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         var sourceBounds = layer.ContentBounds ?? new RectangleF(0f, 0f, source.Width, source.Height);
         sourceBounds = RectangleF.Intersect(sourceBounds, new RectangleF(0f, 0f, source.Width, source.Height));
 
-        if (sourceBounds.Width <= 0f || sourceBounds.Height <= 0f)
+        if (sourceBounds.Width <= 0f || sourceBounds.Height <= 0f || layer.Painted.IsEmpty)
         {
-            source.Dispose();
+            ReturnLayerBuffer(layer);
             return;
         }
 
-        var destBounds = warp.MapBounds(sourceBounds);
-        int minX = Math.Max(0, (int)Math.Floor(destBounds.Left));
-        int minY = Math.Max(0, (int)Math.Floor(destBounds.Top));
-        int maxX = Math.Min(destination.Width - 1, (int)Math.Ceiling(destBounds.Right));
-        int maxY = Math.Min(destination.Height - 1, (int)Math.Ceiling(destBounds.Bottom));
+        var box = Reached(warp.MapBounds(sourceBounds));
+        box.Intersect(Reached(warp.MapBounds(layer.Painted)));
 
-        for (int y = minY; y <= maxY; y++)
+        MarkPainted(box);
+        for (int y = box.Top; y < box.Bottom; y++)
         {
-            for (int x = minX; x <= maxX; x++)
+            for (int x = box.Left; x < box.Right; x++)
             {
                 warp.InverseMap(x + 0.5f, y + 0.5f, out float sx, out float sy);
                 int ix = (int)Math.Floor(sx);
@@ -1350,21 +1578,16 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
                     continue;
 
                 var sample = source.GetPixel(ix, iy);
-                if (sample.A == 0)
-                    continue;
-                if (!IsVisible(x, y))
-                    continue;
-
-                if (layer.Filter is { } filter)
-                    sample = ApplyColorFilter(sample, filter);
-                if (layer.Opacity < 1f)
-                    sample = ApplyOpacity(sample, layer.Opacity);
-
-                BlendPixel(destination, x, y, sample, layer.BlendMode);
+                if (sample.A != 0 && VisibilityOf(x, y) is > 0f and var shown)
+                    CompositeLayerPixel(layer, destination, x, y, Shown(sample, shown));
             }
         }
 
-        source.Dispose();
+        ReturnLayerBuffer(layer);
+
+        // One pixel wider to the right and below than the mapped box: the mapping rounds, and a pixel
+        // too many is only looked at.
+        Rectangle Reached(RectangleF mapped) => SurfacePixels(mapped.Left, mapped.Top, mapped.Right + 1f, mapped.Bottom + 1f);
     }
 
     private static BColor ApplyOpacity(BColor color, float opacity)
@@ -1374,149 +1597,63 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         return new BColor(color.R, color.G, color.B, alpha);
     }
 
-    private static readonly Regex FilterFunctionPattern = FilterFunctionPatternRegex();
-
-    /// <summary>
-    /// Applies the colour-matrix CSS filter functions (invert/grayscale/brightness/contrast/
-    /// sepia/saturate/opacity/hue-rotate) to a single pixel, left to right. Unsupported functions
-    /// (blur/drop-shadow/…) are skipped. Matrices follow Filter Effects §16.
-    /// </summary>
-    private static BColor ApplyColorFilter(BColor color, string filter)
-    {
-        float r = color.R, g = color.G, b = color.B, a = color.A;
-        foreach (Match match in FilterFunctionPattern.Matches(filter))
-        {
-            var name = match.Groups[1].Value.ToLowerInvariant();
-            var arg = match.Groups[2].Value.Trim();
-            switch (name)
-            {
-                case "invert":
-                    {
-                        float t = ParseFilterAmount(arg, 1f, clampToOne: true);
-                        r = Lerp(r, 255f - r, t); g = Lerp(g, 255f - g, t); b = Lerp(b, 255f - b, t);
-                        break;
-                    }
-                case "grayscale":
-                    {
-                        float t = ParseFilterAmount(arg, 1f, clampToOne: true);
-                        float l = 0.2126f * r + 0.7152f * g + 0.0722f * b;
-                        r = Lerp(r, l, t); g = Lerp(g, l, t); b = Lerp(b, l, t);
-                        break;
-                    }
-                case "brightness":
-                    {
-                        float t = ParseFilterAmount(arg, 1f, clampToOne: false);
-                        r *= t; g *= t; b *= t;
-                        break;
-                    }
-                case "contrast":
-                    {
-                        float t = ParseFilterAmount(arg, 1f, clampToOne: false);
-                        r = (r - 128f) * t + 128f; g = (g - 128f) * t + 128f; b = (b - 128f) * t + 128f;
-                        break;
-                    }
-                case "opacity":
-                    {
-                        float t = ParseFilterAmount(arg, 1f, clampToOne: true);
-                        a *= t;
-                        break;
-                    }
-                case "saturate":
-                    {
-                        float s = ParseFilterAmount(arg, 1f, clampToOne: false);
-                        (r, g, b) = (
-                            (0.213f + 0.787f * s) * r + (0.715f - 0.715f * s) * g + (0.072f - 0.072f * s) * b,
-                            (0.213f - 0.213f * s) * r + (0.715f + 0.285f * s) * g + (0.072f - 0.072f * s) * b,
-                            (0.213f - 0.213f * s) * r + (0.715f - 0.715f * s) * g + (0.072f + 0.928f * s) * b);
-                        break;
-                    }
-                case "sepia":
-                    {
-                        float s = 1f - ParseFilterAmount(arg, 1f, clampToOne: true);
-                        (r, g, b) = (
-                            (0.393f + 0.607f * s) * r + (0.769f - 0.769f * s) * g + (0.189f - 0.189f * s) * b,
-                            (0.349f - 0.349f * s) * r + (0.686f + 0.314f * s) * g + (0.168f - 0.168f * s) * b,
-                            (0.272f - 0.272f * s) * r + (0.534f - 0.534f * s) * g + (0.131f + 0.869f * s) * b);
-                        break;
-                    }
-                case "hue-rotate":
-                    {
-                        float rad = ParseFilterAngleRadians(arg);
-                        float cos = MathF.Cos(rad), sin = MathF.Sin(rad);
-                        (r, g, b) = (
-                            (0.213f + cos * 0.787f - sin * 0.213f) * r + (0.715f - cos * 0.715f - sin * 0.715f) * g + (0.072f - cos * 0.072f + sin * 0.928f) * b,
-                            (0.213f - cos * 0.213f + sin * 0.143f) * r + (0.715f + cos * 0.285f + sin * 0.140f) * g + (0.072f - cos * 0.072f - sin * 0.283f) * b,
-                            (0.213f - cos * 0.213f - sin * 0.787f) * r + (0.715f - cos * 0.715f + sin * 0.715f) * g + (0.072f + cos * 0.928f + sin * 0.072f) * b);
-                        break;
-                    }
-            }
-        }
-
-        return new BColor(ClampByte(r), ClampByte(g), ClampByte(b), ClampByte(a));
-    }
-
-    private static float Lerp(float from, float to, float t) => from + (to - from) * t;
-
-    private static byte ClampByte(float value) => (byte)Math.Clamp((int)MathF.Round(value), 0, 255);
-
-    /// <summary>Parses a filter amount: a number, or a percentage (n%). <paramref name="clampToOne"/>
-    /// caps at 1 for the [0,1]-ranged functions (invert/grayscale/sepia/opacity).</summary>
-    private static float ParseFilterAmount(string arg, float fallback, bool clampToOne)
-    {
-        if (string.IsNullOrWhiteSpace(arg))
-            return fallback;
-
-        float value;
-        if (arg.EndsWith("%", StringComparison.Ordinal))
-        {
-            if (!float.TryParse(arg.AsSpan(0, arg.Length - 1), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var pct))
-                return fallback;
-            value = pct / 100f;
-        }
-        else if (!float.TryParse(arg, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value))
-        {
-            return fallback;
-        }
-
-        value = Math.Max(0f, value);
-        return clampToOne ? Math.Min(1f, value) : value;
-    }
-
-    private static float ParseFilterAngleRadians(string arg)
-    {
-        arg = arg.Trim();
-        if (string.IsNullOrEmpty(arg) || arg == "0")
-            return 0f;
-
-        (string suffix, float perUnit) = arg switch
-        {
-            _ when arg.EndsWith("rad", StringComparison.OrdinalIgnoreCase) => ("rad", 1f),
-            _ when arg.EndsWith("grad", StringComparison.OrdinalIgnoreCase) => ("grad", MathF.PI / 200f),
-            _ when arg.EndsWith("turn", StringComparison.OrdinalIgnoreCase) => ("turn", MathF.PI * 2f),
-            _ when arg.EndsWith("deg", StringComparison.OrdinalIgnoreCase) => ("deg", MathF.PI / 180f),
-            _ => ("", MathF.PI / 180f),
-        };
-
-        var numberSpan = suffix.Length > 0 ? arg.AsSpan(0, arg.Length - suffix.Length) : arg.AsSpan();
-        return float.TryParse(numberSpan, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n)
-            ? n * perUnit
-            : 0f;
-    }
-
-    private static void BlendPixel(BBitmap bitmap, int x, int y, BColor source, string blendMode)
+    /// <summary>Composites a pixel in the <c>normal</c> mode, whose blend result is the source itself.</summary>
+    private static void BlendPixel(BBitmap bitmap, int x, int y, BColor source)
     {
         if (source.A == 0)
             return;
 
+        // An opaque source hides whatever is under it.
+        bitmap.SetPixel(x, y, source.A == 255 ? source : CompositeSourceOver(source, bitmap.GetPixel(x, y)));
+    }
+
+    /// <summary>
+    /// Composites a colour over a row, from column <paramref name="fromX"/> to column <paramref name="toX"/>, both included.
+    /// Pixels next to each other that are the same come out the same, and most of a page has one colour. Only while
+    /// <see cref="BBitmap.SupportsConcurrentPixelWrites"/>.
+    /// </summary>
+    private static void BlendRow(BBitmap bitmap, int y, int fromX, int toX, BColor source)
+    {
+        if (source.A == 255)
+            bitmap.FillRow(y, fromX, toX, source);
+        if (source.A is 0 or 255)
+            return;
+
+        var rest = bitmap.GetRow(y, fromX, toX);
+        while (!rest.IsEmpty)
+        {
+            uint below = rest[0];
+            int same = 1;
+            if (rest.Length > 1 && rest[1] == below)
+                same = rest.IndexOfAnyExcept(below) is >= 0 and var end ? end : rest.Length;
+
+            BlendPixel(bitmap, toX + 1 - rest.Length, y, source);
+            if (same > 1)
+                rest[1..same].Fill(rest[0]);
+            rest = rest[same..];
+        }
+    }
+
+    private static void BlendPixel(BBitmap bitmap, int x, int y, BColor source, PixelBlend blendMode)
+    {
+        if (blendMode == PixelBlend.Normal)
+        {
+            BlendPixel(bitmap, x, y, source);
+            return;
+        }
+
+        if (source.A == 0)
+            return;
+
         var destination = bitmap.GetPixel(x, y);
-        var blendedSource = MixWithBackdropAlpha(source, ApplyBlendMode(source, destination, blendMode), destination.A);
-        bitmap.SetPixel(x, y, CompositeSourceOver(blendedSource, destination));
+        var blendedSource = MixWithBackdropAlpha(source, PixelBlending.Blend(source, destination, blendMode), destination.A);
+        BlendPixel(bitmap, x, y, blendedSource);
     }
 
     // Compositing and Blending 1 §5: a blend result only counts as far as there is a backdrop,
-    // Cs' = (1 - αb)·Cs + αb·B(Cb, Cs). ApplyBlendMode computes B from the backdrop's colour
-    // whatever its alpha, so over a transparent layer `multiply` blended with black. For the
-    // "normal" mode B is the source itself, and an opaque backdrop keeps the result unchanged.
+    // Cs' = (1 - αb)·Cs + αb·B(Cb, Cs). PixelBlending computes B from the backdrop's colour
+    // whatever its alpha, so over a transparent layer `multiply` blended with black. An opaque
+    // backdrop keeps the result unchanged.
     private static BColor MixWithBackdropAlpha(BColor source, BColor blended, byte backdropAlpha)
     {
         if (backdropAlpha == 255)
@@ -1532,75 +1669,6 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
             (byte)((inverse * source.G + backdropAlpha * blended.G + 127) / 255),
             (byte)((inverse * source.B + backdropAlpha * blended.B + 127) / 255),
             source.A);
-    }
-
-    private static BColor ApplyBlendMode(BColor source, BColor destination, string blendMode)
-    {
-        if (string.Equals(blendMode, "multiply", StringComparison.OrdinalIgnoreCase))
-        {
-            return new BColor(
-                // +127 is the integer equivalent of adding 0.5 before dividing by 255.
-                (byte)((source.R * destination.R + 127) / 255),
-                (byte)((source.G * destination.G + 127) / 255),
-                (byte)((source.B * destination.B + 127) / 255),
-                source.A);
-        }
-
-        if (string.Equals(blendMode, "screen", StringComparison.OrdinalIgnoreCase))
-        {
-            return new BColor(
-                (byte)(255 - (((255 - source.R) * (255 - destination.R) + 127) / 255)),
-                (byte)(255 - (((255 - source.G) * (255 - destination.G) + 127) / 255)),
-                (byte)(255 - (((255 - source.B) * (255 - destination.B) + 127) / 255)),
-                source.A);
-        }
-
-        if (string.Equals(blendMode, "darken", StringComparison.OrdinalIgnoreCase))
-        {
-            return new BColor(
-                Math.Min(source.R, destination.R),
-                Math.Min(source.G, destination.G),
-                Math.Min(source.B, destination.B),
-                source.A);
-        }
-
-        if (string.Equals(blendMode, "lighten", StringComparison.OrdinalIgnoreCase))
-        {
-            return new BColor(
-                Math.Max(source.R, destination.R),
-                Math.Max(source.G, destination.G),
-                Math.Max(source.B, destination.B),
-                source.A);
-        }
-
-        if (string.Equals(blendMode, "overlay", StringComparison.OrdinalIgnoreCase))
-        {
-            return new BColor(
-                OverlayChannel(source.R, destination.R),
-                OverlayChannel(source.G, destination.G),
-                OverlayChannel(source.B, destination.B),
-                source.A);
-        }
-
-        if (string.Equals(blendMode, "difference", StringComparison.OrdinalIgnoreCase))
-        {
-            return new BColor(
-                (byte)Math.Abs(source.R - destination.R),
-                (byte)Math.Abs(source.G - destination.G),
-                (byte)Math.Abs(source.B - destination.B),
-                source.A);
-        }
-
-        if (string.Equals(blendMode, "plus-lighter", StringComparison.OrdinalIgnoreCase))
-        {
-            return new BColor(
-                AdditiveClampChannel(source.R, destination.R),
-                AdditiveClampChannel(source.G, destination.G),
-                AdditiveClampChannel(source.B, destination.B),
-                source.A);
-        }
-
-        return source;
     }
 
     private static float[] NormalizeGradientPositions(int colorCount, IReadOnlyList<float>? positions)
@@ -1646,12 +1714,14 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
             new PointF(cx + (sin * halfLen), cy - (cos * halfLen)));
     }
 
-    private static BColor SampleGradientColor(IReadOnlyList<BColor> colors, IReadOnlyList<float> positions, float t)
+    private static BColor[] AsArray(IReadOnlyList<BColor> colors) => colors as BColor[] ?? [.. colors];
+
+    private static BColor SampleGradientColor(BColor[] colors, float[] positions, float t)
     {
         if (t <= positions[0])
             return colors[0];
 
-        for (int i = 1; i < colors.Count; i++)
+        for (int i = 1; i < colors.Length; i++)
         {
             if (t > positions[i])
                 continue;
@@ -1668,12 +1738,20 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         return colors[^1];
     }
 
-    private static BColor Lerp(BColor start, BColor end, float t) =>
-        new(
-            LerpChannel(start.R, end.R, t),
-            LerpChannel(start.G, end.G, t),
-            LerpChannel(start.B, end.B, t),
+    /// <summary>
+    /// The colour between two stops of a gradient. Each counts as much as it is opaque (CSS Images 3
+    /// §3.4.2): otherwise a fade to <c>transparent</c>, which is transparent black, turns grey on its way.
+    /// </summary>
+    private static BColor Lerp(BColor start, BColor end, float t)
+    {
+        float alpha = start.A + ((end.A - start.A) * t);
+        float share = start.A == end.A || alpha <= 0f ? t : end.A * t / alpha;
+        return new BColor(
+            LerpChannel(start.R, end.R, share),
+            LerpChannel(start.G, end.G, share),
+            LerpChannel(start.B, end.B, share),
             LerpChannel(start.A, end.A, t));
+    }
 
     private static byte LerpChannel(byte start, byte end, float t) =>
         (byte)Math.Clamp((int)Math.Round(start + ((end - start) * t)), 0, 255);
@@ -1708,20 +1786,6 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         float value = (source * srcA + destination * dstA * (1f - srcA)) / outA;
         return (byte)Math.Clamp((int)Math.Round(value), 0, 255);
     }
-
-    private static byte OverlayChannel(byte source, byte destination)
-    {
-        if (destination < 128)
-            return (byte)Math.Clamp((2 * source * destination + 127) / 255, 0, 255);
-
-        return (byte)Math.Clamp(
-            255 - ((2 * (255 - source) * (255 - destination) + 127) / 255),
-            0,
-            255);
-    }
-
-    private static byte AdditiveClampChannel(byte source, byte destination) =>
-        (byte)Math.Min(255, source + destination);
 
     private static float DistanceToSegment(float px, float py, PointF start, PointF end)
     {
@@ -1766,40 +1830,43 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
 
     /// <summary>
     /// An open compositing layer: the buffer its content is drawn into, how it is composited back,
-    /// and the box outside which it is known to hold nothing.
+    /// and the boxes outside which it is known to hold nothing.
     /// </summary>
     /// <param name="ContentBounds">
     /// The clip bounding box in force when the layer was pushed, or <c>null</c> when nothing bounded
-    /// it. Content inside a layer is drawn through <see cref="IsVisible"/> against a clip stack that
+    /// it. Content inside a layer is drawn through <see cref="VisibilityOf"/> against a clip stack that
     /// starts with this one, so no pixel outside it can be set — which is what lets the composite
     /// walk that box instead of the whole surface. Captured at push rather than read at composite so
     /// the bound holds even if the display list left the clip stack unbalanced.
     /// </param>
-    private sealed record LayerState(BBitmap Bitmap, float Opacity, string BlendMode, RectangleF? ContentBounds,
-        string? Filter = null, AffineLayerMap? Warp = null, List<ClipOperation>? SuspendedClipOperations = null,
-        List<RectangleF>? SuspendedClipBounds = null);
-
-    private readonly record struct ClipOperation(
-        RectangleF Rect,
-        bool IsExclude,
-        bool IsRounded,
-        float CornerNw,
-        float CornerNwY,
-        float CornerNe,
-        float CornerNeY,
-        float CornerSe,
-        float CornerSeY,
-        float CornerSw,
-        float CornerSwY,
-        PointF[]? Polygon = null)
+    private sealed record LayerState(BBitmap Bitmap, float Opacity, PixelBlend BlendMode, RectangleF? ContentBounds,
+        ColorFilter? Filter = null, AffineLayerMap? Warp = null, List<ClipOperation>? SuspendedClipOperations = null,
+        List<RectangleF>? SuspendedClipBounds = null)
     {
-        public static ClipOperation Include(RectangleF rect) => new(rect, false, false, 0, 0, 0, 0, 0, 0, 0, 0);
+        /// <summary>Whether the layer fills what the one below it holds, instead of being drawn over it.</summary>
+        public bool FillsLayerBelow { get; init; }
 
-        public static ClipOperation Exclude(RectangleF rect) => new(rect, true, false, 0, 0, 0, 0, 0, 0, 0, 0);
+        /// <summary>The box drawn into so far (<see cref="BCanvas.MarkPainted"/>): often a small part of the clip.</summary>
+        public Rectangle Painted { get; private set; }
+
+        public void MarkPainted(Rectangle box) => Painted = Painted.IsEmpty ? box : Rectangle.Union(Painted, box);
+    }
+
+    private readonly record struct ClipOperation(RoundBox Box, bool IsExclude = false, PointF[]? Polygon = null)
+    {
+        public RectangleF Rect => Box.Rect;
+
+        public bool IsRectangle => !IsExclude && Polygon is null && !Box.IsRound;
+
+        public static ClipOperation Include(RectangleF rect) => new(new RoundBox(rect));
+
+        public static ClipOperation Exclude(RectangleF rect) => new(new RoundBox(rect), IsExclude: true);
+
+        public static ClipOperation Include(RoundBox box) => new(box);
 
         /// <summary>
         /// A polygon clip. <see cref="Rect"/> carries the polygon's bounding box so
-        /// <see cref="Contains"/> can reject the common case before running the crossing test.
+        /// <see cref="VisibilityAt"/> can reject the common case before running the crossing test.
         /// </summary>
         public static ClipOperation IncludePolygon(PointF[] polygon)
         {
@@ -1813,78 +1880,16 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
                 maxY = Math.Max(maxY, point.Y);
             }
 
-            return new(
-                new RectangleF(minX, minY, maxX - minX, maxY - minY),
-                false, false, 0, 0, 0, 0, 0, 0, 0, 0, polygon);
+            return new(new RoundBox(new RectangleF(minX, minY, maxX - minX, maxY - minY)), Polygon: polygon);
         }
 
-        public static ClipOperation IncludeRounded(
-            RectangleF rect,
-            float cornerNw,
-            float cornerNwY,
-            float cornerNe,
-            float cornerNeY,
-            float cornerSe,
-            float cornerSeY,
-            float cornerSw,
-            float cornerSwY) =>
-            new(rect, false, true, cornerNw, cornerNwY, cornerNe, cornerNeY, cornerSe, cornerSeY, cornerSw, cornerSwY);
-
-        public bool Contains(float x, float y)
+        /// <summary>How much of the pixel around a point it lets show.</summary>
+        public float VisibilityAt(float x, float y)
         {
-            if (!Rect.Contains(x, y))
-                return false;
-
-            if (Polygon is not null)
-                return ContainsPolygonPoint(Polygon, x, y);
-
-            if (!IsRounded)
-                return true;
-
-            return ContainsRounded(x, y);
-        }
-
-        /// <summary>
-        /// Whether a point inside the clip's bounding rect is inside its rounded shape.
-        /// <para>
-        /// Only the four corner boxes are curved — a corner box spanning that corner's two radii —
-        /// and a point inside one is inside the shape only if it is inside that corner's ellipse.
-        /// Everything else within the rect is simply inside. A zero radius makes its corner box
-        /// empty, so that corner stays square with no special case.
-        /// </para>
-        /// <para>
-        /// This replaces a test that asked whether the point lay in a horizontal or vertical band
-        /// between opposing radii. Those bands span the whole box as soon as the opposing corner is
-        /// square: with only a top-left radius set, the "between the bottom corners" band covered
-        /// every row, so the shape reported itself as the full rectangle and a single rounded corner
-        /// rendered square. It only clipped correctly when all four corners were rounded.
-        /// </para>
-        /// </summary>
-        private bool ContainsRounded(float x, float y)
-        {
-            if (x < Rect.Left + CornerNw && y < Rect.Top + CornerNwY)
-                return InEllipse(x, y, Rect.Left + CornerNw, Rect.Top + CornerNwY, CornerNw, CornerNwY);
-
-            if (x > Rect.Right - CornerNe && y < Rect.Top + CornerNeY)
-                return InEllipse(x, y, Rect.Right - CornerNe, Rect.Top + CornerNeY, CornerNe, CornerNeY);
-
-            if (x > Rect.Right - CornerSe && y > Rect.Bottom - CornerSeY)
-                return InEllipse(x, y, Rect.Right - CornerSe, Rect.Bottom - CornerSeY, CornerSe, CornerSeY);
-
-            if (x < Rect.Left + CornerSw && y > Rect.Bottom - CornerSwY)
-                return InEllipse(x, y, Rect.Left + CornerSw, Rect.Bottom - CornerSwY, CornerSw, CornerSwY);
-
-            return true;
-        }
-
-        private static bool InEllipse(float x, float y, float centerX, float centerY, float radiusX, float radiusY)
-        {
-            float dx = (x - centerX) / radiusX;
-            float dy = (y - centerY) / radiusY;
-            return dx * dx + dy * dy <= 1f;
+            float inside = Box.CoverageAt(x, y);
+            if (inside > 0f && Polygon is not null && !ContainsPolygonPoint(Polygon, x, y))
+                inside = 0f;
+            return IsExclude ? 1f - inside : inside;
         }
     }
-
-    [GeneratedRegex(@"([a-zA-Z-]+)\(([^)]*)\)", RegexOptions.Compiled)]
-    private static partial Regex FilterFunctionPatternRegex();
 }

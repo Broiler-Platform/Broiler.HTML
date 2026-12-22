@@ -114,10 +114,14 @@ internal sealed class ImageLoadHandler : IImageLoadHandler
     /// </summary>
     private BImage? GetImageFromData(string src)
     {
-        if (!DataUrl.TryParse(src, out var dataUrl) || !dataUrl.MimeType.IsImage)
-            return null;
+        // A size is read from the header: with no frame decoded there is none to share.
+        if (!_htmlContainer.ImageSizesOnly && _htmlContainer.InlineImages?.Repeated(src, BodyOf) is { } shared)
+            return _htmlContainer.ImageFromBody(shared);
 
-        return ImageFrom(new MemoryStream(dataUrl.Body.ToArray()));
+        return BodyOf(src) is { } body ? ImageFrom(new MemoryStream(body)) : null;
+
+        static byte[]? BodyOf(string url) =>
+            DataUrl.TryParse(url, out var dataUrl) && dataUrl.MimeType.IsImage ? dataUrl.Body.ToArray() : null;
     }
 
     private void SetImageFromPath(string path, Uri baseUrl)

@@ -129,6 +129,12 @@ internal interface IHtmlContainerInt
     BImage? ImageFromBody(byte[] body);
 
     /// <summary>
+    /// The <c>data:</c> images the current render tree shows, for the boxes that show the same one;
+    /// <see langword="null"/> while there is no tree.
+    /// </summary>
+    Handlers.InlineImageBodies? InlineImages { get; }
+
+    /// <summary>
     /// Downloads an image from a URI.
     /// </summary>
     void DownloadImage(Uri uri, string filePath, bool async, Action<Uri, string, Exception?, bool> callback);

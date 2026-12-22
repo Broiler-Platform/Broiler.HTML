@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using Broiler.HTML.Image.Adapters;
@@ -9,6 +10,7 @@ using Broiler.Media.Image;
 using Broiler.Graphics.Color;
 using Broiler.Graphics.Imaging;
 using Broiler.CSS;
+using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Image;
 
@@ -138,6 +140,65 @@ public static class HtmlRender
 
         pixelBuffer = null;
         return false;
+    }
+
+    /// <summary>
+    /// The parts of a gradient background to paint as images of their own, for which
+    /// <see cref="CreatePixelBuffer(DrawTiledGradientItem, RectangleF, out RectangleF)"/> takes the least time. Where
+    /// there are several, they meet edge to edge, and are to be drawn without smoothing so that no seam shows.
+    /// </summary>
+    /// <param name="shown">The part of the gradient that shows, in the coordinates of the display list.</param>
+    public static IReadOnlyList<RectangleF> GetImageParts(DrawTiledGradientItem gradient, RectangleF shown)
+    {
+        ArgumentNullException.ThrowIfNull(gradient);
+
+        return GradientImage.PartsOf(gradient, shown);
+    }
+
+    /// <summary>
+    /// Paints a gradient background as an image, for a renderer that draws images but knows no gradients.
+    /// </summary>
+    /// <param name="shown">The part of the gradient that shows, in the coordinates of the display list.</param>
+    /// <param name="source">The part of the image to draw there.</param>
+    public static BPixelBuffer CreatePixelBuffer(DrawTiledGradientItem gradient, RectangleF shown, out RectangleF source)
+    {
+        ArgumentNullException.ThrowIfNull(gradient);
+
+        using var bitmap = GradientImage.Paint(gradient, shown, out source);
+        return bitmap.ToPixelBuffer();
+    }
+
+    /// <summary>
+    /// Paints the letters of a text, filled with the background that shows through them (<c>background-clip: text</c>),
+    /// as an image, for a renderer that fills text with one colour only. A text has one if its
+    /// <see cref="DrawTextItem.GradientStops"/> are set. Its own colour and shadow are left to the renderer.
+    /// </summary>
+    /// <param name="shown">The part of the page that is needed, in the coordinates of the display list.</param>
+    /// <param name="scale">How many pixels of the image, across and down, make one of the page.</param>
+    /// <param name="source">The part of the image to draw there.</param>
+    public static BPixelBuffer CreatePixelBuffer(DrawTextItem text, RectangleF shown, int scale, out RectangleF source)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(scale);
+
+        using var bitmap = ItemsImage.Paint(text, shown, scale, out source);
+        return bitmap.ToPixelBuffer();
+    }
+
+    /// <summary>
+    /// Paints display items as an image, for a renderer that cannot draw what they show together: layers that blend, or
+    /// that have round corners. What they leave free is transparent, and nothing below them has a part in the result.
+    /// </summary>
+    /// <param name="shown">The part of the page that is needed, in the coordinates of the display list.</param>
+    /// <param name="scale">How many pixels of the image, across and down, make one of the page.</param>
+    /// <param name="source">The part of the image to draw there.</param>
+    public static BPixelBuffer CreatePixelBuffer(DisplayList items, RectangleF shown, int scale, out RectangleF source)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(scale);
+
+        using var bitmap = ItemsImage.Paint(items.Items, shown, scale, out source);
+        return bitmap.ToPixelBuffer();
     }
 
     private static BBitmap RenderToImageCore(string html, int width, int height,
@@ -386,7 +447,6 @@ public static class HtmlRender
             return null;
 
         const int LayoutMaxHeight = 99999;
-        const int LayoutBitmapHeight = 2000;
 
         var bgColor = backgroundColor ?? BColor.White;
 
@@ -405,9 +465,7 @@ public static class HtmlRender
         if (backgroundColor is null)
             bgColor = ResolveCanvasBackground(container, bgColor);
 
-        using var layoutBitmap = new BBitmap(width, LayoutBitmapHeight);
-        layoutBitmap.Erase(bgColor);
-        container.PerformLayout(layoutBitmap, new RectangleF(0, 0, width, LayoutMaxHeight));
+        container.PerformLayout(new RectangleF(0, 0, width, LayoutMaxHeight));
 
         var anchorRect = container.GetElementRectangle(elementId);
         if (anchorRect is null)

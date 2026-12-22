@@ -296,7 +296,7 @@ internal sealed class TrueTypeTextShaper : ITextShaper
     public bool TryDrawString(BCanvas canvas, FontAdapter font, string text, BColor color, PointF point, float glyphRotationDeg = 0f)
     {
         if (!string.IsNullOrEmpty(text) && TryGetFont(font, out var ttf, out float scale)
-            && !IsRunBelowOrAboveTheClip(canvas, ttf, scale, point))
+            && (glyphRotationDeg != 0f || !IsRunBelowOrAboveTheClip(canvas, ttf, scale, point)))
         {
             DrawGlyphs(canvas, ttf, scale, LayoutBaseline(font), text, new BColor(color.R, color.G, color.B, color.A), point, font.FontFeatures, glyphRotationDeg);
         }
@@ -307,20 +307,9 @@ internal sealed class TrueTypeTextShaper : ITextShaper
         return true;
     }
 
-    public bool TryDrawGradientString(BCanvas canvas, FontAdapter font, string text, RectangleF rect, PointF point, SizeF size, BColor[] colors, float[] positions, float angle)
-    {
-        // Gradient-filled text is not yet rasterised; skip cleanly (no glyphs),
-        // matching prior behaviour, rather than drawing a wrong solid colour.
-        return true;
-    }
-
     public void DrawString(object canvas, FontAdapter font, string text, BColor color, PointF point)
     {
         // Only the raster (BCanvas) path is supported; nothing to do here.
-    }
-
-    public void DrawGradientString(object canvas, FontAdapter font, string text, RectangleF rect, PointF point, SizeF size, BColor[] colors, float[] positions, float angle)
-    {
     }
 
     /// <summary>
@@ -333,8 +322,12 @@ internal sealed class TrueTypeTextShaper : ITextShaper
     /// placed at the top of an em box and every glyph is drawn between the font's ascender and its
     /// descender, so the run's row range is two multiplications away — while its column range needs
     /// the advances of every glyph in it, which is most of the work the test is trying to avoid. One
-    /// em of slack above and below covers a glyph that overshoots its own metrics, and the em box a
-    /// rotated glyph (vertical writing mode) turns inside.
+    /// em of slack above and below covers a glyph that overshoots its own metrics.
+    /// </para>
+    /// <para>
+    /// <b>Only for a run that lies along its row.</b> One whose glyphs are turned (vertical writing
+    /// mode) runs down the page, so its row range is the one that costs the advances. Judged by its
+    /// first em, it lost whatever reached further down than that into another tile.
     /// </para>
     /// <para>
     /// <b>Why it is worth a test at all.</b> A document is normally much taller than its viewport
@@ -421,47 +414,11 @@ internal sealed class TrueTypeTextShaper : ITextShaper
         }
     }
 
-    private static void DrawGlyphOutline(BCanvas canvas, TrueTypeFont ttf, int glyph, float scale, float penX, float baselineY, BColor color, float glyphRotationDeg = 0f, float pivotX = 0f, float pivotY = 0f)
-    {
-        var fontContours = ttf.GetGlyphContours(glyph);
-        if (fontContours.Count == 0)
-            return;
-
-        // Clockwise rotation in the canvas's y-down space: [[cos,-sin],[sin,cos]].
-        bool rotate = glyphRotationDeg != 0f;
-        float cos = 0f, sin = 0f;
-        if (rotate)
-        {
-            double rad = glyphRotationDeg * Math.PI / 180.0;
-            cos = (float)Math.Cos(rad);
-            sin = (float)Math.Sin(rad);
-        }
-
-        var userContours = new List<PointF[]>(fontContours.Count);
-        foreach (var contour in fontContours)
-        {
-            var transformed = new PointF[contour.Length];
-            for (int j = 0; j < contour.Length; j++)
-            {
-                // Font units are y-up; flip to the canvas's y-down space.
-                float x = penX + contour[j].X * scale;
-                float y = baselineY - contour[j].Y * scale;
-
-                if (rotate)
-                {
-                    float dx = x - pivotX;
-                    float dy = y - pivotY;
-                    x = pivotX + (cos * dx - sin * dy);
-                    y = pivotY + (sin * dx + cos * dy);
-                }
-
-                transformed[j] = new PointF(x, y);
-            }
-            userContours.Add(transformed);
-        }
-
-        canvas.FillGlyphContours(userContours, color);
-    }
+    private static void DrawGlyphOutline(BCanvas canvas, TrueTypeFont ttf, int glyph, float scale, float penX, float baselineY, BColor color, float glyphRotationDeg = 0f, float pivotX = 0f, float pivotY = 0f) =>
+        canvas.FillGlyphContours(
+            ttf.GetGlyphContours(glyph),
+            color,
+            new GlyphPlacement(penX, baselineY, scale, glyphRotationDeg, pivotX, pivotY));
 
     private static float MeasureAdvances(TrueTypeFont ttf, string text, float scale, string? features = null)
     {

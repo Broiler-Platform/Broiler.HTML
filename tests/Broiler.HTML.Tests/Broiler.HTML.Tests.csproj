@@ -24,6 +24,8 @@
     <ProjectReference Include="..\..\Source\Broiler.HTML.Image.Compat\Broiler.HTML.Image.Compat.csproj" />
     <!-- The render list a window replays, for the suites that check what reaches a backend. -->
     <ProjectReference Include="..\..\Source\Broiler.HTML.Graphics\Broiler.HTML.Graphics.csproj" />
+    <!-- The renderer behind a real window. It builds anywhere, and its tests run on Windows. -->
+    <PackageReference Include="Broiler.Graphics.Windows" />
   </ItemGroup>
 
   <ItemGroup>

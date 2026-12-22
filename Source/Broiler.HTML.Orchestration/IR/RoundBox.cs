@@ -1,0 +1,188 @@
+using System;
+using System.Drawing;
+using Broiler.Layout.IR;
+
+namespace Broiler.HTML.Orchestration.IR;
+
+/// <summary>
+/// A box with round corners (CSS Backgrounds 3 §5). Each corner is a quarter of an ellipse and has a radius across and
+/// one down; with one of them 0 it is square.
+/// </summary>
+internal readonly record struct RoundBox(RectangleF Rect, SizeF TopLeft = default, SizeF TopRight = default, SizeF BottomRight = default, SizeF BottomLeft = default)
+{
+    public bool IsRound => IsCorner(TopLeft) || IsCorner(TopRight) || IsCorner(BottomRight) || IsCorner(BottomLeft);
+
+    public float LargestRadius => Math.Max(Math.Max(Largest(TopLeft), Largest(TopRight)), Math.Max(Largest(BottomRight), Largest(BottomLeft)));
+
+    /// <summary>
+    /// The box with corners that do not overlap: where two are too large for the side they share, all are made smaller by
+    /// the same factor (§5.5). A radius of 999px gives a box with round ends that way. One of 0 in one direction counts in
+    /// the other, but leaves the corner square.
+    /// </summary>
+    public RoundBox Fit()
+    {
+        float factor = 1f;
+        Share(Rect.Width, TopLeft.Width + TopRight.Width);
+        Share(Rect.Width, BottomLeft.Width + BottomRight.Width);
+        Share(Rect.Height, TopLeft.Height + BottomLeft.Height);
+        Share(Rect.Height, TopRight.Height + BottomRight.Height);
+        return new(Rect, Shrunk(TopLeft), Shrunk(TopRight), Shrunk(BottomRight), Shrunk(BottomLeft));
+
+        void Share(float side, float radii)
+        {
+            if (radii > side && radii > 0f)
+                factor = Math.Min(factor, Math.Max(0f, side) / radii);
+        }
+
+        SizeF Shrunk(SizeF corner) => IsCorner(corner) ? corner * factor : default;
+    }
+
+    /// <summary>The box this far inside: its corners run alongside, and are square where the border is wider than the radius (§5.2).</summary>
+    public RoundBox Inset(double left, double top, double right, double bottom)
+    {
+        float l = (float)left, t = (float)top, r = (float)right, b = (float)bottom;
+        return new(
+            new RectangleF(Rect.X + l, Rect.Y + t, Math.Max(0f, Rect.Width - l - r), Math.Max(0f, Rect.Height - t - b)),
+            Less(TopLeft, l, t), Less(TopRight, r, t), Less(BottomRight, r, b), Less(BottomLeft, l, b));
+
+        static SizeF Less(SizeF corner, float across, float down) =>
+            new(Math.Max(0f, corner.Width - across), Math.Max(0f, corner.Height - down));
+    }
+
+    public RoundBox Inset(BoxEdges edges, double factor = 1) =>
+        Inset(edges.Left * factor, edges.Top * factor, edges.Right * factor, edges.Bottom * factor);
+
+    /// <summary>
+    /// The box this far outside, or inside if less than 0. Square corners stay square, and those with a small radius
+    /// become round only little by little, so that they do not jump. Around a circle it is one (CSS Backgrounds 4, "outset-adjusted
+    /// border radius").
+    /// </summary>
+    public RoundBox Outset(float by)
+    {
+        if (by <= 0f)
+            return by == 0f ? this : Inset(-by, -by, -by, -by);
+
+        var side = Rect.Size;
+        return new RoundBox(RectangleF.Inflate(Rect, by, by), More(TopLeft), More(TopRight), More(BottomRight), More(BottomLeft)).Fit();
+
+        SizeF More(SizeF corner)
+        {
+            float ofSide = Math.Min(1f, 2f * Math.Min(corner.Width / side.Width, corner.Height / side.Height));
+            float straight = 1f - (ofSide * ofSide * ofSide);
+            return new(Grown(corner.Width), Grown(corner.Height));
+
+            float Grown(float radius)
+            {
+                float missing = radius < by ? 1f - (radius / by) : 0f;
+                return radius + (by * (1f - (missing * missing * missing * straight)));
+            }
+        }
+    }
+
+    /// <summary>
+    /// The line that runs this far outside the edge, or inside if less than 0. Its corners are the rounder the farther it is
+    /// out, those of a square corner as well: a blurred shadow has the same strength along it. A line around the box
+    /// leaves them square.
+    /// </summary>
+    public RoundBox Grow(float by, bool keepsSquare = false)
+    {
+        return new RoundBox(RectangleF.Inflate(Rect, by, by), More(TopLeft), More(TopRight), More(BottomRight), More(BottomLeft)).Fit();
+
+        SizeF More(SizeF corner) => keepsSquare && !IsCorner(corner) ? default : new(Math.Max(0f, corner.Width + by), Math.Max(0f, corner.Height + by));
+    }
+
+    public RoundBox Offset(float x, float y) => this with { Rect = new RectangleF(Rect.X + x, Rect.Y + y, Rect.Width, Rect.Height) };
+
+    /// <summary>
+    /// How much of a pixel the box covers, for a box whose edges lie between two pixels: all or nothing, but at a round
+    /// corner.
+    /// </summary>
+    /// <param name="x">The centre of the pixel.</param>
+    public float CoverageAt(float x, float y)
+    {
+        if (!Rect.Contains(x, y))
+            return 0f;
+
+        // Two opposite corners may both reach over a pixel. The edge runs through it nearly straight: what it leaves of it
+        // depends on how far it is from the centre.
+        float left = x - Rect.Left, top = y - Rect.Top, right = Rect.Right - x, bottom = Rect.Bottom - y;
+        float outside = Math.Max(
+            Math.Max(Beyond(TopLeft, left, top), Beyond(TopRight, right, top)),
+            Math.Max(Beyond(BottomRight, right, bottom), Beyond(BottomLeft, left, bottom)));
+        return Math.Clamp(0.5f - outside, 0f, 1f);
+
+        static float Beyond(SizeF radii, float fromSide, float fromEnd) =>
+            fromSide < radii.Width && fromEnd < radii.Height ? DistanceToCorner(radii, fromSide, fromEnd) : float.NegativeInfinity;
+    }
+
+    /// <summary>
+    /// How far a point lies outside a round corner, less than 0 if inside. For a circle that is the distance to its centre
+    /// less the radius, and for an ellipse nearly so: how much larger the one through the point is, by how fast they grow
+    /// there.
+    /// </summary>
+    /// <param name="fromSide">How far the point is from the side of the box, along the first radius.</param>
+    /// <param name="fromEnd">How far it is from the top or bottom, along the second one.</param>
+    public static float DistanceToCorner(SizeF radii, float fromSide, float fromEnd)
+    {
+        float across = 1f - (fromSide / radii.Width), down = 1f - (fromEnd / radii.Height);
+        float size = MathF.Sqrt((across * across) + (down * down));
+        float dx = across / radii.Width, dy = down / radii.Height;
+        return (size - 1f) * size / MathF.Sqrt((dx * dx) + (dy * dy));
+    }
+
+    /// <summary>
+    /// The first and the last pixel of a row between the round corners, which the box covers whole. The last lies before
+    /// the first if there are none.
+    /// </summary>
+    public (int First, int Last) WholeAt(int row)
+    {
+        float top = row + 0.5f - Rect.Top, bottom = Rect.Bottom - row - 0.5f;
+        if (top < 0f || bottom <= 0f)
+            return (0, -1);
+
+        float left = Math.Max(top < TopLeft.Height ? TopLeft.Width : 0f, bottom < BottomLeft.Height ? BottomLeft.Width : 0f);
+        float right = Math.Max(top < TopRight.Height ? TopRight.Width : 0f, bottom < BottomRight.Height ? BottomRight.Width : 0f);
+        return ((int)MathF.Ceiling(Rect.Left + left - 0.5f), (int)MathF.Ceiling(Rect.Right - right - 0.5f) - 1);
+    }
+
+    /// <summary>
+    /// The outer edge of a border. The item has only the radii across; those down are in the clip around it, which is of
+    /// the same shape or, for the inner half of a groove, a little larger.
+    /// </summary>
+    public static RoundBox Of(DrawBorderItem border, ClipItem? clip)
+    {
+        var rect = border.Bounds;
+        if (clip is null)
+            return new RoundBox(rect, Circle(border.CornerNw), Circle(border.CornerNe), Circle(border.CornerSe), Circle(border.CornerSw)).Fit();
+
+        var around = clip.ClipRect;
+        return Of(clip).Inset(rect.Left - around.Left, rect.Top - around.Top, around.Right - rect.Right, around.Bottom - rect.Bottom) with { Rect = rect };
+
+        static SizeF Circle(double radius) => new((float)radius, (float)radius);
+    }
+
+    public static RoundBox Of(ClipItem clip) => new(
+        clip.ClipRect,
+        new SizeF((float)clip.CornerNw, (float)clip.CornerNwY),
+        new SizeF((float)clip.CornerNe, (float)clip.CornerNeY),
+        new SizeF((float)clip.CornerSe, (float)clip.CornerSeY),
+        new SizeF((float)clip.CornerSw, (float)clip.CornerSwY));
+
+    public ClipItem ToClip() => new()
+    {
+        Bounds = Rect,
+        ClipRect = Rect,
+        CornerNw = TopLeft.Width,
+        CornerNwY = TopLeft.Height,
+        CornerNe = TopRight.Width,
+        CornerNeY = TopRight.Height,
+        CornerSe = BottomRight.Width,
+        CornerSeY = BottomRight.Height,
+        CornerSw = BottomLeft.Width,
+        CornerSwY = BottomLeft.Height,
+    };
+
+    private static bool IsCorner(SizeF radii) => radii is { Width: > 0f, Height: > 0f };
+
+    private static float Largest(SizeF radii) => Math.Max(radii.Width, radii.Height);
+}

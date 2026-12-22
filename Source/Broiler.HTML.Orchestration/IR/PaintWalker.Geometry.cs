@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using Broiler.CSS;
+using Broiler.Graphics.Color;
 using Broiler.Layout.IR;
 
 
@@ -25,8 +26,11 @@ internal static partial class PaintWalker
             return fragment.InlineRects;
         if (GetFieldsetLegendGap(fragment) is { } gap)
             return [gap.BorderBox];
-        return [fragment.Bounds];
+        return [BoundsOf(fragment)];
     }
+
+    /// <summary>The border box of a fragment. Layout gives the rows and columns of a table none.</summary>
+    private static RectangleF BoundsOf(Fragment fragment) => TableTrack.Of(fragment)?.Box ?? fragment.Bounds;
 
     /// <summary>
     /// Where a fieldset with a rendered legend draws its border and background: the border box
@@ -90,57 +94,34 @@ internal static partial class PaintWalker
     }
 
     /// <summary>
-    /// Computes the background painting area from a border-box rectangle based on
-    /// the CSS <c>background-clip</c> property.
-    /// <list type="bullet">
-    ///   <item><c>border-box</c> (default): returns <paramref name="borderBoxRect"/> unchanged.</item>
-    ///   <item><c>padding-box</c>: shrinks by border widths.</item>
-    ///   <item><c>content-box</c>: shrinks by border + padding widths.</item>
-    /// </list>
+    /// The widths of a box's borders. CSS gives a hidden one none, the layout the width that is declared for it.
     /// </summary>
-    private static RectangleF GetBackgroundClipRect(RectangleF borderBoxRect, Fragment fragment, string backgroundClip)
+    private static BoxEdges GetUsedBorder(Fragment fragment)
     {
-        if (string.IsNullOrEmpty(backgroundClip) ||
-            backgroundClip.Equals("border-box", StringComparison.OrdinalIgnoreCase))
-            return borderBoxRect;
+        var (style, border) = (fragment.Style, fragment.Border);
+        return new BoxEdges(
+            HasBorder(style.BorderTopStyle, border.Top) ? border.Top : 0,
+            HasBorder(style.BorderRightStyle, border.Right) ? border.Right : 0,
+            HasBorder(style.BorderBottomStyle, border.Bottom) ? border.Bottom : 0,
+            HasBorder(style.BorderLeftStyle, border.Left) ? border.Left : 0);
+    }
 
-        var border = fragment.Border;
-        float bLeft = (float)border.Left;
-        float bTop = (float)border.Top;
-        float bRight = (float)border.Right;
-        float bBottom = (float)border.Bottom;
+    /// <summary>
+    /// Whether a box's borders hide all that is under them. The gaps of a dashed one show it, and so does the one
+    /// that a legend leaves in the border of a fieldset. That of a table row or column is not drawn at all.
+    /// </summary>
+    private static bool HidesWhatIsUnderBorder(Fragment fragment)
+    {
+        var (style, border) = (fragment.Style, fragment.Border);
+        return !TableTrack.IsOne(fragment)
+            && Hides(style.BorderTopStyle, border.Top, style.ActualBorderTopColor)
+            && Hides(style.BorderRightStyle, border.Right, style.ActualBorderRightColor)
+            && Hides(style.BorderBottomStyle, border.Bottom, style.ActualBorderBottomColor)
+            && Hides(style.BorderLeftStyle, border.Left, style.ActualBorderLeftColor)
+            && GetFieldsetLegendGap(fragment) is null;
 
-        if (backgroundClip.Equals("padding-box", StringComparison.OrdinalIgnoreCase))
-        {
-            return new RectangleF(
-                borderBoxRect.X + bLeft,
-                borderBoxRect.Y + bTop,
-                borderBoxRect.Width - bLeft - bRight,
-                borderBoxRect.Height - bTop - bBottom);
-        }
-
-        if (backgroundClip.Equals("content-box", StringComparison.OrdinalIgnoreCase))
-        {
-            var padding = fragment.Padding;
-            float pLeft = (float)padding.Left;
-            float pTop = (float)padding.Top;
-            float pRight = (float)padding.Right;
-            float pBottom = (float)padding.Bottom;
-
-            return new RectangleF(
-                borderBoxRect.X + bLeft + pLeft,
-                borderBoxRect.Y + bTop + pTop,
-                borderBoxRect.Width - bLeft - bRight - pLeft - pRight,
-                borderBoxRect.Height - bTop - bBottom - pTop - pBottom);
-        }
-
-        // border-area uses the same bounding rectangle as border-box;
-        // the special rendering is handled downstream in EmitBorderAreaBorder.
-        if (backgroundClip.Equals("border-area", StringComparison.OrdinalIgnoreCase))
-            return borderBoxRect;
-
-        // For unsupported values (e.g. "text"), fall back to border-box.
-        return borderBoxRect;
+        static bool Hides(string? borderStyle, double width, BColor color) =>
+            !HasBorder(borderStyle, width) || (color.A == 255 && borderStyle is not ("dashed" or "dotted" or "double"));
     }
 
     private static RectangleF GetBackgroundPositioningAreaRect(RectangleF borderBoxRect, Fragment fragment, string backgroundOrigin)
@@ -148,7 +129,7 @@ internal static partial class PaintWalker
         if (string.IsNullOrEmpty(backgroundOrigin) ||
             backgroundOrigin.Equals("padding-box", StringComparison.OrdinalIgnoreCase))
         {
-            var border = fragment.Border;
+            var border = GetUsedBorder(fragment);
             return new RectangleF(
                 borderBoxRect.X + (float)border.Left,
                 borderBoxRect.Y + (float)border.Top,
@@ -161,7 +142,7 @@ internal static partial class PaintWalker
 
         if (backgroundOrigin.Equals("content-box", StringComparison.OrdinalIgnoreCase))
         {
-            var border = fragment.Border;
+            var border = GetUsedBorder(fragment);
             var padding = fragment.Padding;
             return new RectangleF(
                 borderBoxRect.X + (float)border.Left + (float)padding.Left,
@@ -207,22 +188,6 @@ internal static partial class PaintWalker
             originRect.Y,
             Math.Max(originRect.Width, maxRight - originRect.X),
             Math.Max(originRect.Height, maxBottom - originRect.Y));
-    }
-
-    private static string GetEffectiveBackgroundClip(Fragment fragment, string backgroundClip)
-    {
-        if (string.IsNullOrEmpty(backgroundClip))
-            return "border-box";
-
-        var clips = SplitOnTopLevelCommas(backgroundClip);
-        if (clips.Count == 0)
-            return "border-box";
-
-        // CSS backgrounds paint the background color using the clip box of the
-        // bottom-most background layer, which is the last value in the
-        // comma-separated background-clip list.
-        var effectiveClip = clips[^1].Trim();
-        return string.IsNullOrEmpty(effectiveClip) ? "border-box" : effectiveClip;
     }
 
     /// <summary>
@@ -785,116 +750,5 @@ internal static partial class PaintWalker
             return raw;
 
         return 0;
-    }
-
-    private static bool TryCreateRoundedBackgroundClipItem(RectangleF borderBoxRect, Fragment fragment, string backgroundClip, out ClipItem clipItem)
-    {
-        clipItem = null!;
-
-        if (!string.Equals(backgroundClip, "padding-box", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(backgroundClip, "content-box", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        var style = fragment.Style;
-        bool hasCornerRadius = style.ActualCornerNw > 0 || style.ActualCornerNe > 0
-            || style.ActualCornerSe > 0 || style.ActualCornerSw > 0;
-        if (!hasCornerRadius)
-            return false;
-
-        var clipRect = GetBackgroundClipRect(borderBoxRect, fragment, backgroundClip);
-        if (clipRect.Width <= 0 || clipRect.Height <= 0)
-            return false;
-
-        var border = fragment.Border;
-        var padding = fragment.Padding;
-        float insetLeft = (float)border.Left;
-        float insetTop = (float)border.Top;
-        float insetRight = (float)border.Right;
-        float insetBottom = (float)border.Bottom;
-
-        if (backgroundClip.Equals("content-box", StringComparison.OrdinalIgnoreCase))
-        {
-            insetLeft += (float)padding.Left;
-            insetTop += (float)padding.Top;
-            insetRight += (float)padding.Right;
-            insetBottom += (float)padding.Bottom;
-        }
-
-        double cornerNwY = GetEffectiveCornerRadiusY(style.CornerNwRadiusRaw, style.ActualCornerNw, borderBoxRect);
-        double cornerNeY = GetEffectiveCornerRadiusY(style.CornerNeRadiusRaw, style.ActualCornerNe, borderBoxRect);
-        double cornerSeY = GetEffectiveCornerRadiusY(style.CornerSeRadiusRaw, style.ActualCornerSe, borderBoxRect);
-        double cornerSwY = GetEffectiveCornerRadiusY(style.CornerSwRadiusRaw, style.ActualCornerSw, borderBoxRect);
-
-        clipItem = new ClipItem
-        {
-            Bounds = clipRect,
-            ClipRect = clipRect,
-            CornerNw = Math.Max(0, style.ActualCornerNw - insetLeft),
-            CornerNwY = Math.Max(0, cornerNwY - insetTop),
-            CornerNe = Math.Max(0, style.ActualCornerNe - insetRight),
-            CornerNeY = Math.Max(0, cornerNeY - insetTop),
-            CornerSe = Math.Max(0, style.ActualCornerSe - insetRight),
-            CornerSeY = Math.Max(0, cornerSeY - insetBottom),
-            CornerSw = Math.Max(0, style.ActualCornerSw - insetLeft),
-            CornerSwY = Math.Max(0, cornerSwY - insetBottom),
-        };
-        return true;
-    }
-
-    /// <summary>
-    /// The vertical radius of a corner, given its resolved horizontal one. A single value makes a
-    /// circular corner — except that a <em>percentage</em> resolves against the box's width on the
-    /// horizontal axis and its height on the vertical, so the same percentage is a different length
-    /// per axis. Two values (<c>border-top-left-radius: 75px 50px</c>, or the <c>/</c> form of the
-    /// shorthand) name an ellipse outright.
-    /// <para>
-    /// The second value is applied as a ratio against the first rather than re-parsed, so the zoom
-    /// already folded into <paramref name="cornerRadiusX"/> carries over for free. A ratio only means
-    /// something when both values share a unit; mixed units fall back to the single-value result
-    /// rather than inventing a length.
-    /// </para>
-    /// </summary>
-    private static double GetEffectiveCornerRadiusY(string rawRadius, double cornerRadiusX, RectangleF bounds)
-    {
-        if (string.IsNullOrWhiteSpace(rawRadius))
-            return cornerRadiusX;
-
-        var parts = rawRadius.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var horizontal = parts.Length > 0 ? parts[0] : rawRadius;
-
-        var singleValueY = horizontal.Contains('%', StringComparison.Ordinal) && bounds.Width > 0
-            ? cornerRadiusX * bounds.Height / bounds.Width
-            : cornerRadiusX;
-
-        if (parts.Length < 2)
-            return singleValueY;
-
-        if (!TryParseCornerRadiusComponent(horizontal, out var x, out var xUnit)
-            || !TryParseCornerRadiusComponent(parts[1], out var y, out var yUnit)
-            || !string.Equals(xUnit, yUnit, StringComparison.OrdinalIgnoreCase)
-            || x <= 0)
-        {
-            return singleValueY;
-        }
-
-        return singleValueY * (y / x);
-    }
-
-    /// <summary>Splits a corner-radius component into its number and its unit suffix.</summary>
-    private static bool TryParseCornerRadiusComponent(string token, out double value, out string unit)
-    {
-        value = 0;
-        unit = string.Empty;
-
-        var end = 0;
-        while (end < token.Length && (char.IsAsciiDigit(token[end]) || token[end] is '.' or '-' or '+'))
-            end++;
-
-        if (end == 0)
-            return false;
-
-        unit = token[end..].Trim();
-        return double.TryParse(
-            token[..end], NumberStyles.Float, CultureInfo.InvariantCulture, out value);
     }
 }

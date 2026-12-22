@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using Broiler.Layout.IR;
 using Broiler.Graphics.Rendering;
 using Broiler.Graphics.RenderList;
@@ -10,6 +11,7 @@ using Broiler.Graphics.Geometry;
 using Broiler.Graphics.Text;
 using Broiler.Graphics.Adapters;
 using Broiler.Graphics.Imaging;
+using Broiler.HTML.Orchestration.IR;
 
 namespace Broiler.HTML.Graphics;
 
@@ -50,7 +52,7 @@ public class HtmlGraphicsRenderList(IBroilerRenderer renderer, BRenderList rende
     }
 }
 
-public static class HtmlGraphicsRenderListBuilder
+public static partial class HtmlGraphicsRenderListBuilder
 {
     public static HtmlGraphicsRenderList Build(IBroilerRenderer renderer, DisplayList displayList, RectangleF clip)
     {
@@ -61,16 +63,23 @@ public static class HtmlGraphicsRenderListBuilder
         var images = new List<BImageHandle>();
         var imageCache = new Dictionary<object, BImageHandle>();
         var opacityStack = new Stack<double>();
-        var clipStack = new Stack<bool>();
-        int transformDepth = 0;
+        var clipStack = new Stack<(bool IsPushed, RectangleF? Visible)>();
+        var transformStack = new Stack<(RectangleF? Visible, bool DrawsRoundBoxes)>();
         var unsupported = new SortedSet<string>(StringComparer.Ordinal);
         double opacity = 1.0;
+
+        // The software renderer neither turns nor mirrors boxes with round corners or images.
+        bool drawsRoundBoxes = true;
+
+        // The box, in the coordinates of the item at hand, outside of which nothing shows; none without a clip.
+        RectangleF? visible = IsDrawable(clip) ? clip : null;
 
         if (IsDrawable(clip))
             list.PushClip(ToRect(clip));
 
-        foreach (var item in displayList.Items)
+        for (int index = 0; index < displayList.Items.Count; index++)
         {
+            var item = displayList.Items[index];
             switch (item)
             {
                 case FillRectItem fill:
@@ -80,6 +89,8 @@ public static class HtmlGraphicsRenderListBuilder
                     DrawBorder(list, border, opacity);
                     break;
                 case DrawTextItem text:
+                    if (text.GradientStops is not null)
+                        DrawTextBackground(list, renderer, images, text, visible, opacity);
                     DrawText(list, text, opacity, LayoutBaseline(text));
                     break;
                 case DrawImageItem image:
@@ -89,7 +100,7 @@ public static class HtmlGraphicsRenderListBuilder
                     DrawTiledImage(list, renderer, images, imageCache, tiled, opacity);
                     break;
                 case DrawTiledGradientItem gradient:
-                    DrawGradientFallback(list, gradient, opacity);
+                    DrawGradient(list, renderer, images, gradient, visible, opacity);
                     break;
                 case DrawLineItem line:
                     DrawLineFallback(list, line, opacity);
@@ -127,32 +138,41 @@ public static class HtmlGraphicsRenderListBuilder
                         opacity,
                         baseline: null);
                     break;
+                case ClipItem clipItem when drawsRoundBoxes && FindRoundPart(displayList.Items, index) is { } part:
+                    DrawRoundPart(list, renderer, images, imageCache, clipItem, part, visible, opacity);
+                    index += part.Count + 1;
+                    break;
                 case ClipItem clipItem:
-                    if (IsDrawable(clipItem.ClipRect))
+                    bool clips = IsDrawable(clipItem.ClipRect);
+                    clipStack.Push((clips, visible));
+                    if (clips)
                     {
                         list.PushClip(ToRect(clipItem.ClipRect));
-                        clipStack.Push(true);
-                    }
-                    else
-                    {
-                        clipStack.Push(false);
+                        visible = VisiblePart(clipItem.ClipRect, visible);
                     }
                     break;
                 case RestoreItem:
-                    if (clipStack.Count > 0 && clipStack.Pop())
-                        list.PopClip();
+                    if (clipStack.Count > 0)
+                    {
+                        (bool isPushed, visible) = clipStack.Pop();
+                        if (isPushed)
+                            list.PopClip();
+                    }
                     break;
                 case TransformItem transform:
-                    list.PushTransform(ToMatrix(transform));
-                    transformDepth++;
+                    var matrix = ToMatrix(transform);
+                    list.PushTransform(matrix);
+                    transformStack.Push((visible, drawsRoundBoxes));
+                    visible = visible is { } shown ? BeforeTransform(matrix, shown) : null;
+                    drawsRoundBoxes &= renderer is not BImageRenderer || matrix is { M11: > 0, M12: 0, M21: 0, M22: > 0 };
                     break;
                 case RestoreTransformItem:
                     // Like an unmatched RestoreItem, an unmatched restore is dropped: BRenderList
                     // rejects a pop without its push.
-                    if (transformDepth > 0)
+                    if (transformStack.Count > 0)
                     {
                         list.PopTransform();
-                        transformDepth--;
+                        (visible, drawsRoundBoxes) = transformStack.Pop();
                     }
                     break;
                 case OpacityItem opacityItem:
@@ -164,6 +184,10 @@ public static class HtmlGraphicsRenderListBuilder
                     break;
                 case DrawSvgEllipseItem svgEllipse:
                     DrawSvgEllipse(list, svgEllipse, opacity);
+                    break;
+                case BlendModeItem when FindBlendedBackground(displayList.Items, index) is { } background:
+                    DrawBlendedBackground(list, renderer, images, background, visible, opacity);
+                    index += background.Items.Count + 1;
                     break;
                 case BlendModeItem:
                 case RestoreBlendModeItem:
@@ -191,17 +215,46 @@ public static class HtmlGraphicsRenderListBuilder
         // belongs to rather than the innermost clip still pushed.
         while (clipStack.Count > 0)
         {
-            if (clipStack.Pop())
+            if (clipStack.Pop().IsPushed)
                 list.PopClip();
         }
 
-        for (; transformDepth > 0; transformDepth--)
+        for (; transformStack.Count > 0; transformStack.Pop())
             list.PopTransform();
 
         if (IsDrawable(clip))
             list.PopClip();
 
         return new HtmlGraphicsRenderList(renderer, list, images) { UnsupportedItems = [.. unsupported] };
+    }
+
+    private static RectangleF VisiblePart(RectangleF rect, RectangleF? visible) =>
+        visible is { } shown ? RectangleF.Intersect(rect, shown) : rect;
+
+    /// <summary>
+    /// The box around all that <paramref name="matrix"/> maps into <paramref name="shown"/>. It is empty for a
+    /// matrix that flattens its content, of which nothing shows.
+    /// </summary>
+    private static RectangleF BeforeTransform(BMatrix3x2 matrix, RectangleF shown)
+    {
+        double determinant = (matrix.M11 * matrix.M22) - (matrix.M12 * matrix.M21);
+        if (determinant == 0 || !double.IsFinite(determinant))
+            return RectangleF.Empty;
+
+        ReadOnlySpan<PointF> corners =
+            [new(shown.Left, shown.Top), new(shown.Right, shown.Top), new(shown.Right, shown.Bottom), new(shown.Left, shown.Bottom)];
+        double left = double.PositiveInfinity, top = double.PositiveInfinity;
+        double right = double.NegativeInfinity, bottom = double.NegativeInfinity;
+        foreach (var corner in corners)
+        {
+            double dx = corner.X - matrix.M31, dy = corner.Y - matrix.M32;
+            double x = ((dx * matrix.M22) - (dy * matrix.M21)) / determinant;
+            double y = ((dy * matrix.M11) - (dx * matrix.M12)) / determinant;
+            (left, right) = (Math.Min(left, x), Math.Max(right, x));
+            (top, bottom) = (Math.Min(top, y), Math.Max(bottom, y));
+        }
+
+        return RectangleF.FromLTRB((float)left, (float)top, (float)right, (float)bottom);
     }
 
     private static void FillRect(BRenderList list, RectangleF rect, BColor color, double opacity)
@@ -217,9 +270,6 @@ public static class HtmlGraphicsRenderListBuilder
         RectangleF bounds = item.Bounds;
         BoxEdges widths = item.Widths;
 
-        if (TryDrawRoundedBorder(list, item, opacity))
-            return;
-
         float top = (float)widths.Top, right = (float)widths.Right, bottom = (float)widths.Bottom, left = (float)widths.Left;
         bool topLeft = IsMitred(item.TopColor, item.TopStyle, widths.Top, item.LeftColor, item.LeftStyle, widths.Left, opacity);
         bool topRight = IsMitred(item.TopColor, item.TopStyle, widths.Top, item.RightColor, item.RightStyle, widths.Right, opacity);
@@ -227,10 +277,10 @@ public static class HtmlGraphicsRenderListBuilder
         bool bottomRight = IsMitred(item.BottomColor, item.BottomStyle, widths.Bottom, item.RightColor, item.RightStyle, widths.Right, opacity);
 
         // A side stops short of a mitred corner, which is drawn on its own below.
-        DrawBorderSide(list, RectangleF.FromLTRB(bounds.Left + (topLeft ? left : 0), bounds.Top, bounds.Right - (topRight ? right : 0), bounds.Top + top), item.TopColor, item.TopStyle, widths.Top, opacity);
-        DrawBorderSide(list, RectangleF.FromLTRB(bounds.Right - right, bounds.Top + (topRight ? top : 0), bounds.Right, bounds.Bottom - (bottomRight ? bottom : 0)), item.RightColor, item.RightStyle, widths.Right, opacity);
-        DrawBorderSide(list, RectangleF.FromLTRB(bounds.Left + (bottomLeft ? left : 0), bounds.Bottom - bottom, bounds.Right - (bottomRight ? right : 0), bounds.Bottom), item.BottomColor, item.BottomStyle, widths.Bottom, opacity);
-        DrawBorderSide(list, RectangleF.FromLTRB(bounds.Left, bounds.Top + (topLeft ? top : 0), bounds.Left + left, bounds.Bottom - (bottomLeft ? bottom : 0)), item.LeftColor, item.LeftStyle, widths.Left, opacity);
+        DrawBorderSide(list, isHorizontal: true, RectangleF.FromLTRB(bounds.Left + (topLeft ? left : 0), bounds.Top, bounds.Right - (topRight ? right : 0), bounds.Top + top), item.TopColor, item.TopStyle, widths.Top, opacity);
+        DrawBorderSide(list, isHorizontal: false, RectangleF.FromLTRB(bounds.Right - right, bounds.Top + (topRight ? top : 0), bounds.Right, bounds.Bottom - (bottomRight ? bottom : 0)), item.RightColor, item.RightStyle, widths.Right, opacity);
+        DrawBorderSide(list, isHorizontal: true, RectangleF.FromLTRB(bounds.Left + (bottomLeft ? left : 0), bounds.Bottom - bottom, bounds.Right - (bottomRight ? right : 0), bounds.Bottom), item.BottomColor, item.BottomStyle, widths.Bottom, opacity);
+        DrawBorderSide(list, isHorizontal: false, RectangleF.FromLTRB(bounds.Left, bounds.Top + (topLeft ? top : 0), bounds.Left + left, bounds.Bottom - (bottomLeft ? bottom : 0)), item.LeftColor, item.LeftStyle, widths.Left, opacity);
 
         if (topLeft)
             DrawMitredCorner(list, RectangleF.FromLTRB(bounds.Left, bounds.Top, bounds.Left + left, bounds.Top + top),
@@ -287,74 +337,6 @@ public static class HtmlGraphicsRenderListBuilder
     }
 
     /// <summary>
-    /// Strokes a uniform rounded border in one command, returning false when the border is not the
-    /// uniform kind a single rounded-rect stroke can express.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The four-sided fill below cannot round a corner, so <c>border-radius</c> was ignored
-    /// outright and every rounded box — buttons, cards, pills — came out square. A rounded-rect
-    /// stroke handles the case that covers virtually all of them: one width, one colour, one style,
-    /// and a radius on every corner.
-    /// </para>
-    /// <para>
-    /// Restricted to a single radius because <see cref="BRenderList"/>'s rounded-rect commands take
-    /// one x/y pair for all four corners, and to equal widths because a stroke has one thickness.
-    /// Anything else keeps the square four-sided path, which is wrong in the same way it was before
-    /// rather than newly wrong. The stroke is centred on its path, so the rectangle is inset by
-    /// half the width to sit inside the border box the way CSS puts it.
-    /// </para>
-    /// </remarks>
-    private static bool TryDrawRoundedBorder(BRenderList list, DrawBorderItem item, double opacity)
-    {
-        double radius = item.CornerNw;
-        if (radius <= 0
-            || item.CornerNe != radius || item.CornerSe != radius || item.CornerSw != radius)
-        {
-            return false;
-        }
-
-        BoxEdges widths = item.Widths;
-        double width = widths.Top;
-        if (width <= 0 || widths.Right != width || widths.Bottom != width || widths.Left != width)
-            return false;
-
-        if (item.TopColor != item.RightColor || item.TopColor != item.BottomColor || item.TopColor != item.LeftColor)
-            return false;
-
-        if (!IsBorderStyleVisible(item.TopStyle)
-            || !string.Equals(item.TopStyle, item.RightStyle, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(item.TopStyle, item.BottomStyle, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(item.TopStyle, item.LeftStyle, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        // Dashes around a curve need a path to walk; leave those to the square fallback rather than
-        // drawing a solid ring where the author asked for a dashed one.
-        if (IsDashedStyle(item.TopStyle))
-            return false;
-
-        if (item.TopColor.A == 0 || opacity <= 0)
-            return true;
-
-        double inset = width / 2d;
-        RectangleF bounds = item.Bounds;
-        var stroked = new BRect(
-            bounds.X + inset,
-            bounds.Y + inset,
-            Math.Max(0, bounds.Width - width),
-            Math.Max(0, bounds.Height - width));
-
-        if (stroked.Width <= 0 || stroked.Height <= 0)
-            return true;
-
-        double strokeRadius = Math.Max(0, radius - inset);
-        list.StrokeRoundedRect(stroked, ToColor(item.TopColor, opacity), strokeRadius, strokeRadius, width);
-        return true;
-    }
-
-    /// <summary>
     /// An SVG ellipse, as a rounded rectangle whose corner radii are its own semi-axes — which is
     /// an ellipse exactly, not an approximation of one. Without this the item had no case at all
     /// and every <c>&lt;ellipse&gt;</c> and <c>&lt;circle&gt;</c> vanished from the page.
@@ -377,21 +359,21 @@ public static class HtmlGraphicsRenderListBuilder
             list.StrokeRoundedRect(bounds, ToColor(item.Stroke, opacity), item.Rx, item.Ry, item.StrokeWidth);
     }
 
-    private static void DrawBorderSide(BRenderList list, RectangleF rect, BColor color, string style, double width, double opacity)
+    private static void DrawBorderSide(BRenderList list, bool isHorizontal, RectangleF rect, BColor color, string style, double width, double opacity)
     {
         if (width <= 0 || color.A == 0 || !IsBorderStyleVisible(style))
             return;
 
         if (IsDashedStyle(style))
         {
-            DrawDashedBorderSide(list, rect, color, style, width, opacity);
+            DrawDashedBorderSide(list, isHorizontal, rect, color, style, width, opacity);
             return;
         }
 
         if (string.Equals(style, "double", StringComparison.OrdinalIgnoreCase) && width >= 3)
         {
-            float line = (float)Math.Max(1d, Math.Floor(width / 3d));
-            if (rect.Width >= rect.Height)
+            float line = RGraphicsRasterBackend.DoubleLine(width);
+            if (isHorizontal)
             {
                 FillRect(list, new RectangleF(rect.X, rect.Y, rect.Width, line), color, opacity);
                 FillRect(list, new RectangleF(rect.X, rect.Bottom - line, rect.Width, line), color, opacity);
@@ -408,9 +390,99 @@ public static class HtmlGraphicsRenderListBuilder
         FillRect(list, rect, color, opacity);
     }
 
+    /// <summary>
+    /// The background that shows through a text (<c>background-clip: text</c>), as an image of the filled letters:
+    /// <see cref="BRenderList"/> fills text with one colour only.
+    /// </summary>
+    private static void DrawTextBackground(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
+        DrawTextItem item, RectangleF? visible, double opacity)
+    {
+        if (item.FontHandle is not BFont font || opacity <= 0)
+            return;
+
+        // Letters may reach some way out of the box of their word: leaning ones, or those of a script.
+        float reach = (float)font.Height * 0.3f;
+        RectangleF shown = VisiblePart(RectangleF.Inflate(item.Bounds, reach, reach), visible);
+        if (!IsDrawable(shown))
+            return;
+
+        BPixelBuffer letters = Image.HtmlRender.CreatePixelBuffer(item, shown, ImageScale(renderer), out RectangleF source);
+        BImageHandle image = renderer.CreateImage(letters);
+        images.Add(image);
+        list.DrawImage(image, ToRect(source), ToRect(shown), opacity);
+    }
+
+    /// <summary>
+    /// How many pixels, across and down, an image of something with sharp edges has for one of the page. Two keep it sharp
+    /// on a scaled display, and are smoothed away on any other. The software renderer does not smooth images: it needs the
+    /// pixels it is to show.
+    /// </summary>
+    private static int ImageScale(IBroilerRenderer renderer) => renderer is BImageRenderer ? 1 : 2;
+
+    /// <summary>
+    /// What is in the group that opens at <paramref name="start"/>, if that is a background whose images blend
+    /// (<c>background-blend-mode</c>). They do so with each other and with its colour, so that nothing around the group
+    /// has a part in what it looks like.
+    /// </summary>
+    private static DisplayList? FindBlendedBackground(IReadOnlyList<DisplayItem> items, int start)
+    {
+        if (!IsNormal(items[start]))
+            return null;
+
+        bool blends = false;
+        int depth = 0;
+        for (int index = start; index < items.Count; index++)
+        {
+            switch (items[index])
+            {
+                case BlendModeItem group:
+                    depth++;
+                    blends |= !IsNormal(group);
+                    break;
+                case RestoreBlendModeItem:
+                    if (--depth == 0)
+                        return blends ? new DisplayList { Items = [.. items.Skip(start + 1).Take(index - start - 1)] } : null;
+                    break;
+                case FillRectItem or DrawTiledImageItem or DrawTiledGradientItem or DrawBorderItem or ClipItem or RestoreItem:
+                    break;
+                default:
+                    return null;
+            }
+        }
+
+        return null;
+
+        static bool IsNormal(DisplayItem item) =>
+            item is BlendModeItem group && string.Equals(group.Mode, "normal", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A background whose images blend, as one image of it: <see cref="BRenderList"/> cannot blend.</summary>
+    private static void DrawBlendedBackground(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
+        DisplayList background, RectangleF? visible, double opacity)
+    {
+        var bounds = background.Items
+            .Where(static item => item is FillRectItem or DrawTiledImageItem or DrawTiledGradientItem or DrawBorderItem)
+            .Select(static item => item.Bounds)
+            .DefaultIfEmpty()
+            .Aggregate(RectangleF.Union);
+        DrawAsImage(list, renderer, images, background, VisiblePart(bounds, visible), scale: 1, opacity);
+    }
+
+    /// <summary>What <paramref name="items"/> show in <paramref name="shown"/>, as one image.</summary>
+    private static void DrawAsImage(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
+        DisplayList items, RectangleF shown, int scale, double opacity)
+    {
+        if (!IsDrawable(shown) || opacity <= 0)
+            return;
+
+        BImageHandle image = renderer.CreateImage(Image.HtmlRender.CreatePixelBuffer(items, shown, scale, out RectangleF source));
+        images.Add(image);
+        list.DrawImage(image, ToRect(source), ToRect(shown), opacity);
+    }
+
     private static void DrawText(BRenderList list, DrawTextItem item, double opacity, double? baseline)
     {
-        if (string.IsNullOrEmpty(item.Text) || item.Color.A == 0 || opacity <= 0)
+        if (string.IsNullOrEmpty(item.Text) || opacity <= 0)
             return;
 
         BFontStyle font = ResolveFont(item);
@@ -424,6 +496,9 @@ public static class HtmlGraphicsRenderListBuilder
                 new BTextRun(item.Text, font, ToColor(item.TextShadowColor, opacity)) { Baseline = baseline },
                 new BPoint(item.Origin.X + item.TextShadowOffsetX, item.Origin.Y + item.TextShadowOffsetY));
         }
+
+        if (item.Color.A == 0)
+            return;
 
         list.DrawText(
             new BTextRun(item.Text, font, ToColor(item.Color, opacity)) { Baseline = baseline },
@@ -629,9 +704,8 @@ public static class HtmlGraphicsRenderListBuilder
     /// with one width between. The run is fitted to the side's length so it starts and ends on a
     /// dash rather than being cut mid-gap, which is what makes a short side still read as dashed.
     /// </remarks>
-    private static void DrawDashedBorderSide(BRenderList list, RectangleF rect, BColor color, string style, double width, double opacity)
+    private static void DrawDashedBorderSide(BRenderList list, bool horizontal, RectangleF rect, BColor color, string style, double width, double opacity)
     {
-        bool horizontal = rect.Width >= rect.Height;
         double length = horizontal ? rect.Width : rect.Height;
         if (length <= 0)
             return;
@@ -670,150 +744,33 @@ public static class HtmlGraphicsRenderListBuilder
     }
 
     /// <summary>
-    /// A linear gradient, as bands perpendicular to the gradient line.
+    /// A gradient background, as an image of the part that shows, or as several: <see cref="BRenderList"/> has no
+    /// command for a gradient.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// This used to paint the first stop as a flat colour, so every gradient on a page came out as
-    /// one wrong solid block. <see cref="BRenderList"/> still has no gradient command, but banding
-    /// needs none: enough solid strips across the gradient line are indistinguishable from the real
-    /// thing at screen resolution, and one strip per pixel of gradient length is the most that can
-    /// ever be visible.
-    /// </para>
-    /// <para>
-    /// Bands run along the rotated x axis so any angle is covered by one code path, and the whole
-    /// figure is clipped to the fill rect — the rotated band box necessarily overhangs it. Radial
-    /// and conic gradients keep the flat-colour fallback: they are not a strip fill, and faking one
-    /// would look worse than a solid. A tiled gradient (a <c>background-size</c> smaller than the
-    /// box) also keeps it, rather than emitting bands per tile.
-    /// </para>
-    /// </remarks>
-    private static void DrawGradientFallback(BRenderList list, DrawTiledGradientItem item, double opacity)
+    private static void DrawGradient(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
+        DrawTiledGradientItem item, RectangleF? visible, double opacity)
     {
-        if (item.Stops == null || item.Stops.Count == 0 || opacity <= 0)
+        RectangleF shown = VisiblePart(item.FillRect, visible);
+
+        // Along an axis on which it does not repeat, a gradient fills no more than its tile.
+        var tile = new RectangleF(item.TileOrigin, new SizeF(item.TileWidth, item.TileHeight));
+        if (item.Repeat is "no-repeat" or "repeat-y")
+            shown = RectangleF.Intersect(shown, tile with { Y = shown.Y, Height = shown.Height });
+        if (item.Repeat is "no-repeat" or "repeat-x")
+            shown = RectangleF.Intersect(shown, tile with { X = shown.X, Width = shown.Width });
+
+        if (item.Stops is not { Count: > 0 } || !IsDrawable(shown) || opacity <= 0)
             return;
 
-        if (!IsDrawable(item.FillRect))
-            return;
-
-        if (item.IsRadial || item.IsConic || item.Stops.Count == 1 || !CoversFillRect(item))
+        IReadOnlyList<RectangleF> parts = Image.HtmlRender.GetImageParts(item, shown);
+        BImageSampling sampling = parts.Count > 1 ? BImageSampling.NearestNeighbor : BImageSampling.Linear;
+        foreach (RectangleF part in parts)
         {
-            FillRect(list, item.FillRect, item.Stops[0].Color, opacity);
-            return;
+            BImageHandle image = renderer.CreateImage(Image.HtmlRender.CreatePixelBuffer(item, part, out RectangleF source));
+            images.Add(image);
+            list.DrawImage(image, ToRect(source), ToRect(part), opacity, sampling);
         }
-
-        RectangleF fill = item.FillRect;
-        double angle = ((item.Angle % 360f) + 360f) % 360f;
-        double radians = angle * Math.PI / 180d;
-
-        // CSS Images §3.4: 0deg points to the top and angles run clockwise, with y down on screen.
-        double dirX = Math.Sin(radians);
-        double dirY = -Math.Cos(radians);
-
-        // The gradient line's length across the box, per the same section.
-        double length = (Math.Abs(fill.Width * dirX) + Math.Abs(fill.Height * dirY));
-        if (length <= 0)
-        {
-            FillRect(list, fill, item.Stops[0].Color, opacity);
-            return;
-        }
-
-        int bands = (int)Math.Clamp(Math.Ceiling(length), 2, MaxGradientBands);
-        double centreX = fill.X + (fill.Width / 2d);
-        double centreY = fill.Y + (fill.Height / 2d);
-
-        list.PushClip(ToRect(fill));
-
-        // Rotate about the box centre so the gradient runs along +x, then lay the bands out as
-        // upright rectangles in that space.
-        var rotation = new BMatrix3x2(dirX, dirY, -dirY, dirX, 0, 0);
-        list.PushTransform(
-            BMatrix3x2.Translation(-centreX, -centreY)
-            * rotation
-            * BMatrix3x2.Translation(centreX, centreY));
-
-        // The rotated band strip must still cover the box's corners.
-        double halfSpan = Math.Sqrt((fill.Width * fill.Width) + (fill.Height * fill.Height)) / 2d;
-        double bandWidth = length / bands;
-        double start = centreX - (length / 2d);
-
-        for (int index = 0; index < bands; index++)
-        {
-            double position = (index + 0.5d) / bands;
-            BColor color = SampleGradient(item.Stops, position);
-            if (color.A == 0)
-                continue;
-
-            // Overlap by a hair so no seam shows between adjacent bands after rasterisation.
-            list.FillRect(
-                new BRect(
-                    start + (index * bandWidth),
-                    centreY - halfSpan,
-                    bandWidth + 0.5d,
-                    halfSpan * 2d),
-                ToColor(color, opacity));
-        }
-
-        list.PopTransform();
-        list.PopClip();
     }
-
-    /// <summary>Whether one gradient tile covers the whole fill rect, so no tiling is needed.</summary>
-    private static bool CoversFillRect(DrawTiledGradientItem item) =>
-        string.Equals(item.Repeat, "no-repeat", StringComparison.OrdinalIgnoreCase)
-        || ((item.TileWidth <= 0 || item.TileWidth >= item.FillRect.Width)
-            && (item.TileHeight <= 0 || item.TileHeight >= item.FillRect.Height));
-
-    /// <summary>
-    /// The gradient colour at <paramref name="position"/> (0..1), interpolated in sRGB between the
-    /// bracketing stops. Premultiplied so a fade to transparent does not travel through black.
-    /// </summary>
-    private static BColor SampleGradient(IReadOnlyList<GradientStop> stops, double position)
-    {
-        if (position <= stops[0].Position)
-            return stops[0].Color;
-
-        for (int index = 1; index < stops.Count; index++)
-        {
-            GradientStop previous = stops[index - 1];
-            GradientStop current = stops[index];
-            if (position > current.Position)
-                continue;
-
-            double span = current.Position - previous.Position;
-            double t = span <= 0 ? 0 : (position - previous.Position) / span;
-            return Lerp(previous.Color, current.Color, t);
-        }
-
-        return stops[^1].Color;
-    }
-
-    private static BColor Lerp(BColor from, BColor to, double t)
-    {
-        double fromA = from.A / 255d;
-        double toA = to.A / 255d;
-        double alpha = fromA + ((toA - fromA) * t);
-        if (alpha <= 0)
-            return new BColor(0, 0, 0, 0);
-
-        // Interpolate premultiplied, then un-premultiply: straight interpolation drags a fade to
-        // `transparent` (which is transparent *black*) through grey.
-        double r = ((from.R * fromA) + (((to.R * toA) - (from.R * fromA)) * t)) / alpha;
-        double g = ((from.G * fromA) + (((to.G * toA) - (from.G * fromA)) * t)) / alpha;
-        double b = ((from.B * fromA) + (((to.B * toA) - (from.B * fromA)) * t)) / alpha;
-
-        return new BColor(
-            (byte)Math.Clamp(Math.Round(r), 0, 255),
-            (byte)Math.Clamp(Math.Round(g), 0, 255),
-            (byte)Math.Clamp(Math.Round(b), 0, 255),
-            (byte)Math.Clamp(Math.Round(alpha * 255d), 0, 255));
-    }
-
-    /// <summary>
-    /// Enough bands that no seam is visible on a full-screen gradient, and few enough that a
-    /// pathological one cannot turn a frame into tens of thousands of fills.
-    /// </summary>
-    private const int MaxGradientBands = 256;
 
     private static void DrawLineFallback(BRenderList list, DrawLineItem item, double opacity)
     {

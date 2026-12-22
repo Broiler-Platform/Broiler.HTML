@@ -7,6 +7,7 @@ using Broiler.Layout.IR;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 
 namespace Broiler.HTML.Orchestration.IR;
 
@@ -29,41 +30,48 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         // take them, and then the same loop runs here on this thread. Deciding before anything is
         // drawn is the contract — a primitive blends against what is already on the surface, so
         // there is no way to start tiled and finish sequentially.
-        if (TileParallelReplay.TryReplay(list, g, CanReplayInTiles(list), Replay))
+        using var gradients = new GradientTileCache();
+        if (TileParallelReplay.TryReplay(list, g, CanReplayInTiles(list), (items, tile) => Replay(items, tile, gradients)))
             return;
 
-        Replay(list, g);
+        Replay(list, g, gradients);
     }
 
     /// <summary>
-    /// Whether every item in the list is one the surface draws without falling back to the compat
-    /// backend, which a replay's tile views share.
+    /// Whether the surface draws the whole list without falling back to the compat backend, which a
+    /// replay's tile views share.
     /// </summary>
     /// <remarks>
-    /// <b>One-sided by construction.</b> <see cref="IsRasterCompatibleItem"/> already answers "can
-    /// this item stay on the raster canvas" for the layer decision, and answers <c>false</c> for
-    /// anything it does not model — including every item type added since it was written. Reusing it
-    /// per <em>list</em> rather than per layer therefore gives a necessary condition for tiling that
-    /// errs towards the sequential replay, which is the direction an error has to point: a page that
-    /// could have been tiled and was not is slow, a page tiled when it should not have been has two
-    /// threads inside a backend that never agreed to it. Where the condition is not provably
-    /// sufficient is per-call rather than per-item, and
-    /// <see cref="TileParallelReplay.CompatFallbacks"/> is what counts that gap.
+    /// The raster canvas draws every kind of item the walker emits. The one thing it refuses is a
+    /// transform it cannot place (<see cref="IsPlaceable"/>): such content goes to the compat backend, and
+    /// two threads must not meet inside a backend that never agreed to it. What else can fall back is a
+    /// matter of the call rather than the item — a run in a font without outlines — and
+    /// <see cref="TileParallelReplay.CompatFallbacks"/> counts it.
     /// </remarks>
     private static bool CanReplayInTiles(DisplayList list)
     {
         for (int index = 0; index < list.Items.Count; index++)
         {
-            if (!IsRasterCompatibleItem(list.Items[index]))
+            if (list.Items[index] is TransformItem transform && !IsPlaceable(transform))
                 return false;
         }
 
         return true;
     }
 
-    private static void Replay(DisplayList list, BGraphics g)
+    /// <summary>
+    /// Whether the raster canvas can place a transform's content: by its own scale and offset per axis, or
+    /// by resampling it through the inverse of the matrix, which a matrix that flattens its content onto a
+    /// line does not have.
+    /// </summary>
+    private static bool IsPlaceable(TransformItem item) =>
+        AffineLayerMap.IsAxisAligned(item.Matrix)
+        || AffineLayerMap.TryCreate(item.Matrix, item.OriginX, item.OriginY, 1f, 1f, 0f, 0f, out _);
+
+    private static void Replay(DisplayList list, BGraphics g, GradientTileCache gradients)
     {
         var culler = g as IBoundsCullingSurface;
+        var clips = new Stack<ClipItem>();
 
         for (int index = 0; index < list.Items.Count; index++)
         {
@@ -77,10 +85,11 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                     RenderFillRect(g, fill);
                     break;
                 case DrawBorderItem border:
-                    RenderDrawBorder(g, border);
+                    if (g is not IRoundBorderSurface { CanFillRings: true } surface || !TryRenderRoundBorder(surface, border, clips))
+                        RenderDrawBorder(g, border);
                     break;
                 case DrawTextItem text:
-                    RenderDrawText(g, text);
+                    RenderDrawText(g, text, gradients);
                     break;
                 case DrawImageItem image:
                     RenderDrawImage(g, image);
@@ -89,7 +98,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                     RenderDrawTiledImage(g, tiled);
                     break;
                 case DrawTiledGradientItem tiledGrad:
-                    RenderDrawTiledGradient(g, tiledGrad);
+                    RenderDrawTiledGradient(g, tiledGrad, gradients);
                     break;
                 case DrawLineItem line:
                     RenderDrawLine(g, line);
@@ -113,6 +122,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                     RenderSvgPolyline(g, svgPolyline);
                     break;
                 case ClipItem clip:
+                    clips.Push(clip);
                     if (clip.Polygon is { Length: >= 3 } polygon)
                         g.PushClipPolygon(polygon, clip.ClipRect);
                     else if (clip.CornerNw > 0 || clip.CornerNe > 0 || clip.CornerSe > 0 || clip.CornerSw > 0)
@@ -126,24 +136,25 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                         g.PushClip(clip.ClipRect);
                     break;
                 case RestoreItem:
+                    clips.TryPop(out _);
                     g.PopClip();
                     break;
                 case OpacityItem opacityItem:
-                    g.HintNextLayerCanUseRaster(IsRasterCompatibleOpacityLayer(list.Items, index));
+                    g.HintNextLayerCanUseRaster(true);
                     g.SaveOpacityLayer(opacityItem.Opacity);
                     break;
                 case RestoreOpacityItem:
                     g.RestoreOpacityLayer();
                     break;
                 case BlendModeItem blendItem:
-                    g.HintNextLayerCanUseRaster(IsRasterCompatibleBlendLayer(list.Items, index, blendItem.Mode));
+                    g.HintNextLayerCanUseRaster(true);
                     g.SaveBlendLayer(blendItem.Mode);
                     break;
                 case RestoreBlendModeItem:
                     g.RestoreBlendLayer();
                     break;
                 case FilterItem filterItem:
-                    g.HintNextLayerCanUseRaster(IsRasterCompatibleFilterLayer(list.Items, index));
+                    g.HintNextLayerCanUseRaster(true);
                     g.SaveFilterLayer(filterItem.Filter);
                     break;
                 case RestoreFilterItem:
@@ -188,7 +199,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
     private static bool IsCulled(IBoundsCullingSurface surface, DisplayItem item) => item switch
     {
         FillRectItem => surface.IsCulled(item.Bounds),
-        DrawBorderItem => surface.IsCulled(Inflate(item.Bounds, 1f)),
+        DrawBorderItem border => surface.IsCulled(Inflate(border.Bounds, BorderReach(border.Widths))),
         DrawImageItem image => surface.IsCulled(image.DestRect),
         DrawTiledImageItem tiled => surface.IsCulled(tiled.FillRect),
         DrawTiledGradientItem gradient => surface.IsCulled(gradient.FillRect),
@@ -217,114 +228,19 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         _ => false,
     };
 
+    /// <summary>
+    /// How far a border can draw outside its box: dashes and dots have round ends, which reach half the
+    /// side's width past the corner.
+    /// </summary>
+    private static float BorderReach(BoxEdges widths) =>
+        (float)(Math.Max(Math.Max(widths.Top, widths.Bottom), Math.Max(widths.Left, widths.Right)) / 2d) + 1f;
+
     private static RectangleF Inflate(RectangleF rect, float margin)
     {
         margin = Math.Max(0f, margin);
         return RectangleF.FromLTRB(
             rect.Left - margin, rect.Top - margin, rect.Right + margin, rect.Bottom + margin);
     }
-
-    private static bool IsRasterCompatibleOpacityLayer(IReadOnlyList<DisplayItem> items, int startIndex) =>
-        IsRasterCompatibleLayer(items, startIndex, typeof(OpacityItem), typeof(RestoreOpacityItem));
-
-    private static bool IsRasterCompatibleBlendLayer(IReadOnlyList<DisplayItem> items, int startIndex, string? blendMode) =>
-        IsRasterBlendModeSupported(blendMode)
-        && IsRasterCompatibleLayer(items, startIndex, typeof(BlendModeItem), typeof(RestoreBlendModeItem));
-
-    private static bool IsRasterCompatibleFilterLayer(IReadOnlyList<DisplayItem> items, int startIndex) =>
-        IsRasterCompatibleLayer(items, startIndex, typeof(FilterItem), typeof(RestoreFilterItem));
-
-    private static bool IsRasterCompatibleLayer(
-        IReadOnlyList<DisplayItem> items,
-        int startIndex,
-        Type openType,
-        Type closeType)
-    {
-        int depth = 0;
-        for (int index = startIndex + 1; index < items.Count; index++)
-        {
-            var item = items[index];
-            var itemType = item.GetType();
-            if (itemType == openType)
-            {
-                depth++;
-                continue;
-            }
-
-            if (itemType == closeType)
-            {
-                if (depth == 0)
-                    return true;
-
-                depth--;
-                continue;
-            }
-
-            if (!IsRasterCompatibleItem(item))
-                return false;
-        }
-
-        return false;
-    }
-
-    private static bool IsRasterCompatibleItem(DisplayItem item) => item switch
-    {
-        FillRectItem => true,
-        DrawBorderItem border => IsRasterCompatibleBorder(border),
-        DrawImageItem => true,
-        DrawTiledImageItem => true,
-        DrawTiledGradientItem => true,
-        DrawLineItem => true,
-        DrawSvgRectItem => true,
-        DrawSvgEllipseItem => true,
-        DrawSvgLineItem => true,
-        ClipItem => true,
-        RestoreItem => true,
-        OpacityItem => true,
-        RestoreOpacityItem => true,
-        BlendModeItem blend => IsRasterBlendModeSupported(blend.Mode),
-        RestoreBlendModeItem => true,
-        FilterItem => true,
-        RestoreFilterItem => true,
-        TransformItem => false,
-        RestoreTransformItem => false,
-        // Text renders on the raster canvas via the text shaper (the same path all
-        // non-layer text already uses, with a compat fallback inside DrawString), so a
-        // text-bearing opacity/blend layer can stay on the raster path. Marking it
-        // non-raster forced the whole layer onto the compat backend, which is a stub in
-        // the image renderer — so any element with `0 < opacity < 1` and text (or an SVG
-        // text) vanished entirely, background and all (css-view-transitions capture family).
-        DrawTextItem => true,
-        DrawSvgTextItem => true,
-        _ => false,
-    };
-
-    private static bool IsRasterCompatibleBorder(DrawBorderItem item)
-    {
-        var widths = item.Widths;
-        return IsRasterCompatibleBorderSide(widths.Top, item.TopColor, item.TopStyle)
-            && IsRasterCompatibleBorderSide(widths.Right, item.RightColor, item.RightStyle)
-            && IsRasterCompatibleBorderSide(widths.Bottom, item.BottomColor, item.BottomStyle)
-            && IsRasterCompatibleBorderSide(widths.Left, item.LeftColor, item.LeftStyle);
-    }
-
-    private static bool IsRasterCompatibleBorderSide(double width, BColor color, string? style) =>
-        width <= 0
-        || color.A <= 0
-        || string.IsNullOrEmpty(style)
-        || style.Equals("solid", StringComparison.OrdinalIgnoreCase)
-        || style.Equals("double", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsRasterBlendModeSupported(string? blendMode) =>
-        string.IsNullOrEmpty(blendMode)
-        || blendMode.Equals("normal", StringComparison.OrdinalIgnoreCase)
-        || blendMode.Equals("multiply", StringComparison.OrdinalIgnoreCase)
-        || blendMode.Equals("screen", StringComparison.OrdinalIgnoreCase)
-        || blendMode.Equals("darken", StringComparison.OrdinalIgnoreCase)
-        || blendMode.Equals("lighten", StringComparison.OrdinalIgnoreCase)
-        || blendMode.Equals("overlay", StringComparison.OrdinalIgnoreCase)
-        || blendMode.Equals("difference", StringComparison.OrdinalIgnoreCase)
-        || blendMode.Equals("plus-lighter", StringComparison.OrdinalIgnoreCase);
 
     private static void RenderFillRect(BGraphics g, FillRectItem item)
     {
@@ -338,6 +254,57 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         // element edges (e.g. (231,231,231) vs (255,255,255)).
         g.DrawRectangle(brush, item.Bounds.X, item.Bounds.Y, item.Bounds.Width, item.Bounds.Height);
     }
+
+    /// <summary>
+    /// Draws a border with round corners, inside and out. Returns <see langword="false"/> for one without, which is left to
+    /// <see cref="RenderDrawBorder"/>.
+    /// </summary>
+    private static bool TryRenderRoundBorder(IRoundBorderSurface surface, DrawBorderItem item, Stack<ClipItem> clips)
+    {
+        if (item is { CornerNw: <= 0, CornerNe: <= 0, CornerSe: <= 0, CornerSw: <= 0 })
+            return false;
+
+        var outer = RoundBox.Of(item, clips.FirstOrDefault(static clip => RoundBox.Of(clip).IsRound));
+        if (!outer.IsRound)
+            return false;
+
+        var widths = item.Widths;
+        var inner = outer.Inset(widths);
+        FillSides(outer, inner, static (style, width) => IsBorderStyleVisible(style) && !IsDouble(style, width) && style is not ("dashed" or "dotted"));
+
+        var line = new BoxEdges(DoubleLine(widths.Top), DoubleLine(widths.Right), DoubleLine(widths.Bottom), DoubleLine(widths.Left));
+        var rest = new BoxEdges(widths.Top - line.Top, widths.Right - line.Right, widths.Bottom - line.Bottom, widths.Left - line.Left);
+        FillSides(outer, outer.Inset(line), IsDouble);
+        FillSides(outer.Inset(rest), inner, IsDouble);
+
+        // Sides of the same width and style share their dashes, which run on around the corner.
+        foreach (var (pattern, width) in new[] { (item.TopStyle, widths.Top), (item.RightStyle, widths.Right), (item.BottomStyle, widths.Bottom), (item.LeftStyle, widths.Left) }.Distinct())
+        {
+            if (pattern is "dashed" or "dotted" && width > 0)
+                FillSides(outer, inner, (style, own) => style == pattern && own == width, new RingDashes((float)width, pattern == "dotted"));
+        }
+
+        return true;
+
+        // One that is too thin for two lines with a gap is solid.
+        static bool IsDouble(string style, double width) => style == "double" && width >= 3;
+
+        void FillSides(RoundBox from, RoundBox to, Func<string, double, bool> isMeant, RingDashes? dashes = null)
+        {
+            var top = isMeant(item.TopStyle, widths.Top) ? item.TopColor : BColor.Empty;
+            var right = isMeant(item.RightStyle, widths.Right) ? item.RightColor : BColor.Empty;
+            var bottom = isMeant(item.BottomStyle, widths.Bottom) ? item.BottomColor : BColor.Empty;
+            var left = isMeant(item.LeftStyle, widths.Left) ? item.LeftColor : BColor.Empty;
+            if (top.A > 0 || right.A > 0 || bottom.A > 0 || left.A > 0)
+                surface.FillRing(from, to, new RoundBorder(outer.Rect, inner.Rect, top, right, bottom, left), dashes);
+        }
+    }
+
+    /// <summary>
+    /// The width of each of the two lines of a double border. Browsers round a third of it: 25 gives 8 and 8 with 9 between
+    /// them, and 5 gives 2 and 2 with 1. A side without a border has no lines.
+    /// </summary>
+    internal static float DoubleLine(double width) => width <= 0 ? 0f : (float)Math.Max(1d, Math.Floor((width + 1d) / 3d));
 
     private static void RenderDrawBorder(BGraphics g, DrawBorderItem item)
     {
@@ -555,11 +522,10 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
             (float)Math.Round(item.Bounds.Right) - (float)Math.Round(item.Bounds.X),
             (float)Math.Round(item.Bounds.Bottom) - (float)Math.Round(item.Bounds.Y));
         var widths = item.Widths;
-        // Use Math.Floor to match browser integer rounding: 25px -> 8px stripes, 9px gap.
-        float topLine = (float)Math.Max(1d, Math.Floor(widths.Top / 3d));
-        float rightLine = (float)Math.Max(1d, Math.Floor(widths.Right / 3d));
-        float bottomLine = (float)Math.Max(1d, Math.Floor(widths.Bottom / 3d));
-        float leftLine = (float)Math.Max(1d, Math.Floor(widths.Left / 3d));
+        float topLine = DoubleLine(widths.Top);
+        float rightLine = DoubleLine(widths.Right);
+        float bottomLine = DoubleLine(widths.Bottom);
+        float leftLine = DoubleLine(widths.Left);
         using var brush = g.GetSolidBrush(side switch
         {
             Border.Top => item.TopColor,
@@ -618,7 +584,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         }
     }
 
-    private static void RenderDrawText(BGraphics g, DrawTextItem item)
+    private static void RenderDrawText(BGraphics g, DrawTextItem item, GradientTileCache gradients)
     {
         if (string.IsNullOrEmpty(item.Text))
             return;
@@ -627,6 +593,21 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         {
             var origin = item.Origin;
             var size = new SizeF(item.Bounds.Width, item.Bounds.Height);
+
+            // Its background lies behind all of the text, the shadow included.
+            if (item.GradientStops is TextBackground filling && g is ITextFillSurface surface)
+            {
+                VerticalGlyphContext.RotationDeg = item.GlyphRotationDeg;
+                try
+                {
+                    var background = new DisplayList { Items = filling.Items };
+                    surface.FillString(item.Text, font, origin, size, item.IsRtl, () => Replay(background, g, gradients));
+                }
+                finally
+                {
+                    VerticalGlyphContext.RotationDeg = 0f;
+                }
+            }
 
             // Draw text shadow first (behind the actual text)
             if (!item.TextShadowColor.IsEmpty &&
@@ -638,7 +619,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                 g.DrawString(item.Text, font, item.TextShadowColor, shadowOrigin, size, item.IsRtl);
             }
 
-            if (item.GradientStops != null && item.GradientStops.Count > 0)
+            if (item.GradientStops is { Count: > 0 } and not TextBackground)
             {
                 var (colors, positions) = ExpandGradientStops(item.GradientStops, item.GradientInterpolationSpace);
                 var gradientBounds = item.GradientBounds == RectangleF.Empty ? item.Bounds : item.GradientBounds;
@@ -871,72 +852,58 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         g.DrawImage(image, visibleDest, visibleSrc);
     }
 
-    private static void RenderDrawTiledGradient(BGraphics g, DrawTiledGradientItem item)
+    private static void RenderDrawTiledGradient(BGraphics g, DrawTiledGradientItem item, GradientTileCache gradients)
     {
-        int tileW = (int)Math.Max(1, item.TileWidth);
-        int tileH = (int)Math.Max(1, item.TileHeight);
-        var fill = item.FillRect;
-        var origin = item.TileOrigin;
-
-        if (item.Stops == null || item.Stops.Count == 0)
-        {
+        if (item.Stops is not { Count: > 0 } stops)
             return; // No stops to render.
-        }
 
-        var (colors, positions) = ExpandGradientStops(item.Stops, item.InterpolationSpace);
+        // Along an axis on which it does not repeat, a gradient fills no more than its tile.
+        var fill = item.FillRect;
+        var tile = new RectangleF(item.TileOrigin, new SizeF(Math.Max(1f, item.TileWidth), Math.Max(1f, item.TileHeight)));
+        if (item.Repeat is "no-repeat" or "repeat-y")
+            fill.Intersect(tile with { Y = fill.Y, Height = fill.Height });
+        if (item.Repeat is "no-repeat" or "repeat-x")
+            fill.Intersect(tile with { X = fill.X, Width = fill.Width });
 
-        using var tileImage = item.IsConic
-            ? g.CreateConicGradientTile(tileW, tileH, colors, positions, item.CenterX, item.CenterY, item.FromAngle)
-            : item.IsRadial
-                ? g.CreateRadialGradientTile(tileW, tileH, colors, positions, item.CenterX, item.CenterY)
-                : g.CreateLinearGradientTile(tileW, tileH, colors, positions, item.Angle);
-        if (tileImage == null)
+        // The image has whole pixels, but the next tile begins where this one really ends. Tiles cut to whole pixels
+        // drift apart from the boxes they belong to, and one that fills a box leaves a line of the next at its edge.
+        var image = gradients.Get(item, tile.Size, () => CreateGradientTile(g, item, stops, tile.Size), out bool isKept);
+        if (image == null)
             return;
 
-        var srcRect = new RectangleF(0, 0, tileW, tileH);
-
-        // Clip to the element's fill area.
-        var clip = fill;
-        clip.Intersect(g.GetClip());
-        g.PushClip(clip);
-
-        switch (item.Repeat)
-        {
-            case "no-repeat":
-                g.DrawImage(tileImage, new RectangleF(origin.X, origin.Y, tileW, tileH), srcRect);
-                break;
-            case "repeat-x":
-            {
-                float ox = origin.X;
-                while (ox > fill.X) ox -= tileW;
-                using var brush = g.GetTextureBrush(tileImage, srcRect, new PointF(ox, origin.Y));
-                g.DrawRectangle(brush, fill.X, origin.Y, fill.Width, tileH);
-                break;
-            }
-            case "repeat-y":
-            {
-                float oy = origin.Y;
-                while (oy > fill.Y) oy -= tileH;
-                using var brush = g.GetTextureBrush(tileImage, srcRect, new PointF(origin.X, oy));
-                g.DrawRectangle(brush, origin.X, fill.Y, tileW, fill.Height);
-                break;
-            }
-            default: // "repeat"
-            {
-                float ox = origin.X;
-                while (ox > fill.X) ox -= tileW;
-                float oy = origin.Y;
-                while (oy > fill.Y) oy -= tileH;
-                using var brush = g.GetTextureBrush(tileImage, srcRect, new PointF(ox, oy));
-                g.DrawRectangle(brush, fill.X, fill.Y, fill.Width, fill.Height);
-                break;
-            }
-        }
-
+        using var ownImage = isKept ? null : image;
+        g.PushClip(RectangleF.Intersect(fill, g.GetClip()));
+        using (var brush = g.GetTextureBrush(image, new RectangleF(PointF.Empty, tile.Size), tile.Location))
+            g.DrawRectangle(brush, fill.X, fill.Y, fill.Width, fill.Height);
         g.PopClip();
     }
 
-    private static (BColor[] colors, float[] positions) ExpandGradientStops(IReadOnlyList<GradientStop> stops, string interpolationSpace)
+    /// <summary>
+    /// The image of a gradient's tile: as many whole pixels as it touches, each in the colour the gradient has there.
+    /// </summary>
+    private static BImage? CreateGradientTile(BGraphics g, DrawTiledGradientItem item, IReadOnlyList<GradientStop> stops, SizeF tile)
+    {
+        var (width, height) = GradientTileCache.PixelsOf(tile);
+        var (colors, positions) = ExpandGradientStops(stops, item.InterpolationSpace);
+        float centerX = item.CenterX * tile.Width / width;
+        float centerY = item.CenterY * tile.Height / height;
+        if (stops is RadialGradientStops { Radii: var radii } && g is IRadialGradientSurface surface)
+            return surface.CreateRadialGradientTile(width, height, colors, positions, centerX, centerY, radii);
+        if (item.IsConic)
+            return g.CreateConicGradientTile(width, height, colors, positions, centerX, centerY, item.FromAngle);
+        if (item.IsRadial)
+            return g.CreateRadialGradientTile(width, height, colors, positions, centerX, centerY);
+
+        if (tile.Width != width || tile.Height != height)
+            positions = PaintWalker.MoveToLineOf(new RectangleF(0f, 0f, width, height), new RectangleF(PointF.Empty, tile), positions, item.Angle);
+        return g.CreateLinearGradientTile(width, height, colors, positions, item.Angle);
+    }
+
+    /// <summary>
+    /// The stops of a gradient for the canvas, which mixes the colours between them in sRGB. Those of a gradient
+    /// in another colour space get steps between them that follow it.
+    /// </summary>
+    internal static (BColor[] colors, float[] positions) ExpandGradientStops(IReadOnlyList<GradientStop> stops, string interpolationSpace)
     {
         if (stops.Count == 0)
             return ([], []);
@@ -977,33 +944,40 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         return (expandedColors.ToArray(), expandedPositions.ToArray());
     }
 
-    private static BColor InterpolateColor(BColor start, BColor end, float t, string interpolationSpace)
+    /// <summary>
+    /// The colour between two stops of a gradient, mixed in its colour space. All but the hue counts as much as
+    /// its stop is opaque (CSS Color 4 §12.3), as in the canvas, which mixes the stops this leaves.
+    /// </summary>
+    internal static BColor InterpolateColor(BColor start, BColor end, float t, string interpolationSpace)
     {
+        double alpha = Lerp(start.A, end.A, t);
+        double share = start.A == end.A || alpha <= 0d ? t : end.A * t / alpha;
+
         if (interpolationSpace.Equals("hsl", StringComparison.OrdinalIgnoreCase))
         {
             var startHsl = RgbToHsl(start);
             var endHsl = RgbToHsl(end);
-            double h = InterpolateHue(startHsl.h, endHsl.h, t);
-            double s = Lerp(startHsl.s, endHsl.s, t);
-            double l = Lerp(startHsl.l, endHsl.l, t);
-            return HslToRgb(h, s, l, Lerp(start.A, end.A, t));
+            double h = InterpolateHue(startHsl.h, startHsl.s, endHsl.h, endHsl.s, t);
+            double s = Lerp(startHsl.s, endHsl.s, share);
+            double l = Lerp(startHsl.l, endHsl.l, share);
+            return HslToRgb(h, s, l, alpha);
         }
 
         if (interpolationSpace.Equals("oklch", StringComparison.OrdinalIgnoreCase))
         {
             var startLch = RgbToOklch(start);
             var endLch = RgbToOklch(end);
-            double l = Lerp(startLch.l, endLch.l, t);
-            double c = Lerp(startLch.c, endLch.c, t);
-            double h = InterpolateHue(startLch.h, endLch.h, t);
-            return OklchToRgb(l, c, h, Lerp(start.A, end.A, t));
+            double l = Lerp(startLch.l, endLch.l, share);
+            double c = Lerp(startLch.c, endLch.c, share);
+            double h = InterpolateHue(startLch.h, startLch.c, endLch.h, endLch.c, t);
+            return OklchToRgb(l, c, h, alpha);
         }
 
         return BColor.FromArgb(
-            ClampByte(Lerp(start.A, end.A, t)),
-            ClampByte(Lerp(start.R, end.R, t)),
-            ClampByte(Lerp(start.G, end.G, t)),
-            ClampByte(Lerp(start.B, end.B, t)));
+            ClampByte(alpha),
+            ClampByte(Lerp(start.R, end.R, share)),
+            ClampByte(Lerp(start.G, end.G, share)),
+            ClampByte(Lerp(start.B, end.B, share)));
     }
 
     private static (double h, double s, double l) RgbToHsl(BColor color)
@@ -1115,8 +1089,19 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         return channel <= 0.0031308d ? channel * 12.92d : 1.055d * Math.Pow(channel, 1d / 2.4d) - 0.055d;
     }
 
-    private static double InterpolateHue(double start, double end, double t)
+    /// <summary>
+    /// The hue between two, the shorter way round. White, black and every grey have none, and neither has
+    /// <c>transparent</c>: one of those takes the other's (CSS Color 4 §12.2), where the number the
+    /// conversion gives it would lead white to blue through green.
+    /// </summary>
+    private static double InterpolateHue(double start, double startChroma, double end, double endChroma, double t)
     {
+        const double noChroma = 4e-6; // CSS Color 4 §9.2 has it so for oklch, to allow for rounding.
+        if (startChroma <= noChroma)
+            return end;
+        if (endChroma <= noChroma)
+            return start;
+
         double delta = ((end - start + 540d) % 360d) - 180d;
         double hue = (start + delta * t) % 360d;
         return hue < 0 ? hue + 360d : hue;

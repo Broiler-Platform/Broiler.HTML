@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
+using System.Drawing;
+using Broiler.Graphics.Color;
 using Broiler.HTML.Core.Entities;
 using Broiler.HTML.Image;
+using Broiler.Media.Image;
 using Broiler.Net.Http;
 
 [assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]
@@ -87,6 +90,19 @@ internal static class TestContent
     public static readonly byte[] Png = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==");
 
+    /// <summary>The data URL of a picture of 20 by 10 pixels, each in a colour of its own unless they are given one.</summary>
+    public static string Picture(BColor? colour = null)
+    {
+        using var bitmap = new BBitmap(20, 10);
+        for (int y = 0; y < 10; y++)
+        {
+            for (int x = 0; x < 20; x++)
+                bitmap.SetPixel(x, y, colour ?? new BColor((byte)(x * 12), (byte)(y * 25), 200));
+        }
+
+        return "data:image/png;base64," + Convert.ToBase64String(bitmap.Encode(ImageEncodeFormat.Png));
+    }
+
     /// <summary>Bytes served as a font. The renderer's parser rejects them, which a load through the network does not see.</summary>
     public static readonly byte[] Font = "wOF2 not really a font"u8.ToArray();
 
@@ -121,6 +137,30 @@ internal static class TestContent
         }
 
         return errors;
+    }
+
+    /// <summary>The picture of a page with this body on white, scrolled down by some pixels.</summary>
+    public static BBitmap Paint(string body, int width, int height, float scroll = 0)
+    {
+        using var container = TiledPaint.Lay(body, width, height);
+        container.ScrollOffset = new PointF(0, -scroll);
+        var bitmap = new BBitmap(width, height);
+        bitmap.Clear(BColor.White);
+        container.PerformPaint(bitmap, new RectangleF(0, 0, width, height));
+        return bitmap;
+    }
+
+    /// <summary>Two pictures of one size have the same colours, or colours no further apart than the tolerance.</summary>
+    public static void AssertSame(BBitmap expected, BBitmap actual, int tolerance = 0)
+    {
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                if (WindowPaint.Difference(expected.GetPixel(x, y), actual.GetPixel(x, y)) > tolerance)
+                    Assert.Fail($"({x}, {y}) is {actual.GetPixel(x, y)} instead of {expected.GetPixel(x, y)}.");
+            }
+        }
     }
 
     /// <summary>Stores the profile cookie the way a real one arrives: on a top-level navigation response.</summary>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Globalization;
 using Broiler.CSS;
 using Broiler.Graphics;
@@ -15,68 +16,336 @@ namespace Broiler.HTML.Orchestration.IR;
 // Split out of PaintWalker.cs for size.
 internal static partial class PaintWalker
 {
-    private static void EmitBackground(Fragment fragment, List<DisplayItem> items)
+    /// <summary>
+    /// One image of a background, a gradient or a picture, and how it is laid (CSS Backgrounds 3 §3).
+    /// </summary>
+    /// <param name="Gradient">The gradient function, or <see langword="null"/> for a picture.</param>
+    private sealed record BackgroundLayer(
+        string? Gradient, BImage? Picture, string Repeat, string Attachment, string Position, string Size, string Origin,
+        string Clip, string BlendMode)
+    {
+        public bool Blends => !BlendMode.Equals("normal", StringComparison.OrdinalIgnoreCase);
+
+        public bool IsClippedToText => Clip.Equals("text", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// The images of a fragment's background in the order they are painted: the one named last lies at the bottom.
+    /// A property with fewer values than there are images starts over with its first. A picture that has not been
+    /// loaded has no layer.
+    /// </summary>
+    private static List<BackgroundLayer> BackgroundLayersOf(Fragment fragment)
     {
         var style = fragment.Style;
+        if (!HasBackgroundImage(style))
+            return [];
 
-        // CSS Backgrounds Level 4: background-clip:text — the background colour
-        // is not painted normally; it is applied through text shapes instead.
-        if (string.Equals(style.BackgroundClip, "text", StringComparison.OrdinalIgnoreCase))
+        var images = SplitOnTopLevelCommas(style.BackgroundImage);
+        var pictures = NormalizeBackgroundImageHandles(fragment.BackgroundImageHandle, images.Count);
+        var repeats = ValuesOf(style.BackgroundRepeat, "repeat");
+        var attachments = ValuesOf(style.BackgroundAttachment, "scroll");
+        var positions = ValuesOf(style.BackgroundPosition, "0% 0%");
+        var sizes = ValuesOf(style.BackgroundSize, "auto");
+        var origins = ValuesOf(style.BackgroundOrigin, "padding-box");
+        var clips = ValuesOf(style.BackgroundClip, "border-box");
+        var blendModes = ValuesOf(style.BackgroundBlendMode, "normal");
+
+        var layers = new List<BackgroundLayer>(images.Count);
+        for (int i = images.Count - 1; i >= 0; i--)
+        {
+            string image = images[i].Trim();
+            string? gradient = IsGradient(image) ? image : null;
+            var picture = gradient is null ? pictures[i] as BImage : null;
+            if (gradient is null && picture is null)
+                continue;
+
+            layers.Add(new BackgroundLayer(
+                gradient,
+                picture,
+                Repeat: repeats[i % repeats.Count],
+                Attachment: attachments[i % attachments.Count],
+                Position: positions[i % positions.Count],
+                Size: sizes[i % sizes.Count],
+                Origin: origins[i % origins.Count],
+                Clip: clips[i % clips.Count],
+                BlendMode: blendModes[i % blendModes.Count]));
+        }
+
+        // With no colour, the one at the bottom has nothing to blend with.
+        if (layers.Count > 0 && BackgroundColorOf(style).A == 0)
+            layers[0] = layers[0] with { BlendMode = "normal" };
+
+        return layers;
+    }
+
+    /// <summary>The values of a property that has one for each image of a background: at least one.</summary>
+    private static IReadOnlyList<string> ValuesOf(string? list, string initial)
+    {
+        if (string.IsNullOrEmpty(list))
+            return [initial];
+
+        // None of these is a function with commas of its own, unless it is one of several values.
+        return list.Contains(',') ? SplitOnTopLevelCommas(list).ConvertAll(static value => value.Trim()) : [list.Trim()];
+    }
+
+    /// <summary>Whether an element names any background image, also one that cannot be shown.</summary>
+    /// <remarks>The list is taken apart only if it has to be: a picture in it may be a data URL of a megabyte.</remarks>
+    private static bool HasBackgroundImage(ComputedStyle style) =>
+        !string.IsNullOrEmpty(style.BackgroundImage)
+        && !style.BackgroundImage.Equals("none", StringComparison.OrdinalIgnoreCase)
+        && (!style.BackgroundImage.StartsWith("none", StringComparison.OrdinalIgnoreCase)
+            || SplitOnTopLevelCommas(style.BackgroundImage).Exists(static image => !image.Trim().Equals("none", StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>Whether a value is a gradient function rather than, say, the URL of a picture of one.</summary>
+    private static bool IsGradient(string image)
+    {
+        int parenthesis = image.IndexOf('(');
+        return parenthesis > 0 && image.AsSpan(0, parenthesis).EndsWith("gradient", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The colour below the images of a background. It may be transparent.</summary>
+    private static BColor BackgroundColorOf(ComputedStyle style) =>
+        style.ActualBackgroundColor.A > 0 ? style.ActualBackgroundColor : style.ActualBackgroundGradient;
+
+    /// <summary>
+    /// The box that the colour of a background is clipped to: that of the image at the bottom, be it <c>none</c>
+    /// (CSS Backgrounds 3 on <c>background-color</c>). Values for images that there are not have no meaning.
+    /// </summary>
+    private static string BackgroundColorClipOf(ComputedStyle style)
+    {
+        var clips = ValuesOf(style.BackgroundClip, "border-box");
+        if (clips.Count == 1 || clips.Distinct().Count() == 1)
+            return clips[0];
+
+        // The images have to be counted only where it matters which one it is.
+        int images = SplitOnTopLevelCommas(style.BackgroundImage ?? "").Count;
+        return clips[(Math.Max(1, images) - 1) % clips.Count];
+    }
+
+    /// <summary>Emits a fragment's background: its colour, and its images on top of that.</summary>
+    /// <param name="throughText">
+    /// Whether this is for the text to show (<see cref="TextBackgroundOf"/>). What is clipped to the text is painted
+    /// there and only there.
+    /// </param>
+    private static void EmitBackground(Fragment fragment, List<DisplayItem> items, RectangleF viewport, bool throughText = false)
+    {
+        if (!HasBackgroundImage(fragment.Style))
+        {
+            EmitBackgroundColor(fragment, items, throughText);
+            return;
+        }
+
+        // Images blend with those below them and with the colour, not with the page behind the element (CSS
+        // Compositing 1 §6): a group of their own keeps them apart from it.
+        var layers = BackgroundLayersOf(fragment).FindAll(layer => layer.IsClippedToText == throughText);
+        bool blends = layers.Exists(static layer => layer.Blends);
+        if (blends)
+            items.Add(new BlendModeItem { Bounds = BoundsOf(fragment), Mode = "normal" });
+
+        EmitBackgroundColor(fragment, items, throughText);
+        EmitBackgroundImages(fragment, layers, items, viewport);
+        if (blends)
+            items.Add(new RestoreBlendModeItem { Bounds = BoundsOf(fragment) });
+    }
+
+    private static void EmitBackgroundImages(Fragment fragment, List<BackgroundLayer> layers, List<DisplayItem> items, RectangleF viewport)
+    {
+        float emSize = GetPositionEmSize(fragment.Style);
+        foreach (var part in BackgroundPartsOf(fragment))
+        {
+            foreach (var layer in layers)
+            {
+                var shape = BackgroundShapeOf(fragment, part, layer.Clip);
+                if (shape.Rect.Width <= 0 || shape.Rect.Height <= 0)
+                    continue;
+
+                var area = GetBackgroundPositioningAreaRect(part.Unbroken, fragment, layer.Origin);
+                if (layer.Attachment.Equals("local", StringComparison.OrdinalIgnoreCase))
+                    area = GetLocalBackgroundPositioningAreaRect(part.Rect, fragment, area);
+
+                // Inside a transformed box a fixed background behaves like any other.
+                if (!fragment.HasTransformAncestor)
+                    area = FixedToViewport(layer, area, viewport);
+
+                if (shape.IsRound)
+                    items.Add(shape.ToClip());
+
+                bool isBorderArea = layer.Clip.Equals("border-area", StringComparison.OrdinalIgnoreCase);
+
+                // Letters may lie over a border, and show what would be under it.
+                bool isBorderHiding = !layer.IsClippedToText && HidesWhatIsUnderBorder(fragment);
+                EmitBackgroundLayer(
+                    layer, shape, area, emSize, items,
+                    borderOf: isBorderArea ? fragment : null,
+                    hidingBorder: isBorderHiding ? (GetBackgroundPositioningAreaRect(part.Unbroken, fragment, "padding-box"), part.Unbroken) : null);
+
+                if (shape.IsRound)
+                    items.Add(new RestoreItem { Bounds = shape.Rect });
+            }
+        }
+    }
+
+    /// <summary>The area a layer is placed in: that of its box, unless it is fixed to the viewport.</summary>
+    private static RectangleF FixedToViewport(BackgroundLayer layer, RectangleF area, RectangleF viewport) =>
+        layer.Attachment.Equals("fixed", StringComparison.OrdinalIgnoreCase) && viewport.Width > 0 && viewport.Height > 0
+            ? viewport
+            : area;
+
+    /// <summary>
+    /// Emits one image of a background, sized and placed by its positioning <paramref name="area"/>, where it is to be
+    /// seen: in all of <paramref name="shape"/>, or only in the border around it (<c>background-clip: border-area</c>,
+    /// CSS Backgrounds 4) of the fragment <paramref name="borderOf"/>.
+    /// </summary>
+    /// <param name="hidingBorder">The inner and the outer edge of a border that hides what is under it.</param>
+    private static void EmitBackgroundLayer(
+        BackgroundLayer layer, RoundBox shape, RectangleF area, float emSize, List<DisplayItem> items, Fragment? borderOf = null,
+        (RectangleF Inner, RectangleF Outer)? hidingBorder = null)
+    {
+        var place = shape.Rect;
+        ResolveBackgroundSize(layer.Size, area.Size, layer.Picture, emSize, out float width, out float height);
+        if (width <= 0 || height <= 0)
+            return; // CSS Backgrounds 3 §3.9: an image sized to nothing is not displayed.
+
+        var tile = new SizeF(width, height);
+        var gradient = layer.Gradient is { } function ? ParseGradientFunction(function, tile, emSize) : null;
+        if (layer.Picture is null && gradient is not { Stops.Count: > 0 })
             return;
 
-        // Determine the set of rectangles to paint: per-line rects for inline elements,
-        // or the single fragment bounds for block elements.
-        var rects = GetPaintRects(fragment);
+        // `background-position` and `object-position` are the same <position> grammar, resolved by the same code.
+        var offset = CssPositionValue.Resolve(layer.Position, area.Size, tile, emSize);
+        var origin = new PointF(area.X + offset.X, area.Y + offset.Y);
 
-        foreach (var rect in rects)
+        // Where one tile holds all that a border leaves to be seen, a gradient goes on under the border. The next tile
+        // would shine through along the edge, if that lies within a pixel.
+        var first = new RectangleF(origin, tile);
+        if (gradient is not null && hidingBorder is { } border
+            && !first.Contains(place) && first.Contains(RectangleF.Inflate(border.Inner, -0.05f, -0.05f)))
         {
-            if (rect.Width <= 0 || rect.Height <= 0)
+            var larger = RectangleF.Union(first, border.Outer);
+            gradient.MoveTo(larger, first);
+            first = larger;
+        }
+
+        if (layer.Blends)
+            items.Add(new BlendModeItem { Bounds = place, Mode = layer.BlendMode });
+
+        if (borderOf is null)
+            EmitTiles(place);
+        else if (layer.Picture is { } picture && picture.TryGetUniformColor(out var color))
+            EmitBorderAreaBorder(shape, borderOf, items, color);
+        else
+            foreach (var strip in BorderStrips(place, borderOf.Border))
+                EmitTiles(strip);
+
+        if (layer.Blends)
+            items.Add(new RestoreBlendModeItem { Bounds = place });
+
+        void EmitTiles(RectangleF part)
+        {
+            if (gradient is null)
+            {
+                items.Add(new DrawTiledImageItem
+                {
+                    Bounds = part,
+                    ImageHandle = layer.Picture,
+                    SourceRect = RectangleF.Empty,
+                    FillRect = part,
+                    PositioningArea = area,
+                    TileOrigin = origin,
+                    Repeat = layer.Repeat,
+                    TileWidth = width,
+                    TileHeight = height,
+                });
+                return;
+            }
+
+            items.Add(new DrawTiledGradientItem
+            {
+                Bounds = part,
+                GradientFunction = layer.Gradient!,
+                TileWidth = first.Width,
+                TileHeight = first.Height,
+                FillRect = part,
+                TileOrigin = first.Location,
+                Repeat = layer.Repeat,
+                Stops = gradient.Stops,
+                Angle = gradient.Angle,
+                InterpolationSpace = gradient.InterpolationSpace,
+                IsRadial = gradient.IsRadial,
+                IsConic = gradient.IsConic,
+                CenterX = gradient.CenterX,
+                CenterY = gradient.CenterY,
+                FromAngle = gradient.FromAngle,
+            });
+        }
+    }
+
+    /// <summary>The sides of a border that have any width.</summary>
+    private static IEnumerable<RectangleF> BorderStrips(RectangleF box, BoxEdges border)
+    {
+        float left = (float)border.Left, top = (float)border.Top, right = (float)border.Right, bottom = (float)border.Bottom;
+        float between = box.Height - top - bottom;
+        RectangleF[] strips =
+        [
+            new(box.X, box.Y, box.Width, top),
+            new(box.X, box.Bottom - bottom, box.Width, bottom),
+            new(box.X, box.Y + top, left, between),
+            new(box.Right - right, box.Y + top, right, between),
+        ];
+        return strips.Where(static strip => strip.Width > 0 && strip.Height > 0);
+    }
+
+    /// <summary>Emits the colour of a fragment's background.</summary>
+    private static void EmitBackgroundColor(Fragment fragment, List<DisplayItem> items, bool throughText = false)
+    {
+        var style = fragment.Style;
+        var color = BackgroundColorOf(style);
+        if (color.A == 0)
+            return;
+
+        var effectiveBackgroundClip = BackgroundColorClipOf(style);
+        if (effectiveBackgroundClip.Equals("text", StringComparison.OrdinalIgnoreCase) != throughText)
+            return;
+
+        foreach (var part in BackgroundPartsOf(fragment))
+        {
+            var shape = BackgroundShapeOf(fragment, part, effectiveBackgroundClip);
+            if (shape.Rect.Width <= 0 || shape.Rect.Height <= 0)
                 continue;
 
-            // CSS Backgrounds §2.11.4: background-clip determines the painting area.
-            // Default is border-box; padding-box clips to inside borders;
-            // content-box clips to inside padding.
-            var effectiveBackgroundClip = GetEffectiveBackgroundClip(fragment, style.BackgroundClip);
-            var fillRect = GetBackgroundClipRect(rect, fragment, effectiveBackgroundClip);
-            if (fillRect.Width <= 0 || fillRect.Height <= 0)
-                continue;
-
-            BColor bgColor;
-            // Background gradient
-            if (style.ActualBackgroundGradient.A > 0 &&
-                style.ActualBackgroundGradient != style.ActualBackgroundColor)
-            {
-                bgColor = style.ActualBackgroundColor.A > 0
-                    ? style.ActualBackgroundColor
-                    : style.ActualBackgroundGradient;
-            }
-            else if (style.ActualBackgroundColor.A > 0)
-            {
-                bgColor = style.ActualBackgroundColor;
-            }
-            else
-            {
-                continue;
-            }
-
-            // CSS Backgrounds Level 4: background-clip: border-area — paint
-            // the background colour only within the border area (4 strips).
-            bool hasRoundedClip = TryCreateRoundedBackgroundClipItem(rect, fragment, effectiveBackgroundClip, out var roundedClip);
-            if (hasRoundedClip)
-                items.Add(roundedClip);
+            if (shape.IsRound)
+                items.Add(shape.ToClip());
 
             if (effectiveBackgroundClip.Equals("border-area", StringComparison.OrdinalIgnoreCase))
-            {
-                EmitBorderAreaBorder(rect, fragment, items, bgColor);
-            }
+                EmitBorderAreaBorder(shape, fragment, items, color);
             else
-            {
-                items.Add(new FillRectItem { Bounds = fillRect, Color = bgColor });
-            }
+                items.Add(new FillRectItem { Bounds = shape.Rect, Color = color });
 
-            if (hasRoundedClip)
-                items.Add(new RestoreItem { Bounds = fillRect });
+            if (shape.IsRound)
+                items.Add(new RestoreItem { Bounds = shape.Rect });
         }
+    }
+
+    /// <summary>
+    /// The shape that a background fills in a part of a box: that of the box which <c>background-clip</c> names, with its
+    /// round corners.
+    /// </summary>
+    /// <remarks>
+    /// Under an opaque border with round corners it ends in the middle. Where the edge of a corner covers only half a
+    /// pixel, the background would shine through the border there.
+    /// </remarks>
+    private static RoundBox BackgroundShapeOf(Fragment fragment, BoxPart part, string backgroundClip)
+    {
+        var shape = ShapeOf(fragment, part);
+        var border = part.Of(fragment.Border);
+        if (backgroundClip.Equals("padding-box", StringComparison.OrdinalIgnoreCase))
+            return shape.Inset(border);
+        if (backgroundClip.Equals("content-box", StringComparison.OrdinalIgnoreCase))
+            return shape.Inset(border).Inset(part.Of(fragment.Padding));
+
+        return shape.IsRound && backgroundClip.Equals("border-box", StringComparison.OrdinalIgnoreCase) && HidesWhatIsUnderBorder(fragment)
+            ? shape.Inset(part.Of(GetUsedBorder(fragment)), 0.5)
+            : shape;
     }
 
     /// <summary>
@@ -85,7 +354,7 @@ internal static partial class PaintWalker
     /// border painting so <c>hidden</c>, <c>dashed</c>, <c>dotted</c>, etc.
     /// match the corresponding WPT reference rendering.
     /// </summary>
-    private static void EmitBorderAreaBorder(RectangleF bounds, Fragment fragment, List<DisplayItem> items, BColor color)
+    private static void EmitBorderAreaBorder(RoundBox shape, Fragment fragment, List<DisplayItem> items, BColor color)
     {
         var style = fragment.Style;
         var border = fragment.Border;
@@ -99,7 +368,7 @@ internal static partial class PaintWalker
 
         items.Add(new DrawBorderItem
         {
-            Bounds = bounds,
+            Bounds = shape.Rect,
             Widths = border,
             TopColor = hasTop ? color : BColor.Empty,
             RightColor = hasRight ? color : BColor.Empty,
@@ -110,199 +379,11 @@ internal static partial class PaintWalker
             RightStyle = style.BorderRightStyle ?? "none",
             BottomStyle = style.BorderBottomStyle ?? "none",
             LeftStyle = style.BorderLeftStyle ?? "none",
-            CornerNw = style.ActualCornerNw,
-            CornerNe = style.ActualCornerNe,
-            CornerSe = style.ActualCornerSe,
-            CornerSw = style.ActualCornerSw,
+            CornerNw = shape.TopLeft.Width,
+            CornerNe = shape.TopRight.Width,
+            CornerSe = shape.BottomRight.Width,
+            CornerSw = shape.BottomLeft.Width,
         });
-    }
-
-    private static void EmitBackgroundImage(Fragment fragment, List<DisplayItem> items, RectangleF viewport = default)
-    {
-        // CSS Backgrounds Level 4: background-clip:text — background image
-        // is not painted normally (it is clipped to text shapes).
-        if (string.Equals(fragment.Style.BackgroundClip, "text", StringComparison.OrdinalIgnoreCase))
-            return;
-
-        // CSS3: handle gradient background layers even without a url-based image.
-        if (fragment.BackgroundImageHandle == null)
-        {
-            if (HasGradientBackgroundImage(fragment.Style.BackgroundImage))
-            {
-                EmitElementGradientLayers(fragment, items, viewport);
-            }
-            return;
-        }
-
-        var backgroundLayers = SplitOnTopLevelCommas(fragment.Style.BackgroundImage ?? "none");
-        if (backgroundLayers.Count == 0)
-            backgroundLayers.Add("none");
-
-        var repeats = SplitOnTopLevelCommas(fragment.Style.BackgroundRepeat ?? "repeat");
-        var attachments = SplitOnTopLevelCommas(fragment.Style.BackgroundAttachment ?? "scroll");
-        var positions = SplitOnTopLevelCommas(fragment.Style.BackgroundPosition ?? "0% 0%");
-        var sizes = SplitOnTopLevelCommas(fragment.Style.BackgroundSize ?? "auto");
-        var origins = SplitOnTopLevelCommas(fragment.Style.BackgroundOrigin ?? "padding-box");
-        var clips = SplitOnTopLevelCommas(fragment.Style.BackgroundClip ?? "border-box");
-        var layerHandles = NormalizeBackgroundImageHandles(fragment.BackgroundImageHandle, backgroundLayers.Count);
-
-        // Use GetPaintRects to handle inline elements (which may have zero
-        // Size but non-empty InlineRects from per-line-box layout).
-        var rects = GetPaintRects(fragment);
-
-        foreach (var bounds in rects)
-        {
-            if (bounds.Width <= 0 || bounds.Height <= 0)
-                continue;
-
-            for (int i = backgroundLayers.Count - 1; i >= 0; i--)
-            {
-                var layerValue = backgroundLayers[i].Trim();
-                if (string.IsNullOrEmpty(layerValue)
-                    || layerValue.Equals("none", StringComparison.OrdinalIgnoreCase)
-                    || layerValue.Contains("gradient(", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                EmitBackgroundImageLayer(
-                    fragment,
-                    bounds,
-                    layerHandles[i],
-                    repeats.Count > 0 ? repeats[i % repeats.Count].Trim() : "repeat",
-                    attachments.Count > 0 ? attachments[i % attachments.Count].Trim() : "scroll",
-                    positions.Count > 0 ? positions[i % positions.Count].Trim() : "0% 0%",
-                    sizes.Count > 0 ? sizes[i % sizes.Count].Trim() : "auto",
-                    origins.Count > 0 ? origins[i % origins.Count].Trim() : "padding-box",
-                    clips.Count > 0 ? clips[i % clips.Count].Trim() : "border-box",
-                    items,
-                    viewport);
-            }
-        }
-    }
-
-    private static void EmitBackgroundImageLayer(
-        Fragment fragment,
-        RectangleF bounds,
-        object? imageHandle,
-        string repeat,
-        string attachment,
-        string position,
-        string size,
-        string origin,
-        string clip,
-        List<DisplayItem> items,
-        RectangleF viewport)
-    {
-        if (imageHandle is not BImage image)
-            return;
-
-        var effectiveBackgroundClip = GetEffectiveBackgroundClip(fragment, clip);
-        var clipRect = GetBackgroundClipRect(bounds, fragment, effectiveBackgroundClip);
-        if (clipRect.Width <= 0 || clipRect.Height <= 0)
-            return;
-
-        var originRect = GetBackgroundPositioningAreaRect(bounds, fragment, origin);
-        bool isFixed = attachment == "fixed"
-            && viewport.Width > 0
-            && viewport.Height > 0
-            && !fragment.HasTransformAncestor;
-        bool isLocal = attachment == "local";
-        var positioningArea = isFixed
-            ? viewport
-            : isLocal
-                ? GetLocalBackgroundPositioningAreaRect(bounds, fragment, originRect)
-                : originRect;
-        bool hasRoundedClip = TryCreateRoundedBackgroundClipItem(bounds, fragment, effectiveBackgroundClip, out var roundedClip);
-
-        ParseBackgroundSizeForImage(
-            size,
-            positioningArea.Width,
-            positioningArea.Height,
-            (float)image.IntrinsicWidth,
-            (float)image.IntrinsicHeight,
-            image.HasIntrinsicRatio,
-            (float)image.IntrinsicAspectRatio,
-            image.HasIntrinsicWidth,
-            image.HasIntrinsicHeight,
-            out float tileW,
-            out float tileH);
-
-        var tileOrigin = new PointF(positioningArea.X, positioningArea.Y);
-        ApplyBackgroundPositionOffset(ref tileOrigin, position, positioningArea.Width, positioningArea.Height, tileW > 0 ? tileW : (float)image.Width, tileH > 0 ? tileH : (float)image.Height, GetPositionEmSize(fragment.Style));
-
-        bool hasBgBlend = !string.IsNullOrEmpty(fragment.Style.BackgroundBlendMode)
-            && !fragment.Style.BackgroundBlendMode.Equals("normal", StringComparison.OrdinalIgnoreCase);
-        if (hasRoundedClip)
-            items.Add(roundedClip);
-        if (hasBgBlend)
-            items.Add(new BlendModeItem { Bounds = clipRect, Mode = fragment.Style.BackgroundBlendMode });
-
-        if (effectiveBackgroundClip.Equals("border-area", StringComparison.OrdinalIgnoreCase))
-        {
-            if (image.TryGetUniformColor(out var uniformColor))
-                EmitBorderAreaBorder(bounds, fragment, items, uniformColor);
-            else
-                EmitBorderAreaTiledImage(bounds, image, fragment, items, tileOrigin, tileW, tileH, repeat);
-        }
-        else
-        {
-            items.Add(new DrawTiledImageItem
-            {
-                Bounds = clipRect,
-                ImageHandle = imageHandle,
-                SourceRect = RectangleF.Empty,
-                FillRect = clipRect,
-                PositioningArea = positioningArea,
-                TileOrigin = tileOrigin,
-                Repeat = repeat,
-                TileWidth = tileW,
-                TileHeight = tileH,
-            });
-        }
-
-        if (hasBgBlend)
-            items.Add(new RestoreBlendModeItem { Bounds = clipRect });
-        if (hasRoundedClip)
-            items.Add(new RestoreItem { Bounds = clipRect });
-    }
-
-    private static void ApplyBackgroundPositionOffset(ref PointF tileOrigin, string position, float containerWidth, float containerHeight, float imageWidth, float imageHeight, float emSize)
-    {
-        if (string.IsNullOrEmpty(position))
-            return;
-
-        // `background-position` and `object-position` are the same <position> grammar, resolved by
-        // the same code — which is what brings the three- and four-component edge-offset forms
-        // (`top 25% left 25%`) here; reading the components positionally dropped them silently.
-        var offset = CssPositionValue.Resolve(
-            position,
-            new SizeF(containerWidth, containerHeight),
-            new SizeF(imageWidth, imageHeight),
-            emSize);
-
-        tileOrigin.X += offset.X;
-        tileOrigin.Y += offset.Y;
-    }
-
-    /// <summary>
-    /// Emits gradient layer display items for a non-canvas element's background.
-    /// </summary>
-    private static void EmitElementGradientLayers(Fragment fragment, List<DisplayItem> items, RectangleF viewport)
-    {
-        var rects = GetPaintRects(fragment);
-        foreach (var bounds in rects)
-        {
-            if (bounds.Width <= 0 || bounds.Height <= 0)
-                continue;
-
-            var imgRect = GetBackgroundClipRect(bounds, fragment, fragment.Style.BackgroundClip);
-
-            if (imgRect.Width <= 0 || imgRect.Height <= 0)
-                continue;
-
-            EmitGradientLayers(fragment, imgRect, viewport.Width > 0 ? viewport : imgRect, items);
-        }
     }
 
     private static float GetPositionEmSize(ComputedStyle style)
@@ -324,62 +405,5 @@ internal static partial class PaintWalker
         }
 
         return fontSize > 0 ? fontSize : DefaultFontSize;
-    }
-
-    /// <summary>
-    /// CSS Backgrounds Level 4 <c>background-clip: border-area</c>:
-    /// Emits 4 tiled-image items, one for each border strip.
-    /// </summary>
-    private static void EmitBorderAreaTiledImage(RectangleF bounds, object? imageHandle, Fragment fragment, List<DisplayItem> items,
-        PointF tileOrigin, float tileW, float tileH, string repeat)
-    {
-        var border = fragment.Border;
-        float bLeft = (float)border.Left, bTop = (float)border.Top;
-        float bRight = (float)border.Right, bBottom = (float)border.Bottom;
-
-        // Top strip
-        if (bTop > 0)
-        {
-            var strip = new RectangleF(bounds.X, bounds.Y, bounds.Width, bTop);
-                items.Add(new DrawTiledImageItem
-                {
-                Bounds = strip, ImageHandle = imageHandle,
-                SourceRect = RectangleF.Empty, FillRect = strip, PositioningArea = strip,
-                TileOrigin = tileOrigin, Repeat = repeat, TileWidth = tileW, TileHeight = tileH,
-            });
-        }
-        // Bottom strip
-        if (bBottom > 0)
-        {
-            var strip = new RectangleF(bounds.X, bounds.Bottom - bBottom, bounds.Width, bBottom);
-                items.Add(new DrawTiledImageItem
-                {
-                Bounds = strip, ImageHandle = imageHandle,
-                SourceRect = RectangleF.Empty, FillRect = strip, PositioningArea = strip,
-                TileOrigin = tileOrigin, Repeat = repeat, TileWidth = tileW, TileHeight = tileH,
-            });
-        }
-        // Left strip (between top and bottom)
-        if (bLeft > 0)
-        {
-            var strip = new RectangleF(bounds.X, bounds.Y + bTop, bLeft, bounds.Height - bTop - bBottom);
-                items.Add(new DrawTiledImageItem
-                {
-                Bounds = strip, ImageHandle = imageHandle,
-                SourceRect = RectangleF.Empty, FillRect = strip, PositioningArea = strip,
-                TileOrigin = tileOrigin, Repeat = repeat, TileWidth = tileW, TileHeight = tileH,
-            });
-        }
-        // Right strip (between top and bottom)
-        if (bRight > 0)
-        {
-            var strip = new RectangleF(bounds.X + bounds.Width - bRight, bounds.Y + bTop, bRight, bounds.Height - bTop - bBottom);
-                items.Add(new DrawTiledImageItem
-                {
-                Bounds = strip, ImageHandle = imageHandle,
-                SourceRect = RectangleF.Empty, FillRect = strip, PositioningArea = strip,
-                TileOrigin = tileOrigin, Repeat = repeat, TileWidth = tileW, TileHeight = tileH,
-            });
-        }
     }
 }

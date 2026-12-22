@@ -1,5 +1,8 @@
 using System.Drawing;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using Broiler.HTML.Image;
+using Broiler.HTML.Orchestration;
 
 namespace Broiler.HTML.Tests;
 
@@ -80,5 +83,167 @@ public sealed class LinkAtPointTests
         Assert.Null(LinkAt(
             "<div style=\"position: relative; overflow: hidden; width: 100px; height: 50px\">" +
             "<a href=\"/hidden\" style=\"position: absolute; left: 150px; top: 0; width: 80px; height: 30px; display: block\">Hidden</a></div>", 170, 10));
+    }
+
+    private const string Menu = "position: absolute; left: 10px; top: 30px; width: 80px; height: 40px; display: block";
+
+    /// <summary>
+    /// A click finds what the eye does: a link in a menu that hangs out of a box with <c>overflow: hidden</c>, unless that
+    /// contains it, and of two links that lie over each other the upper one, wherever they stand in the document.
+    /// </summary>
+    [Theory]
+    [InlineData("<div style=\"overflow: hidden; height: 20px\"><a href=\"/menu\" style=\"MENU\">x</a></div>", "/menu")]
+    [InlineData("<div style=\"overflow: hidden; height: 20px; position: relative\"><a href=\"/menu\" style=\"MENU\">x</a></div>", null)]
+    [InlineData("<div style=\"position: relative; z-index: 1\"><a href=\"/menu\" style=\"MENU\">x</a></div><a href=\"/page\" style=\"display: block; height: 100px\">x</a>", "/menu")]
+    [InlineData("<a href=\"/page\" style=\"display: block; height: 100px\">x</a><a href=\"/menu\" style=\"MENU\">x</a>", "/menu")]
+    [InlineData("<a href=\"/first\" style=\"MENU\">x</a><a href=\"/later\" style=\"MENU\">x</a>", "/later")]
+    [InlineData("<a href=\"/first\" style=\"MENU; z-index: 5\">x</a><a href=\"/later\" style=\"MENU; z-index: 2\">x</a>", "/first")]
+    [InlineData("<a href=\"/below\" style=\"MENU; z-index: -1\">x</a><a href=\"/page\" style=\"display: block; height: 100px\">x</a>", "/page")]
+    [InlineData("<a href=\"/below\" style=\"MENU; z-index: -1\">x</a>", "/below")]
+    [InlineData("<a href=\"/page\" style=\"display: block; height: 100px\">x</a><a href=\"/below\" style=\"MENU; z-index: -1\">x</a>", "/page")]
+    [InlineData("<a href=\"/page\" style=\"display: block; height: 100px\">x</a><a href=\"/go\">x<span style=\"MENU; z-index: -1\"></span></a>", "/page")]
+    [InlineData("<a href=\"/upper\" data-broiler-top-layer=2 style=\"MENU\">x</a><a href=\"/lower\" data-broiler-top-layer=1 style=\"MENU\">x</a>", "/upper")]
+    [InlineData("<a href=\"/go\">x<span style=\"MENU; display: none\">x</span></a>", null)]
+    [InlineData("<a href=\"/go\"><span style=\"MENU\"></span></a>", "/go")]
+    [InlineData("<a href=\"/go\">x<span style=\"MENU; visibility: hidden\">tooltip</span></a>", null)]
+    [InlineData("<a href=\"/go\">x<span style=\"MENU; visibility: hidden\"><b style=\"visibility: visible; display: block; height: 40px\">x</b></span></a>", "/go")]
+    [InlineData("<a href=\"/go\">x<span style=\"MENU; height: 10px\"><b style=\"display: block; height: 40px\">x</b></span></a>", "/go")]
+    [InlineData("<a href=\"/go\">x<span style=\"MENU; height: 10px; overflow: hidden\"><b style=\"display: block; height: 40px\">x</b></span></a>", null)]
+    [InlineData("<a href=\"/go\" style=\"visibility: hidden\">x<span style=\"MENU; visibility: visible\">x</span></a>", "/go")]
+    [InlineData("<div style=\"overflow: hidden; height: 20px; transform: translate(0)\"><div data-broiler-top-layer=1 style=\"MENU; position: fixed\"><a href=\"/dialog\" style=\"display: block; height: 40px\">x</a></div></div>", "/dialog")]
+    [InlineData("<div style=\"overflow: hidden; height: 20px\"><a href=\"/page\" style=\"display: block; height: 100px\">x</a></div>", null)]
+    [InlineData("<div style=\"overflow: hidden; height: 20px; padding: 20px\"><a href=\"/page\" style=\"display: block; height: 100px\">x</a></div>", "/page")]
+    [InlineData("<div style=\"overflow: hidden; height: 0\"><a href=\"/closed\" style=\"display: block; height: 100px\">x</a></div>", null)]
+    [InlineData("<div style=\"contain: paint; height: 20px\"><a href=\"/page\" style=\"display: block; height: 100px\">x</a></div>", null)]
+    [InlineData("<a href=\"/first\" style=\"display: block; height: 100px\">x</a><a href=\"/later\" style=\"display: block; height: 100px; margin-top: -60px\">x</a>", "/later")]
+    public void The_Upper_Link_Is_Found(string body, string? link)
+    {
+        Assert.Equal(link, LinkAt(body.Replace("MENU", Menu), 20, 50));
+    }
+
+    /// <summary>
+    /// A link in a box that a transform has moved, as scripts do with menus, is where it shows, and not where the box was
+    /// before. What clips it from outside the box stays in its place.
+    /// </summary>
+    [Theory]
+    [InlineData("translate(0, 40px)", "", 20, 50, "/first")]
+    [InlineData("translate(0, 40px)", "", 20, 90, "/second")]
+    [InlineData("translate(0, 40px)", "", 20, 10, null)]
+    [InlineData("translateY(100%)", "", 20, 90, "/first")]
+    [InlineData("scale(2)", "transform-origin: 0 0", 150, 70, "/first")]
+    [InlineData("rotate(90deg)", "transform-origin: 40px 40px", 60, 20, "/first")]
+    [InlineData("scale(0)", "", 40, 40, null)]
+    [InlineData("translate(0, 40px)", "overflow: hidden; height: 60px", 20, 90, "/second")]
+    [InlineData("translate(0, 40px)", "overflow: hidden; height: 60px", 20, 105, null)]
+    [InlineData("translate(0, 40px) translate(100px, 0)", "position: fixed", 120, 50, "/first")]
+    public void The_Link_Of_A_Moved_Box_Is_Found_Where_It_Shows(string transform, string style, float x, float y, string? link)
+    {
+        const string Entry = "display: block; height: 40px";
+        string menu = $"<div style=\"position: absolute; left: 0; top: 0; width: 80px; transform: {transform}; {style}\">"
+            + $"<a href=\"/first\" style=\"{Entry}\">x</a><a href=\"/second\" style=\"{Entry}\">x</a></div>";
+
+        Assert.Equal(link, LinkAt(menu, x, y));
+        Assert.Equal(link, LinkAt($"<div style=\"overflow: hidden; position: relative; height: 200px\">{menu}</div>", x, y));
+        if (!style.Contains("fixed"))
+            Assert.Null(LinkAt($"<div style=\"overflow: hidden; position: relative; height: 5px\">{menu}</div>", x, y));
+    }
+
+    /// <summary>What a box inside is moved by comes on top, and what clips it there is moved with it.</summary>
+    [Fact]
+    public void A_Link_In_Several_Moved_Boxes_Is_Found()
+    {
+        const string Body = "<div style=\"overflow: hidden; height: 100px\"><div style=\"transform: translate(200px, 0)\"><div style=\"overflow: hidden; width: 100px; height: 60px\">"
+            + "<a href=\"/menu\" style=\"display: block; width: 80px; height: 40px; transform: translate(50px, 30px)\">x</a></div></div></div>";
+
+        Assert.Equal("/menu", LinkAt(Body, 255, 35));
+        Assert.Equal("/menu", LinkAt(Body, 295, 55));
+        Assert.Null(LinkAt(Body, 305, 55));
+        Assert.Null(LinkAt(Body, 295, 65));
+        Assert.Null(LinkAt(Body, 245, 35));
+        Assert.Null(LinkAt(Body, 20, 20));
+    }
+
+    /// <summary>What clips a box from outside is not moved with it, whether that hides a link or shows it.</summary>
+    [Theory]
+    [InlineData("top: 150px; transform: translate(0, -100px)", "/menu")]
+    [InlineData("top: 0; transform: translate(0, 150px)", null)]
+    public void What_Clips_A_Moved_Box_Stays_In_Place(string place, string? link)
+    {
+        const string Link = "<a href=\"/menu\" style=\"STYLE display: block; height: 40px\">x</a>";
+        foreach (string style in new[] { "", "position: relative;" })
+        {
+            string body = $"<div style=\"position: relative; overflow: hidden; height: 100px\"><div style=\"position: absolute; left: 0; width: 80px; overflow: hidden; {place}\">{Link.Replace("STYLE", style)}</div></div>";
+
+            Assert.Equal(link, LinkAt(body, 20, link is null ? 170 : 70));
+        }
+    }
+
+    /// <summary>A fixed menu may hang down farther than the page goes, and its links can still be clicked.</summary>
+    [Fact]
+    public void A_Link_Below_The_End_Of_The_Page_Can_Be_Clicked()
+    {
+        using var container = new HtmlContainer { AvoidAsyncImagesLoading = true, AvoidImagesLateLoading = true, MaxSize = new SizeF(800, 600) };
+        container.SetHtmlWithStyleSet("<!DOCTYPE html><html><body style=\"margin: 0\">x<a href=\"/menu\" style=\"position: fixed; left: 0; top: 200px; width: 80px; height: 40px\">x</a></body></html>", null, PageUrl);
+        container.PerformLayout();
+
+        var clicked = new List<string>();
+        container.LinkClicked += (_, e) =>
+        {
+            e.Handled = true;
+            clicked.Add(e.Link);
+        };
+        container.HandleMouseDown(new PointF(20, 220));
+        container.HandleMouseUp(new PointF(20, 220));
+        container.HandleMouseDown(new PointF(20, 120));
+        container.HandleMouseUp(new PointF(20, 120));
+
+        Assert.True(container.ActualSize.Height < 200);
+        Assert.Equal(["https://example.test/menu"], clicked);
+    }
+
+    /// <summary>
+    /// A page that has been replaced has no links, and the memory for its boxes can be used again, though it is still
+    /// painted until the next page has been laid out.
+    /// </summary>
+    [Fact]
+    public void A_Page_That_Is_Gone_Has_No_Links()
+    {
+        using var container = new HtmlContainer { AvoidAsyncImagesLoading = true, AvoidImagesLateLoading = true, MaxSize = new SizeF(800, 600) };
+        var boxes = Show(container);
+
+        container.SetHtmlWithStyleSet("<!DOCTYPE html><p>x</p>", null, PageUrl);
+        GC.Collect();
+
+        Assert.Null(container.GetLinkAt(new PointF(20, 50)));
+        Assert.False(boxes.IsAlive);
+        Assert.NotEmpty(container.CreateDisplayList().Items);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference Show(HtmlContainer container)
+        {
+            container.SetHtmlWithStyleSet($"<!DOCTYPE html><body style=\"overflow: hidden\"><div style=\"overflow: hidden\"><a href=\"/menu\" style=\"{Menu}\">x</a><a href=\"/dialog\" data-broiler-top-layer=1 style=\"{Menu}\">x</a></div></body>", null, PageUrl);
+            container.PerformLayout();
+            Assert.Equal("/dialog", container.GetLinkAt(new PointF(20, 50)));
+            return new WeakReference(typeof(HtmlContainerInt).GetProperty("Root", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!.GetValue(container.HtmlContainerInt));
+        }
+    }
+
+    /// <summary>A header with a fixed position stays where it is when the page is scrolled, and so do its links.</summary>
+    [Fact]
+    public void Links_In_A_Fixed_Header_Stay_In_Place()
+    {
+        using var container = new HtmlContainer { AvoidAsyncImagesLoading = true, AvoidImagesLateLoading = true, MaxSize = new SizeF(800, 600) };
+        container.SetHtmlWithStyleSet(
+            "<!DOCTYPE html><html><body style=\"margin: 0\"><div style=\"position: fixed; top: 0; left: 0; width: 300px; height: 30px\">" +
+            $"<a href=\"/home\" style=\"display: block; width: 80px; height: 30px\">x</a><a href=\"/menu\" style=\"{Menu}\">x</a></div>" +
+            "<a href=\"/page\" style=\"display: block; margin-top: 400px; height: 2000px\">x</a></body></html>", null, PageUrl);
+        container.PerformLayout();
+
+        container.ScrollOffset = new PointF(0, -300);
+
+        Assert.Equal("/home", container.GetLinkAt(new PointF(20, 10)));
+        Assert.Equal("/menu", container.GetLinkAt(new PointF(20, 50)));
+        Assert.Null(container.GetLinkAt(new PointF(200, 50)));
+        Assert.Equal("/page", container.GetLinkAt(new PointF(200, 150)));
     }
 }

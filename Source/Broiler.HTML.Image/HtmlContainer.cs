@@ -292,11 +292,7 @@ public sealed class HtmlContainer : IDisposable
 
     public HtmlLinkClickedEventArgs? GetLinkTargetAt(PointF location) => HtmlContainerInt.GetLinkTargetAt(location);
 
-    public void PerformLayout()
-    {
-        using var bitmap = new BBitmap(1, 1);
-        PerformLayout(bitmap, new RectangleF(0, 0, 99999, 99999));
-    }
+    public void PerformLayout() => PerformLayout(new RectangleF(0, 0, 99999, 99999));
 
     public void PerformLayout(BBitmap bitmap, RectangleF clip)
     {
@@ -311,12 +307,13 @@ public sealed class HtmlContainer : IDisposable
     /// need layout side effects (for example <see cref="LatestFragmentTree"/> or
     /// <see cref="GetElementRectangle(string)"/>) do not need to construct backend objects.
     /// </summary>
+    /// <remarks>
+    /// The surface is one pixel whatever the size of <paramref name="clip"/>: layout measures text through
+    /// it and draws nothing on it.
+    /// </remarks>
     public void PerformLayout(RectangleF clip)
     {
-        int width = Math.Max(1, (int)Math.Ceiling(clip.Width));
-        int height = Math.Max(1, (int)Math.Ceiling(clip.Height));
-
-        using var bitmap = new BBitmap(width, height);
+        using var bitmap = new BBitmap(1, 1);
         PerformLayout(bitmap, clip);
     }
 
