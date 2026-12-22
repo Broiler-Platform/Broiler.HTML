@@ -23,7 +23,8 @@ internal static class GradientImage
 
     /// <summary>
     /// The parts of what shows of <paramref name="gradient"/> that <see cref="Paint"/> is to paint one by one: each
-    /// lies in one tile, where that makes small images of a large one. They meet edge to edge.
+    /// lies in one tile, where that makes small images of a large one. They meet edge to edge. There are none where
+    /// only what lies beside the tile shows.
     /// </summary>
     public static List<RectangleF> PartsOf(DrawTiledGradientItem gradient, RectangleF shown)
     {
@@ -57,9 +58,8 @@ internal static class GradientImage
             (tile.Y, tile.Height) = (shown.Y, shown.Height);
 
         // Where one tile holds all that shows, the image can be that tile, cut to size: the background of a page
-        // costs what the window shows of it, however long the page. A radial one without radii of its own is as
-        // large as its tile, and cannot be cut.
-        bool isCut = (!gradient.IsRadial || radii is not null) && TryFindTileAround(shown, ref tile, gradient.Repeat);
+        // costs what the window shows of it, however long the page.
+        bool isCut = CanBeCut(gradient) && TryFindTileAround(shown, ref tile, gradient.Repeat);
 
         float longest = Math.Max(isDown ? 1f : shown.Width, isAcross ? 1f : shown.Height);
         int step = Math.Max(isCut ? FindStep(colors, positions, LineOf(gradient, tile.Size)) : 1, (int)MathF.Ceiling(longest / MaxSide));
@@ -119,8 +119,9 @@ internal static class GradientImage
     /// The same gradient on tiles that are no more than <paramref name="area"/>: an item for each tile that is to be
     /// seen there, unless they are many. The backend computes a tile in full, however little of it shows.
     /// </summary>
-    public static IEnumerable<DrawTiledGradientItem> CutTo(RectangleF area, DrawTiledGradientItem gradient) =>
-        CutAtTiles(gradient, RectangleF.Intersect(gradient.FillRect, area)).Select(part => CutTo(area, part, gradient));
+    public static IEnumerable<DrawTiledGradientItem> CutTo(RectangleF area, DrawTiledGradientItem gradient) => CanBeCut(gradient)
+        ? CutAtTiles(gradient, RectangleF.Intersect(gradient.FillRect, area)).Select(part => CutTo(area, part, gradient))
+        : [gradient];
 
     /// <summary>
     /// What shows of a gradient in <paramref name="shown"/>, if one tile holds that, on a tile that is
@@ -131,7 +132,7 @@ internal static class GradientImage
     {
         var tile = new RectangleF(gradient.TileOrigin, new SizeF(gradient.TileWidth, gradient.TileHeight));
         var radii = (gradient.Stops as RadialGradientStops)?.Radii;
-        if (shown.IsEmpty || (gradient.IsRadial && radii is null) || !TryFindTileAround(shown, ref tile, gradient.Repeat))
+        if (!TryFindTileAround(shown, ref tile, gradient.Repeat))
             return gradient;
 
         var (colors, positions) = RGraphicsRasterBackend.ExpandGradientStops(gradient.Stops ?? [], gradient.InterpolationSpace);
@@ -175,6 +176,9 @@ internal static class GradientImage
         : gradient.Stops is RadialGradientStops { Radii: var radii } ? Math.Min(radii.Width, radii.Height)
         : 0f;
 
+    /// <summary>A radial one without radii of its own is as large as its tile, and stays whole.</summary>
+    private static bool CanBeCut(DrawTiledGradientItem gradient) => !gradient.IsRadial || gradient.Stops is RadialGradientStops;
+
     private static bool IsLinear(DrawTiledGradientItem gradient) => !gradient.IsRadial && !gradient.IsConic;
 
     private static bool RunsDown(DrawTiledGradientItem gradient) => IsLinear(gradient) && gradient.Angle % 180f == 0f;
@@ -188,14 +192,15 @@ internal static class GradientImage
     /// </summary>
     private static bool TryFindTileAround(RectangleF shown, ref RectangleF tile, string repeat)
     {
+        // Far down a page a float is off by some hundredths of a pixel.
+        var inner = RectangleF.Inflate(shown, -0.05f, -0.05f);
         var found = tile;
         if (repeat is not ("no-repeat" or "repeat-y"))
-            found.X += MathF.Floor((shown.X - tile.X) / tile.Width) * tile.Width;
+            found.X += MathF.Floor((inner.X - tile.X) / tile.Width) * tile.Width;
         if (repeat is not ("no-repeat" or "repeat-x"))
-            found.Y += MathF.Floor((shown.Y - tile.Y) / tile.Height) * tile.Height;
+            found.Y += MathF.Floor((inner.Y - tile.Y) / tile.Height) * tile.Height;
 
-        // Far down a page a float is off by some hundredths of a pixel.
-        if (!found.Contains(RectangleF.Inflate(shown, -0.05f, -0.05f)))
+        if (!found.Contains(inner))
             return false;
 
         tile = found;
@@ -204,7 +209,8 @@ internal static class GradientImage
 
     /// <summary>
     /// Cuts <paramref name="shown"/> where one tile ends and the next begins. A box with a border has one tile
-    /// inside it, and the border shows the ends of the eight around that. Among more, it stays whole.
+    /// inside it, and the border shows the ends of the eight around that. Among more, it stays whole. What lies beside
+    /// the tile of a gradient that does not repeat is left out, for nothing shows there.
     /// </summary>
     private static List<RectangleF> CutAtTiles(DrawTiledGradientItem gradient, RectangleF shown)
     {
@@ -217,7 +223,12 @@ internal static class GradientImage
         foreach (var (top, bottom) in rows)
         {
             foreach (var (left, right) in columns)
-                parts.Add(RectangleF.FromLTRB(left, top, right, bottom));
+            {
+                var part = RectangleF.FromLTRB(left, top, right, bottom);
+                var tile = new RectangleF(gradient.TileOrigin, new SizeF(gradient.TileWidth, gradient.TileHeight));
+                if (TryFindTileAround(part, ref tile, gradient.Repeat))
+                    parts.Add(part);
+            }
         }
 
         return parts;

@@ -13,6 +13,7 @@ public sealed class WindowLayerTests
 {
     private const string Dark = "linear-gradient(rgba(0,0,0,.6),rgba(0,0,0,.6))";
     private const string Solid = "linear-gradient(90deg,#c84,#48c)";
+    private const string Veil = "linear-gradient(60deg,rgba(255,0,0,.7),rgba(0,0,255,.2))";
 
     private static readonly string Photo = $"url({TestContent.Picture()})";
 
@@ -39,12 +40,32 @@ public sealed class WindowLayerTests
         $"<div style=\"box-sizing:border-box;height:80px;padding:12px;background:{Solid} content-box,{Photo};background-blend-mode:multiply\"></div>",
         $"<body style=\"margin:0;height:50px;background:{Solid},{Photo};background-blend-mode:multiply\">",
         $"<body style=\"margin:0;height:50px;background:{Solid} no-repeat,{Photo} #fc0;background-blend-mode:multiply\">",
+
+        // A translucent gradient that is smaller than its box. Where it does not repeat, nothing lies beside its tile.
+        $"<div style=\"height:80px;background:{Veil} 30px 20px / 90px 40px no-repeat,{Photo};background-blend-mode:multiply\"></div>",
+        $"<div style=\"height:80px;background:{Veil} 30px 20px / 90px 40px repeat-x,{Photo};background-blend-mode:multiply\"></div>",
+        $"<div style=\"height:80px;background:{Veil} 30px 20px / 90px 40px repeat-y,{Photo};background-blend-mode:multiply\"></div>",
+        $"<div style=\"height:80px;background:{Veil} 30px 20px / 90px 40px,{Photo};background-blend-mode:multiply\"></div>",
+        $"<div style=\"height:80px;background:radial-gradient(red,rgba(0,0,255,.5)) 30px 20px / 90px 40px no-repeat,{Photo};background-blend-mode:multiply\"></div>",
+        $"<div style=\"height:60px;border:10px solid transparent;background:{Veil} no-repeat,{Photo};background-blend-mode:multiply\"></div>",
     ]);
 
     [Theory]
     [MemberData(nameof(Plain))]
     [MemberData(nameof(Blended))]
     public void They_Look_As_In_An_Image(string page) => WindowPaint.AssertLikeAnImage(page);
+
+    /// <summary>
+    /// Where translucent tiles meet between two pixels, the pixel there is not painted by both. Nor is one left out: in
+    /// the last two cases a tile ends, as a float, where the next does not quite begin.
+    /// </summary>
+    [Theory]
+    [InlineData("30.5px 20.3px / 90.4px 40.6px")]
+    [InlineData("10.2px 7.7px / 33.3% 51%")]
+    [InlineData("30.8px 0 / 84.6px 40px")]
+    [InlineData("0 4.2px / 100px 59.9px")]
+    public void Tiles_Meet_Without_A_Seam(string placed) => WindowPaint.AssertLikeAnImage(
+        $"<div style=\"height:80px;background:{Veil} {placed},{Photo};background-blend-mode:multiply\"></div>", tolerance: 2);
 
     /// <summary>It is one image, no larger than what shows of it, and lies between what comes before and after it.</summary>
     [Theory]

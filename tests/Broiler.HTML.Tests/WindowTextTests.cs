@@ -46,6 +46,8 @@ public sealed class WindowTextTests
     [InlineData("background:linear-gradient(90deg in oklch,red,blue)")]
     [InlineData("background:linear-gradient(90deg,#c00 50%,#06c 50%) 0 0 / 10px 10px")]
     [InlineData("background:linear-gradient(red,red) 0 0 / 60px 25px no-repeat")]
+    [InlineData("background:linear-gradient(60deg,rgba(255,0,0,.5),rgba(0,0,255,.5)) 20px 10px / 60px 25px no-repeat")]
+    [InlineData("background:linear-gradient(60deg,rgba(255,0,0,.5),rgba(0,0,255,.5)) 20px 10px / 60px 25px")]
     [InlineData("background:linear-gradient(90deg,rgba(255,0,0,.5),rgba(0,0,255,.5)),linear-gradient(lime,#ff0)")]
     public void So_They_Do_With_Other_Backgrounds(string background) => WindowPaint.AssertLikeAnImage(
         $"<div style=\"{Letters}{background};{Clip}\">Hello</div>", tolerance: 2);
