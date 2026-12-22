@@ -14,21 +14,18 @@ namespace Broiler.HTML.Orchestration.IR;
 // Split out of PaintWalker.cs for size.
 internal static partial class PaintWalker
 {
-    private static bool IsClippedToText(ComputedStyle style) =>
-        string.Equals(style.BackgroundClip, "text", StringComparison.OrdinalIgnoreCase);
-
     /// <summary>
     /// What shows through the text in <paramref name="fragment"/>: what shows through the text around it and, if
     /// it is clipped to the text, the fragment's own background on top.
     /// </summary>
     private static TextBackground? TextBackgroundOf(Fragment fragment, TextBackground? outer, RectangleF viewport)
     {
-        if (!IsClippedToText(fragment.Style) || !IsVisible(fragment.Style))
+        bool isClippedToText = fragment.Style.BackgroundClip?.Contains("text", StringComparison.OrdinalIgnoreCase) == true;
+        if (!isClippedToText || !IsVisible(fragment.Style))
             return outer;
 
         var items = new List<DisplayItem>(outer?.Items ?? []);
-        EmitBackground(fragment, items, throughText: true);
-        EmitBackgroundImage(fragment, items, viewport, throughText: true);
+        EmitBackground(fragment, items, viewport, throughText: true);
         return items.Count > 0 ? new TextBackground(items) : null;
     }
 

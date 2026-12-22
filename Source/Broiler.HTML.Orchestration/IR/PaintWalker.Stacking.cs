@@ -281,8 +281,7 @@ internal static partial class PaintWalker
                 bgClippedRounded = true;
             }
 
-            EmitBackground(fragment, items);
-            EmitBackgroundImage(fragment, items, viewport);
+            EmitBackground(fragment, items, viewport);
             // Inset box-shadow paints over the background, inside the box, beneath the borders.
             EmitBoxShadow(fragment, items, inset: true);
         }
@@ -713,8 +712,7 @@ internal static partial class PaintWalker
 
         if (!ReferenceEquals(fragment, propagatedFrom))
         {
-            EmitBackground(fragment, items);
-            EmitBackgroundImage(fragment, items, viewport);
+            EmitBackground(fragment, items, viewport);
         }
         // Inset box-shadow paints over the background, inside the box, beneath the borders.
         if (!ReferenceEquals(fragment, propagatedFrom))
@@ -876,21 +874,21 @@ internal static partial class PaintWalker
         {
             if (child.Style.Display == "table-column-group")
             {
-                EmitBackground(child, items);
+                EmitBackgroundColor(child, items);
                 earlyBgFragments ??= new HashSet<Fragment>(ReferenceEqualityComparer.Instance);
                 earlyBgFragments.Add(child);
                 foreach (var col in child.Children)
                 {
                     if (col.Style.Display == "table-column")
                     {
-                        EmitBackground(col, items);
+                        EmitBackgroundColor(col, items);
                         earlyBgFragments.Add(col);
                     }
                 }
             }
             else if (child.Style.Display == "table-column")
             {
-                EmitBackground(child, items);
+                EmitBackgroundColor(child, items);
                 earlyBgFragments ??= new HashSet<Fragment>(ReferenceEqualityComparer.Instance);
                 earlyBgFragments.Add(child);
             }

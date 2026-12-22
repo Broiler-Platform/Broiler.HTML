@@ -86,8 +86,7 @@ internal static partial class PaintWalker
             bgClippedRounded = true;
         }
 
-        EmitBackground(fragment, items);
-        EmitBackgroundImage(fragment, items, viewport);
+        EmitBackground(fragment, items, viewport);
         // Inset box-shadow paints over the background, inside the box, beneath the borders.
         EmitBoxShadow(fragment, items, inset: true);
         EmitBorders(fragment, items);

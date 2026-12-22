@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using Broiler.Graphics.Color;
 using Broiler.HTML.Core.Entities;
 using Broiler.HTML.Image;
+using Broiler.Media.Image;
 using Broiler.Net.Http;
 
 [assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]
@@ -86,6 +88,19 @@ internal static class TestContent
     /// <summary>A 1x1 PNG.</summary>
     public static readonly byte[] Png = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==");
+
+    /// <summary>The data URL of a picture of 20 by 10 pixels, each in a colour of its own unless they are given one.</summary>
+    public static string Picture(BColor? colour = null)
+    {
+        using var bitmap = new BBitmap(20, 10);
+        for (int y = 0; y < 10; y++)
+        {
+            for (int x = 0; x < 20; x++)
+                bitmap.SetPixel(x, y, colour ?? new BColor((byte)(x * 12), (byte)(y * 25), 200));
+        }
+
+        return "data:image/png;base64," + Convert.ToBase64String(bitmap.Encode(ImageEncodeFormat.Png));
+    }
 
     /// <summary>Bytes served as a font. The renderer's parser rejects them, which a load through the network does not see.</summary>
     public static readonly byte[] Font = "wOF2 not really a font"u8.ToArray();

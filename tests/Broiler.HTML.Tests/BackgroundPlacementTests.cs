@@ -1,7 +1,6 @@
 using System.Drawing;
 using Broiler.Graphics.Color;
 using Broiler.HTML.Image;
-using Broiler.Media.Image;
 
 namespace Broiler.HTML.Tests;
 
@@ -25,14 +24,14 @@ public sealed class BackgroundPlacementTests
         "radial-gradient(gold,#246)",
         "linear-gradient(90deg,#c00 50%,#06c 50%) 0 0 / 50px 7px",
         "linear-gradient(red,blue) 0 0 / 14px 9px repeat-x",
-        $"url({Picture()})",
-        $"url({Picture()}) repeat-y right",
+        $"url({TestContent.Picture()})",
+        $"url({TestContent.Picture()}) repeat-y right",
     ];
 
     public static TheoryData<string> RepeatedBackgrounds => new(Repeated);
 
     public static TheoryData<string> Backgrounds => new(
-        [.. Repeated, "linear-gradient(90deg,red,blue) no-repeat right / 70px 20px", $"url({Picture()}) no-repeat 65px 3px"]);
+        [.. Repeated, "linear-gradient(90deg,red,blue) no-repeat right / 70px 20px", $"url({TestContent.Picture()}) no-repeat 65px 3px"]);
 
     /// <summary>
     /// The background of a broken box is the one it would have in one piece (<c>box-decoration-break: slice</c>),
@@ -106,7 +105,7 @@ public sealed class BackgroundPlacementTests
     [InlineData("width:900px;transform:translateX(-500px)", "", 0.8f)]
     public void What_Moves_Into_View_Has_It(string box, string around = "", float zoom = 1f)
     {
-        string colour = $"url({Picture(new BColor(0, 102, 204))})";
+        string colour = $"url({TestContent.Picture(new BColor(0, 102, 204))})";
         using var expected = Paint(Box("#06c"), zoom);
         using var gradient = Paint(Box("linear-gradient(#06c,#06c)"), zoom);
         using var tiles = Paint(Box("linear-gradient(#06c,#06c) 0 0 / 20px 20px"), zoom);
@@ -148,19 +147,6 @@ public sealed class BackgroundPlacementTests
         static string Page(string background) =>
             $"<div style=\"height:30px;transform:translate(-200px,-90px) scale(.5);background:{background}\"></div>" +
             $"<div style=\"position:relative;height:60px;background:{background}\"></div>";
-    }
-
-    /// <summary>A picture of 20 by 10 pixels, each in a colour of its own unless they are given one.</summary>
-    private static string Picture(BColor? colour = null)
-    {
-        using var bitmap = new BBitmap(20, 10);
-        for (int y = 0; y < 10; y++)
-        {
-            for (int x = 0; x < 20; x++)
-                bitmap.SetPixel(x, y, colour ?? new BColor((byte)(x * 12), (byte)(y * 25), 200));
-        }
-
-        return "data:image/png;base64," + Convert.ToBase64String(bitmap.Encode(ImageEncodeFormat.Png));
     }
 
     private static BBitmap Paint(string body, float zoom = 1f)

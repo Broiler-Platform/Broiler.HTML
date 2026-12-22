@@ -233,22 +233,6 @@ internal static partial class PaintWalker
             Math.Max(originRect.Height, maxBottom - originRect.Y));
     }
 
-    private static string GetEffectiveBackgroundClip(Fragment fragment, string backgroundClip)
-    {
-        if (string.IsNullOrEmpty(backgroundClip))
-            return "border-box";
-
-        var clips = SplitOnTopLevelCommas(backgroundClip);
-        if (clips.Count == 0)
-            return "border-box";
-
-        // CSS backgrounds paint the background color using the clip box of the
-        // bottom-most background layer, which is the last value in the
-        // comma-separated background-clip list.
-        var effectiveClip = clips[^1].Trim();
-        return string.IsNullOrEmpty(effectiveClip) ? "border-box" : effectiveClip;
-    }
-
     /// <summary>
     /// Builds the clip for a fragment's <c>clip-path</c>, or returns <c>false</c> when it is
     /// <c>none</c> or uses a basic shape the rasterizer does not model. <c>inset()</c> becomes a
