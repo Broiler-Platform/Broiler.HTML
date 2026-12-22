@@ -93,6 +93,22 @@ public sealed class MovedBoxTests
     }
 
     /// <summary>
+    /// Without a window, layout makes a dialog that would fill it nearly as tall as can be. It counts for nothing, and neither does
+    /// one that is closed.
+    /// </summary>
+    [Theory]
+    [InlineData("position:fixed;inset:0")]
+    [InlineData("display:none;position:fixed;inset:0")]
+    [InlineData("display:none;position:fixed;top:0;left:0;width:100%;height:100%")]
+    public void A_Dialog_As_Large_As_The_Window_Makes_No_Image_Larger(string dialog)
+    {
+        using var image = HtmlRender.RenderToImageAutoSizedWithStyleSet(
+            $"<!DOCTYPE html><body style=\"margin:0\"><div style=\"width:60px;height:20px\"></div><div style=\"{dialog}\"><p>Dialog</p></div>", maxWidth: 800);
+
+        Assert.Equal((60, 20), (image.Width, image.Height));
+    }
+
+    /// <summary>
     /// A percentage goes by the size of the box in the direction that it is moved in, and lengths of any kind can be given.
     /// </summary>
     [Theory]

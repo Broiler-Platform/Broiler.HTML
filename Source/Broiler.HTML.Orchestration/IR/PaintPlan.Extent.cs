@@ -78,7 +78,7 @@ internal sealed partial class PaintPlan
             for (int i = 0; i < fragment.Children.Count; i++)
             {
                 var child = fragment.Children[i];
-                if (IsLayer(child))
+                if (IsLayer(child) || child.Style.Display == "none")
                     continue;
 
                 Count(child.Bounds, matrix, shownIn);
