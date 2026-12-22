@@ -167,12 +167,12 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
                 cornerSw, cornerSwY);
         });
 
-        _rasterCanvas?.PushClipRounded(
+        _rasterCanvas?.PushClip(new RoundBox(
             rect,
-            cornerNw, cornerNwY,
-            cornerNe, cornerNeY,
-            cornerSe, cornerSeY,
-            cornerSw, cornerSwY);
+            new SizeF((float)cornerNw, (float)cornerNwY),
+            new SizeF((float)cornerNe, (float)cornerNeY),
+            new SizeF((float)cornerSe, (float)cornerSeY),
+            new SizeF((float)cornerSw, (float)cornerSwY)));
     }
 
     public override object? SetAntiAliasSmoothingMode() => null;

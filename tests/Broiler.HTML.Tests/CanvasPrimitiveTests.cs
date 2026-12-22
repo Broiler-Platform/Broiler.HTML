@@ -1,6 +1,7 @@
 using System.Drawing;
 using Broiler.Graphics.Color;
 using Broiler.HTML.Image;
+using Broiler.HTML.Orchestration.IR;
 
 namespace Broiler.HTML.Tests;
 
@@ -92,6 +93,64 @@ public sealed class CanvasPrimitiveTests
             }
 
             return bitmap;
+        }
+    }
+
+    /// <summary>
+    /// A clip with round corners takes the same share of a pixel from all that is drawn. What lies between the corners is
+    /// drawn whole.
+    /// </summary>
+    [Theory]
+    [InlineData("rectangle")]
+    [InlineData("polygon")]
+    [InlineData("line")]
+    [InlineData("letter")]
+    [InlineData("bitmap")]
+    [InlineData("tiles")]
+    [InlineData("linear")]
+    [InlineData("radial")]
+    [InlineData("conic")]
+    [InlineData("layer")]
+    [InlineData("turned layer")]
+    public void A_Round_Clip_Smooths_Whatever_Is_Drawn(string what)
+    {
+        var box = new RoundBox(new RectangleF(1, 1, 8, 8), new SizeF(4, 4), new SizeF(3, 6), default, new SizeF(2, 2));
+        using var bitmap = Blank();
+        using var canvas = new BCanvas(bitmap);
+        using var black = new BBitmap(1, 1);
+        black.Clear(BColor.Black);
+        var all = new RectangleF(0, 0, Size, Size);
+
+        canvas.PushClip(box);
+        PointF[] outline = [new(-1, -1), new(Size + 1, -1), new(Size + 1, Size + 1), new(-1, Size + 1)];
+        switch (what)
+        {
+            case "rectangle": canvas.FillRect(all, BColor.Black); break;
+            case "polygon": canvas.FillPolygon(outline, BColor.Black); break;
+            case "line": canvas.DrawLine(new PointF(0, 5), new PointF(Size, 5), BColor.Black, 30f); break;
+            case "letter": canvas.FillGlyphContours([outline], BColor.Black); break;
+            case "bitmap": canvas.DrawBitmap(black, all, new RectangleF(0, 0, 1, 1)); break;
+            case "tiles": canvas.FillRectTiled(black, all, new RectangleF(0, 0, 1, 1), PointF.Empty); break;
+            case "linear": canvas.FillLinearGradientRect(all, [BColor.Black, BColor.Black], null, 0f); break;
+            case "radial": canvas.FillRadialGradientRect(all, [BColor.Black, BColor.Black], null, 0.5f, 0.5f); break;
+            case "conic": canvas.FillConicGradientRect(all, [BColor.Black, BColor.Black], null, 0.5f, 0.5f, 0f); break;
+            case "layer":
+                canvas.SaveOpacityLayer(1f);
+                canvas.FillRect(all, BColor.Black);
+                canvas.RestoreOpacityLayer();
+                break;
+            case "turned layer":
+                Assert.True(canvas.TrySaveWarpLayer([0f, 1f, -1f, 0f, 0f, 0f], 5f, 5f));
+                canvas.FillRect(all, BColor.Black);
+                canvas.RestoreWarpLayer();
+                break;
+        }
+
+        canvas.PopClip();
+        for (int y = 0; y < Size; y++)
+        {
+            for (int x = 0; x < Size; x++)
+                Assert.InRange(bitmap.GetPixel(x, y).R - (255f * (1f - box.CoverageAt(x + 0.5f, y + 0.5f))), -1f, 1f);
         }
     }
 
