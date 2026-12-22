@@ -115,9 +115,10 @@ internal static partial class PaintWalker
             // stays the source element's box — so `auto` must size the tile to
             // that box and then repeat across the viewport, not stretch a single
             // tile over the entire canvas.
-            float tileW = positioningArea.Width;
-            float tileH = positioningArea.Height;
-            ParseBackgroundSize(sizeStr, positioningArea.Width, positioningArea.Height, out tileW, out tileH);
+            float emSize = GetPositionEmSize(style);
+            ResolveBackgroundSize(sizeStr, positioningArea.Size, image: null, emSize, out float tileW, out float tileH);
+            if (tileW <= 0 || tileH <= 0)
+                continue; // CSS Backgrounds 3 §3.9: an image sized to nothing is not displayed.
 
             // Apply background-position offset, through the same <position> resolver a background
             // image and an object-position go through — one declaration must not mean two things
@@ -126,7 +127,7 @@ internal static partial class PaintWalker
                 posStr,
                 new SizeF(positioningArea.Width, positioningArea.Height),
                 new SizeF(tileW, tileH),
-                GetPositionEmSize(style));
+                emSize);
 
             tileOrigin.X += gradientOffset.X;
             tileOrigin.Y += gradientOffset.Y;

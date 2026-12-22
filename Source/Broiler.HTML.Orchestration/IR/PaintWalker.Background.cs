@@ -215,21 +215,13 @@ internal static partial class PaintWalker
                 : originRect;
         bool hasRoundedClip = TryCreateRoundedBackgroundClipItem(bounds, fragment, effectiveBackgroundClip, out var roundedClip);
 
-        ParseBackgroundSizeForImage(
-            size,
-            positioningArea.Width,
-            positioningArea.Height,
-            (float)image.IntrinsicWidth,
-            (float)image.IntrinsicHeight,
-            image.HasIntrinsicRatio,
-            (float)image.IntrinsicAspectRatio,
-            image.HasIntrinsicWidth,
-            image.HasIntrinsicHeight,
-            out float tileW,
-            out float tileH);
+        float emSize = GetPositionEmSize(fragment.Style);
+        ResolveBackgroundSize(size, positioningArea.Size, image, emSize, out float tileW, out float tileH);
+        if (tileW <= 0 || tileH <= 0)
+            return; // CSS Backgrounds 3 §3.9: an image sized to nothing is not displayed.
 
         var tileOrigin = new PointF(positioningArea.X, positioningArea.Y);
-        ApplyBackgroundPositionOffset(ref tileOrigin, position, positioningArea.Width, positioningArea.Height, tileW > 0 ? tileW : (float)image.Width, tileH > 0 ? tileH : (float)image.Height, GetPositionEmSize(fragment.Style));
+        ApplyBackgroundPositionOffset(ref tileOrigin, position, positioningArea.Width, positioningArea.Height, tileW, tileH, emSize);
 
         bool hasBgBlend = !string.IsNullOrEmpty(fragment.Style.BackgroundBlendMode)
             && !fragment.Style.BackgroundBlendMode.Equals("normal", StringComparison.OrdinalIgnoreCase);

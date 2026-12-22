@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using Broiler.CSS;
 using Broiler.Graphics;
+using Broiler.Graphics.Adapters;
 using Broiler.Graphics.Color;
 
 
@@ -193,249 +195,88 @@ internal static partial class PaintWalker
     }
 
     /// <summary>
-    /// Parses a CSS background-size value for a single layer.
-    /// Supports: <c>auto</c>, <c>Wpx Hpx</c>, <c>Wpx</c>.
+    /// Resolves the CSS <c>background-size</c> of a single layer to pixels (CSS Backgrounds 3 §3.9),
+    /// keeping the image's ratio when one dimension is <c>auto</c>.
     /// </summary>
-    private static void ParseBackgroundSize(string sizeStr, float containerW, float containerH, out float w, out float h)
+    /// <param name="image">
+    /// The layer's image; <see langword="null"/> for a gradient, which has no size and no ratio of its own,
+    /// so that whatever is not given comes from <paramref name="area"/>.
+    /// </param>
+    private static void ResolveBackgroundSize(string size, SizeF area, BImage? image, float emSize, out float w, out float h)
     {
-        w = containerW;
-        h = containerH;
+        // 0 stands for a dimension, or a ratio, the image does not have.
+        float intrinsicW = image is { HasIntrinsicWidth: true } ? Math.Max(0f, (float)image.IntrinsicWidth) : 0f;
+        float intrinsicH = image is { HasIntrinsicHeight: true } ? Math.Max(0f, (float)image.IntrinsicHeight) : 0f;
+        float ratio = image is { HasIntrinsicRatio: true, IntrinsicAspectRatio: > 0 }
+            ? (float)image.IntrinsicAspectRatio
+            : (intrinsicW > 0 && intrinsicH > 0 ? intrinsicW / intrinsicH : 0f);
 
-        if (string.IsNullOrEmpty(sizeStr) || sizeStr.Equals("auto", StringComparison.OrdinalIgnoreCase))
+        bool contain = size.Equals("contain", StringComparison.OrdinalIgnoreCase);
+        if (contain || size.Equals("cover", StringComparison.OrdinalIgnoreCase))
+        {
+            (w, h) = (area.Width, area.Height);
+            if (ratio <= 0)
+                return;
+
+            if (intrinsicW <= 0 || intrinsicH <= 0)
+                (intrinsicW, intrinsicH) = (ratio, 1f);
+
+            float scaleX = area.Width / intrinsicW;
+            float scaleY = area.Height / intrinsicH;
+            float scale = contain ? Math.Min(scaleX, scaleY) : Math.Max(scaleX, scaleY);
+            (w, h) = (intrinsicW * scale, intrinsicH * scale);
             return;
+        }
 
-        var parts = sizeStr.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length >= 1)
+        var parts = SplitOnTopLevelSpaces(size);
+        float? givenW = parts.Count > 0 ? ResolveBackgroundSizeComponent(parts[0], area.Width, emSize) : null;
+        float? givenH = parts.Count > 1 ? ResolveBackgroundSizeComponent(parts[1], area.Height, emSize) : null;
+
+        if (givenW is { } width)
         {
-            string wp = parts[0].Trim();
-            if (!wp.Equals("auto", StringComparison.OrdinalIgnoreCase))
-            {
-                if (wp.EndsWith("px", StringComparison.OrdinalIgnoreCase))
-                    float.TryParse(wp.AsSpan(0, wp.Length - 2), NumberStyles.Float, CultureInfo.InvariantCulture, out w);
-                else if (wp.EndsWith("%"))
-                {
-                    if (float.TryParse(wp.AsSpan(0, wp.Length - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out float pct))
-                        w = containerW * pct / 100f;
-                }
-                else
-                    float.TryParse(wp, NumberStyles.Float, CultureInfo.InvariantCulture, out w);
-            }
+            w = width;
+            h = givenH ?? (w > 0 && ratio > 0 ? w / ratio : intrinsicH > 0 ? intrinsicH : area.Height);
         }
-        if (parts.Length >= 2)
+        else if (givenH is { } height)
         {
-            string hp = parts[1].Trim();
-            if (!hp.Equals("auto", StringComparison.OrdinalIgnoreCase))
-            {
-                if (hp.EndsWith("px", StringComparison.OrdinalIgnoreCase))
-                    float.TryParse(hp.AsSpan(0, hp.Length - 2), NumberStyles.Float, CultureInfo.InvariantCulture, out h);
-                else if (hp.EndsWith("%"))
-                {
-                    if (float.TryParse(hp.AsSpan(0, hp.Length - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out float pct))
-                        h = containerH * pct / 100f;
-                }
-                else
-                    float.TryParse(hp, NumberStyles.Float, CultureInfo.InvariantCulture, out h);
-            }
+            h = height;
+            w = h > 0 && ratio > 0 ? h * ratio : intrinsicW > 0 ? intrinsicW : area.Width;
         }
-        else if (parts.Length == 1)
+        else if (intrinsicW > 0)
         {
-            // Single value: width is set, height is auto (maintain aspect ratio).
-            // For gradients there's no intrinsic ratio, so use same value for both.
-            h = w;
+            w = intrinsicW;
+            h = intrinsicH > 0 ? intrinsicH : ratio > 0 ? intrinsicW / ratio : area.Height;
+        }
+        else if (intrinsicH > 0)
+        {
+            h = intrinsicH;
+            w = ratio > 0 ? intrinsicH * ratio : area.Width;
+        }
+        else if (ratio > 0)
+        {
+            // A ratio and no size: as large as fits.
+            bool fillsWidth = area.Width / ratio <= area.Height;
+            w = fillsWidth ? area.Width : area.Height * ratio;
+            h = fillsWidth ? area.Width / ratio : area.Height;
+        }
+        else
+        {
+            (w, h) = (area.Width, area.Height);
         }
     }
 
     /// <summary>
-    /// Parses CSS <c>background-size</c> for a URL-based image, maintaining
-    /// aspect ratio when one dimension is <c>auto</c>.
+    /// One dimension of a <c>background-size</c> in pixels; <see langword="null"/> for <c>auto</c>. A number
+    /// without a unit counts as pixels.
     /// </summary>
-    private static void ParseBackgroundSizeForImage(
-        string sizeStr,
-        float containerW,
-        float containerH,
-        float intrinsicW,
-        float intrinsicH,
-        bool hasIntrinsicRatio,
-        float intrinsicRatio,
-        bool hasIntrinsicWidth,
-        bool hasIntrinsicHeight,
-        out float w,
-        out float h)
+    private static float? ResolveBackgroundSizeComponent(string value, float area, float emSize)
     {
-        float ratio = hasIntrinsicRatio && intrinsicRatio > 0
-            ? intrinsicRatio
-            : (hasIntrinsicWidth && hasIntrinsicHeight && intrinsicW > 0 && intrinsicH > 0
-                ? intrinsicW / intrinsicH
-                : 0);
+        if (float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float pixels))
+            return pixels;
 
-        bool autoAutoRequested = string.IsNullOrEmpty(sizeStr)
-            || sizeStr.Equals("auto", StringComparison.OrdinalIgnoreCase)
-            || sizeStr.Equals("auto auto", StringComparison.OrdinalIgnoreCase);
-
-        if (autoAutoRequested)
-        {
-            if (hasIntrinsicWidth && hasIntrinsicHeight && intrinsicW > 0 && intrinsicH > 0)
-            {
-                w = intrinsicW;
-                h = intrinsicH;
-            }
-            else if (hasIntrinsicWidth && intrinsicW > 0)
-            {
-                w = intrinsicW;
-                h = ratio > 0 ? intrinsicW / ratio : containerH;
-            }
-            else if (hasIntrinsicHeight && intrinsicH > 0)
-            {
-                h = intrinsicH;
-                w = ratio > 0 ? intrinsicH * ratio : containerW;
-            }
-            else if (ratio > 0)
-            {
-                if (containerW / ratio <= containerH)
-                {
-                    w = containerW;
-                    h = containerW / ratio;
-                }
-                else
-                {
-                    h = containerH;
-                    w = containerH * ratio;
-                }
-            }
-            else
-            {
-                w = containerW;
-                h = containerH;
-            }
-            return;
-        }
-
-        w = 0;
-        h = 0;
-
-        if (sizeStr.Equals("contain", StringComparison.OrdinalIgnoreCase))
-        {
-            if (ratio <= 0)
-            {
-                w = containerW;
-                h = containerH;
-                return;
-            }
-            if (!(hasIntrinsicWidth && hasIntrinsicHeight && intrinsicW > 0 && intrinsicH > 0))
-            {
-                intrinsicW = ratio;
-                intrinsicH = 1;
-            }
-            float scaleX = containerW / intrinsicW;
-            float scaleY = containerH / intrinsicH;
-            float scale = Math.Min(scaleX, scaleY);
-            w = intrinsicW * scale;
-            h = intrinsicH * scale;
-            return;
-        }
-
-        if (sizeStr.Equals("cover", StringComparison.OrdinalIgnoreCase))
-        {
-            if (ratio <= 0)
-            {
-                w = containerW;
-                h = containerH;
-                return;
-            }
-            if (!(hasIntrinsicWidth && hasIntrinsicHeight && intrinsicW > 0 && intrinsicH > 0))
-            {
-                intrinsicW = ratio;
-                intrinsicH = 1;
-            }
-            float scaleX = containerW / intrinsicW;
-            float scaleY = containerH / intrinsicH;
-            float scale = Math.Max(scaleX, scaleY);
-            w = intrinsicW * scale;
-            h = intrinsicH * scale;
-            return;
-        }
-
-        var parts = sizeStr.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        bool wIsAuto = parts.Length < 1 || parts[0].Trim().Equals("auto", StringComparison.OrdinalIgnoreCase);
-        bool hIsAuto = parts.Length < 2 || parts[1].Trim().Equals("auto", StringComparison.OrdinalIgnoreCase);
-
-        if (!wIsAuto)
-        {
-            string wp = parts[0].Trim();
-            if (wp.EndsWith("px", StringComparison.OrdinalIgnoreCase))
-                float.TryParse(wp.AsSpan(0, wp.Length - 2), NumberStyles.Float, CultureInfo.InvariantCulture, out w);
-            else if (wp.EndsWith("%"))
-            {
-                if (float.TryParse(wp.AsSpan(0, wp.Length - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out float pct))
-                    w = containerW * pct / 100f;
-            }
-            else
-                float.TryParse(wp, NumberStyles.Float, CultureInfo.InvariantCulture, out w);
-        }
-
-        if (!hIsAuto && parts.Length >= 2)
-        {
-            string hp = parts[1].Trim();
-            if (hp.EndsWith("px", StringComparison.OrdinalIgnoreCase))
-                float.TryParse(hp.AsSpan(0, hp.Length - 2), NumberStyles.Float, CultureInfo.InvariantCulture, out h);
-            else if (hp.EndsWith("%"))
-            {
-                if (float.TryParse(hp.AsSpan(0, hp.Length - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out float pct))
-                    h = containerH * pct / 100f;
-            }
-            else
-                float.TryParse(hp, NumberStyles.Float, CultureInfo.InvariantCulture, out h);
-        }
-
-        // Maintain aspect ratio when one dimension is auto
-        if (wIsAuto && !hIsAuto && h > 0 && ratio > 0)
-            w = h * ratio;
-        else if (wIsAuto && !hIsAuto && hasIntrinsicWidth && intrinsicW > 0)
-            w = intrinsicW;
-        else if (wIsAuto && !hIsAuto)
-            w = containerW;
-        else if (!wIsAuto && hIsAuto && w > 0 && ratio > 0)
-            h = w / ratio;
-        else if (!wIsAuto && hIsAuto && hasIntrinsicHeight && intrinsicH > 0)
-            h = intrinsicH;
-        else if (!wIsAuto && hIsAuto)
-            h = containerH;
-        else if (wIsAuto && hIsAuto)
-        {
-            if (hasIntrinsicWidth && hasIntrinsicHeight && intrinsicW > 0 && intrinsicH > 0)
-            {
-                w = intrinsicW;
-                h = intrinsicH;
-            }
-            else if (hasIntrinsicWidth && intrinsicW > 0)
-            {
-                w = intrinsicW;
-                h = ratio > 0 ? intrinsicW / ratio : containerH;
-            }
-            else if (hasIntrinsicHeight && intrinsicH > 0)
-            {
-                h = intrinsicH;
-                w = ratio > 0 ? intrinsicH * ratio : containerW;
-            }
-            else if (ratio > 0)
-            {
-                if (containerW / ratio <= containerH)
-                {
-                    w = containerW;
-                    h = containerW / ratio;
-                }
-                else
-                {
-                    h = containerH;
-                    w = containerH * ratio;
-                }
-            }
-            else
-            {
-                w = containerW;
-                h = containerH;
-            }
-        }
+        return CssLengthParser.IsValidLength(value)
+            ? (float)CssLengthParser.ParseLength(value, area, emSize, defaultUnit: null)
+            : null;
     }
 
     /// <summary>
