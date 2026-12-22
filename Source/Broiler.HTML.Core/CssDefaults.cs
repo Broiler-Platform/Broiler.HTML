@@ -68,9 +68,11 @@ internal static class CssDefaults
         kbd, samp       { font-family: monospace }
         listing, plaintext,
         pre, xmp        { white-space: pre }
+        /* A field and a button have a background of their own, and so a text colour of their own,
+           as in Chromium. White text of the page could not be read in them. */
         button, textarea,
         input, select   { display: inline-block; border: 1px solid #767676;
-                          padding: 1px 2px; background-color: #ffffff;
+                          padding: 1px 2px; background-color: #ffffff; color: black;
                           font-size: 13.3333px; font-family: Arial, sans-serif; }
         input            { min-width: 173px; height: 1.2em; }
         input[type=""hidden""] { display: none; min-width: 0; height: auto;
