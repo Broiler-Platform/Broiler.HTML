@@ -444,18 +444,29 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
             selectionIndex = -1;
             selectionOffset = -1;
         }
-        else if (offset > word.Width - word.OwnerBox.ActualWordSpacing || loc.Y >= word.Bottom)
+        else if (offset >= word.Width || loc.Y >= word.Bottom)
         {
             selectionIndex = word.Text.Length;
             selectionOffset = word.Width;
         }
         else if (offset > 0)
         {
+            var font = (BFont)word.OwnerBox.ActualFont;
             var maxWidth = offset + (inclusive ? 0 : 1.5f * word.LeftGlyphPadding);
-            control.MeasureString(word.Text, (BFont)word.OwnerBox.ActualFont, maxWidth, out int charFit, out double charFitWidth);
+
+            // The spaces that `pre` keeps are a word, too. Its width has the word spacing in it, which the font knows nothing of.
+            double stretch = 1;
+            if (word.IsSpaces)
+            {
+                control.MeasureString(word.Text, font, int.MaxValue, out _, out double fontWidth);
+                if (fontWidth > 0)
+                    stretch = word.Width / fontWidth;
+            }
+
+            control.MeasureString(word.Text, font, maxWidth / stretch, out int charFit, out double charFitWidth);
 
             selectionIndex = charFit;
-            selectionOffset = charFitWidth;
+            selectionOffset = charFitWidth * stretch;
         }
     }
 
