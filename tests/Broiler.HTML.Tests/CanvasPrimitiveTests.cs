@@ -79,6 +79,36 @@ public sealed class CanvasPrimitiveTests
         Assert.Equal(BColor.FromArgb(255, red, green, blue), bitmap.GetPixel(5, 5));
     }
 
+    /// <summary>
+    /// A radial fill given radii ends on that ellipse, which the canvas's scale enlarges with the rest; one
+    /// without ends in the farthest corner.
+    /// </summary>
+    [Theory]
+    [InlineData(1f, 4f, 2f, 4f, 2f)]
+    [InlineData(0.5f, 8f, 4f, 4f, 2f)]
+    [InlineData(-1f, 4f, 2f, 4f, 2f)]
+    [InlineData(1f, null, null, 7.0711f, 7.0711f)]
+    public void A_Radial_Fill_Ends_On_Its_Ellipse(float scale, float? radiusX, float? radiusY, float endX, float endY)
+    {
+        using var bitmap = Blank();
+        using var canvas = new BCanvas(bitmap);
+        canvas.Translate(scale < 0 ? Size : 0, scale < 0 ? Size : 0);
+        canvas.Scale(scale);
+
+        canvas.FillRadialGradientRect(
+            new RectangleF(0, 0, Size / MathF.Abs(scale), Size / MathF.Abs(scale)), [BColor.Black, BColor.White], [1f, 1f], 0.5f, 0.5f,
+            radiusX is { } x && radiusY is { } y ? new SizeF(x, y) : null);
+
+        for (int row = 0; row < Size; row++)
+        {
+            for (int column = 0; column < Size; column++)
+            {
+                float across = (column + 0.5f - Size / 2f) / endX, down = (row + 0.5f - Size / 2f) / endY;
+                Assert.Equal(across * across + down * down < 1f ? BColor.Black : BColor.White, bitmap.GetPixel(column, row));
+            }
+        }
+    }
+
     private static BBitmap Blank()
     {
         var bitmap = new BBitmap(Size, Size);

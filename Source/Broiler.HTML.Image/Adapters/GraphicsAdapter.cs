@@ -3,11 +3,12 @@ using System.Collections.Generic;
 using System.Drawing;
 using Broiler.Graphics.Adapters;
 using Broiler.Graphics.Color;
+using Broiler.HTML.Orchestration.IR;
 using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Image.Adapters;
 
-internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBoundsCullingSurface
+internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBoundsCullingSurface, IRadialGradientSurface
 {
     private readonly Func<object> _canvasFactory;
     private readonly BCanvas? _rasterCanvas;
@@ -553,7 +554,13 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
         return new ImageAdapter(bitmap);
     }
 
-    public override BImage? CreateRadialGradientTile(int width, int height, BColor[] colors, float[] positions, float centerX, float centerY)
+    public override BImage? CreateRadialGradientTile(int width, int height, BColor[] colors, float[] positions, float centerX, float centerY) =>
+        CreateRadialGradientTile(width, height, colors, positions, centerX, centerY, radii: null);
+
+    BImage? IRadialGradientSurface.CreateRadialGradientTile(int width, int height, BColor[] colors, float[] positions, float centerX, float centerY, SizeF radii) =>
+        CreateRadialGradientTile(width, height, colors, positions, centerX, centerY, radii);
+
+    private static ImageAdapter? CreateRadialGradientTile(int width, int height, BColor[] colors, float[] positions, float centerX, float centerY, SizeF? radii)
     {
         if (width <= 0 || height <= 0 || colors == null || colors.Length == 0)
             return null;
@@ -564,7 +571,7 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
         for (int i = 0; i < colors.Length; i++)
             gradientColors[i] = new BColor(colors[i].R, colors[i].G, colors[i].B, colors[i].A);
 
-        tileCanvas.FillRadialGradientRect(new RectangleF(0, 0, width, height), gradientColors, positions, centerX, centerY);
+        tileCanvas.FillRadialGradientRect(new RectangleF(0, 0, width, height), gradientColors, positions, centerX, centerY, radii);
 
         return new ImageAdapter(bitmap);
     }

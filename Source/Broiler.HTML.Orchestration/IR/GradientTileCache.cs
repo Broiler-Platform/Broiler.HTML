@@ -74,6 +74,7 @@ internal sealed class GradientTileCache : IDisposable
                 || one.IsConic != two.IsConic || one.IsRadial != two.IsRadial
                 || one.Angle != two.Angle || one.FromAngle != two.FromAngle
                 || one.CenterX != two.CenterX || one.CenterY != two.CenterY
+                || (one.Stops as RadialGradientStops)?.Radii != (two.Stops as RadialGradientStops)?.Radii
                 || one.InterpolationSpace != two.InterpolationSpace
                 || Stops.Count != other.Stops.Count)
             {

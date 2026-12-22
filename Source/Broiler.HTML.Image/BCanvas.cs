@@ -913,11 +913,13 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
     /// <summary>
     /// Fills a rectangle with a radial gradient.  The gradient centre is given as
     /// normalised fractions of the rectangle dimensions (<paramref name="centerX"/>
-    /// and <paramref name="centerY"/> are in the range 0.0–1.0).  The gradient
-    /// radius extends to the farthest corner of the rectangle from the centre,
-    /// matching the CSS <c>farthest-corner</c> keyword behaviour.
+    /// and <paramref name="centerY"/>); one outside 0.0–1.0 lies outside the rectangle.
     /// </summary>
-    public void FillRadialGradientRect(RectangleF rect, IReadOnlyList<BColor> colors, IReadOnlyList<float>? positions, float centerX, float centerY)
+    /// <param name="radii">
+    /// The radii of the ellipse on which the last position, 1.0, lies. Without them it runs through the
+    /// corner farthest from the centre, as CSS's default, <c>farthest-corner</c>, has it.
+    /// </param>
+    public void FillRadialGradientRect(RectangleF rect, IReadOnlyList<BColor> colors, IReadOnlyList<float>? positions, float centerX, float centerY, SizeF? radii = null)
     {
         if (colors == null || colors.Count == 0 || rect.Width <= 0 || rect.Height <= 0)
             return;
@@ -943,12 +945,20 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         float cx = translatedRect.Left + ((FlipX ? 1f - centerX : centerX) * translatedRect.Width);
         float cy = translatedRect.Top + ((FlipY ? 1f - centerY : centerY) * translatedRect.Height);
 
-        // Radii to farthest corner (elliptical, one per axis).
-        float rx = Math.Max(Math.Abs(cx - translatedRect.Left), Math.Abs(cx - translatedRect.Right));
-        float ry = Math.Max(Math.Abs(cy - translatedRect.Top), Math.Abs(cy - translatedRect.Bottom));
+        // The ellipse through the farthest corner has the proportions of the one that reaches the
+        // farthest sides, and is √2 times as large (CSS Images 3 §3.2).
+        float rx = radii is { } given
+            ? given.Width * MathF.Abs(_scaleX)
+            : MathF.Sqrt(2f) * Math.Max(Math.Abs(cx - translatedRect.Left), Math.Abs(cx - translatedRect.Right));
+        float ry = radii is { } alsoGiven
+            ? alsoGiven.Height * MathF.Abs(_scaleY)
+            : MathF.Sqrt(2f) * Math.Max(Math.Abs(cy - translatedRect.Top), Math.Abs(cy - translatedRect.Bottom));
 
         if (rx <= 0 || ry <= 0)
+        {
+            FillRect(rect, colors[^1]);
             return;
+        }
 
         var ramp = AsArray(colors);
 
@@ -963,8 +973,10 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
 
                     float dx = (x + 0.5f - cx) / rx;
                     float dy = (y + 0.5f - cy) / ry;
-                    float t = Math.Clamp((float)Math.Sqrt((dx * dx) + (dy * dy)), 0f, 1f);
-                    var color = SampleGradientColor(ramp, normalizedPositions, t);
+                    float t = (float)Math.Sqrt((dx * dx) + (dy * dy));
+
+                    // Past the end is the last colour, whatever other stops lie on the end itself.
+                    var color = t > 1f ? ramp[^1] : SampleGradientColor(ramp, normalizedPositions, t);
                     BlendPixel(target, x, y, color);
                 }
             }

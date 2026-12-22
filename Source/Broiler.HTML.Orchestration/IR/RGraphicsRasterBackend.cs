@@ -860,6 +860,9 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
     private static BImage? CreateGradientTile(BGraphics g, DrawTiledGradientItem item, IReadOnlyList<GradientStop> stops, int width, int height)
     {
         var (colors, positions) = ExpandGradientStops(stops, item.InterpolationSpace);
+        if (stops is RadialGradientStops { Radii: var radii } && g is IRadialGradientSurface surface)
+            return surface.CreateRadialGradientTile(width, height, colors, positions, item.CenterX, item.CenterY, radii);
+
         return item.IsConic
             ? g.CreateConicGradientTile(width, height, colors, positions, item.CenterX, item.CenterY, item.FromAngle)
             : item.IsRadial

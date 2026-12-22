@@ -1,3 +1,4 @@
+using System.Drawing;
 using Broiler.Graphics.Adapters;
 using Broiler.Graphics.Color;
 using Broiler.HTML.Image;
@@ -19,8 +20,8 @@ public sealed class GradientTileCacheTests
         using var cache = new GradientTileCache();
         int made = 0;
 
-        var first = cache.Get(Gradient(), 30, 20, Create, out bool firstIsKept);
-        var second = cache.Get(Gradient(), 30, 20, Create, out bool secondIsKept);
+        var first = cache.Get(Gradient(radial: true, radii: new SizeF(9, 9)), 30, 20, Create, out bool firstIsKept);
+        var second = cache.Get(Gradient(radial: true, radii: new SizeF(9, 9)), 30, 20, Create, out bool secondIsKept);
 
         Assert.Same(first, second);
         Assert.True(firstIsKept && secondIsKept);
@@ -49,6 +50,8 @@ public sealed class GradientTileCacheTests
             Gradient(conic: true),
             Gradient(conic: true, from: 45f),
             Gradient(radial: true, centre: 0.25f),
+            Gradient(radial: true, radii: new SizeF(10, 10)),
+            Gradient(radial: true, radii: new SizeF(10, 20)),
         ];
 
         var images = items.Select(item => cache.Get(item, 30, 20, Image, out _)).ToList();
@@ -75,9 +78,17 @@ public sealed class GradientTileCacheTests
     }
 
     private static DrawTiledGradientItem Gradient(float angle = 180f, BColor? end = null, float position = 1f, string space = "srgb",
-        bool radial = false, bool conic = false, float from = 0f, float centre = 0.5f) => new()
+        bool radial = false, bool conic = false, float from = 0f, float centre = 0.5f, SizeF? radii = null)
+    {
+        GradientStop[] stops =
+        [
+            new GradientStop { Color = BColor.White, Position = 0f },
+            new GradientStop { Color = end ?? BColor.FromArgb(255, 0, 0, 255), Position = position },
+        ];
+
+        return new DrawTiledGradientItem
         {
-            Stops = [new GradientStop { Color = BColor.White, Position = 0f }, new GradientStop { Color = end ?? BColor.FromArgb(255, 0, 0, 255), Position = position }],
+            Stops = radii is { } size ? new RadialGradientStops(stops, size) : stops,
             Angle = angle,
             InterpolationSpace = space,
             IsRadial = radial,
@@ -85,6 +96,7 @@ public sealed class GradientTileCacheTests
             FromAngle = from,
             CenterX = centre,
         };
+    }
 
     private static BImage Image() => new ImageAdapter(new BBitmap(1, 1));
 }

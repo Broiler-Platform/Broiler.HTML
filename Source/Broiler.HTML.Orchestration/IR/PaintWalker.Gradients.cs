@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using System.Linq;
 using Broiler.CSS;
 using Broiler.HTML.Core.Utils;
 using Broiler.Layout.IR;
@@ -204,126 +205,210 @@ internal static partial class PaintWalker
         var tokens = SplitOnTopLevelCommas(inner);
         if (tokens.Count < 2) return null;
 
-        var info = new GradientInfo();
-        int colorStartIdx = 0;
+        var info = new GradientInfo { IsRadial = isRadial, IsConic = isConic };
 
-        if (isConic)
+        // What comes before the first comma is a colour stop, unless it says how the gradient lies.
+        var words = SplitOnTopLevelSpaces(tokens[0]);
+        bool isPrelude = TakeInterpolationSpace(words, info);
+        if (!isLinear)
+            isPrelude |= TakeCentre(words, info, box, emSize);
+
+        if (isLinear)
         {
-            info.IsConic = true;
-
-            // The first token may be a geometry descriptor:
-            //   [from <angle>] [at <position>]
-            string first = tokens[0].Trim();
-            string firstLower = first.ToLowerInvariant();
-            bool isGeometry = firstLower.StartsWith("from ")
-                || firstLower.StartsWith("at ")
-                || firstLower.Contains(" at ");
-            if (isGeometry)
+            string direction = string.Join(" ", words);
+            if (direction.StartsWith("to ", StringComparison.OrdinalIgnoreCase))
             {
-                colorStartIdx = 1;
-
-                int atIdx = firstLower.IndexOf(" at ", StringComparison.Ordinal);
-                string fromPart;
-                string posPart;
-                if (firstLower.StartsWith("at "))
-                {
-                    fromPart = string.Empty;
-                    posPart = first[3..].Trim();
-                }
-                else if (atIdx >= 0)
-                {
-                    fromPart = first[..atIdx].Trim();
-                    posPart = first[(atIdx + 4)..].Trim();
-                }
-                else
-                {
-                    fromPart = first;
-                    posPart = string.Empty;
-                }
-
-                if (fromPart.StartsWith("from ", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (CssAngle.TryParseDegrees(fromPart[5..].Trim(), out float fromDeg))
-                        info.FromAngle = fromDeg;
-                }
-
-                if (!string.IsNullOrEmpty(posPart))
-                    (info.CenterX, info.CenterY) = ParseGradientCenter(posPart, box, emSize);
+                info.Angle = ParseCssDirection(direction);
+                isPrelude = true;
+            }
+            else if (CssAngle.TryParseDegrees(direction, out float degrees))
+            {
+                info.Angle = degrees;
+                isPrelude = true;
             }
 
-            info.Stops = ParseGradientStops(tokens, colorStartIdx, TryParseConicStopPosition, info.InterpolationSpace);
-            return info;
+            float lineLength = LinearGradientLineLength(info.Angle, box);
+            var (colors, positions) = ParseGradientStops(tokens, isPrelude ? 1 : 0,
+                (string token, out float fraction) => TryParseStopPosition(token, lineLength, emSize, out fraction));
+            info.Stops = CutOffAtEnds(colors, positions, info.InterpolationSpace);
         }
-
-        if (isRadial)
+        else if (isConic)
         {
-            info.IsRadial = true;
-
-            // The first token of radial-gradient may be a geometry descriptor:
-            //   [<shape> || <size>] [at <position>]
-            // If the first token contains "at " or any shape/size keyword it is
-            // the geometry descriptor, not a color stop.
-            string first = tokens[0].Trim();
-            string firstLower = first.ToLowerInvariant();
-            bool isGeometry = firstLower.Contains(" at ")
-                || firstLower.StartsWith("at ")
-                || firstLower == "circle"
-                || firstLower == "ellipse"
-                || firstLower.Contains("closest-")
-                || firstLower.Contains("farthest-");
-            if (isGeometry)
+            if (words.Count > 0 && words[0].Equals("from", StringComparison.OrdinalIgnoreCase))
             {
-                colorStartIdx = 1;
-                int atIdx = firstLower.IndexOf(" at ", StringComparison.Ordinal);
-                string posStr = atIdx >= 0
-                    ? first[(atIdx + 4)..].Trim()
-                    : (firstLower.StartsWith("at ") ? first[3..].Trim() : string.Empty);
-
-                if (!string.IsNullOrEmpty(posStr))
-                    (info.CenterX, info.CenterY) = ParseGradientCenter(posStr, box, emSize);
+                if (words.Count > 1 && CssAngle.TryParseDegrees(words[1], out float degrees))
+                    info.FromAngle = degrees;
+                isPrelude = true;
             }
+
+            var (colors, positions) = ParseGradientStops(tokens, isPrelude ? 1 : 0, TryParseConicStopPosition);
+            info.Stops = CutOffAtEnds(colors, positions, info.InterpolationSpace);
         }
         else
         {
-            // Check if first token is a direction/angle (linear-gradient only).
-            string first = tokens[0].Trim();
-            string firstLower = first.ToLowerInvariant();
-            if (firstLower.StartsWith("in "))
+            isPrelude |= words.Count > 0 && IsEndingShapeWord(words[0]);
+            var centre = new PointF(info.CenterX * box.Width, info.CenterY * box.Height);
+            if (!TryResolveEndingShape(isPrelude ? words : [], centre, box, emSize, out var radii))
+                return null;
+
+            var (colors, positions) = ParseGradientStops(tokens, isPrelude ? 1 : 0,
+                (string token, out float fraction) => TryParseStopPosition(token, radii.Width, emSize, out fraction));
+            info.Stops = FitToEndingShape(colors, positions, radii, info.InterpolationSpace);
+        }
+
+        return info;
+    }
+
+    /// <summary>
+    /// Takes the colour space to interpolate in (CSS Images 4 §3.1: <c>in oklch</c>, <c>in hsl longer hue</c>)
+    /// out of the words before a gradient's first comma. Returns whether they name one.
+    /// </summary>
+    private static bool TakeInterpolationSpace(List<string> words, GradientInfo info)
+    {
+        int at = words.FindIndex(static word => word.Equals("in", StringComparison.OrdinalIgnoreCase));
+        if (at < 0 || at + 1 == words.Count)
+            return false;
+
+        info.InterpolationSpace = ParseGradientInterpolationSpace(words[at + 1]);
+
+        // The way round the hue circle is skipped: hues always take the shorter one here.
+        bool saysWhichWay = at + 3 < words.Count && words[at + 3].Equals("hue", StringComparison.OrdinalIgnoreCase);
+        words.RemoveRange(at, saysWhichWay ? 4 : 2);
+        return true;
+    }
+
+    /// <summary>
+    /// Takes the centre of a radial or conic gradient, <c>at</c> and all that follows it, out of the words
+    /// before its first comma and resolves it to fractions of the box. Returns whether they name one.
+    /// </summary>
+    private static bool TakeCentre(List<string> words, GradientInfo info, SizeF box, float emSize)
+    {
+        int at = words.FindIndex(static word => word.Equals("at", StringComparison.OrdinalIgnoreCase));
+        if (at < 0)
+            return false;
+
+        // A point is placed like an object without a size.
+        var centre = CssPositionValue.Resolve(string.Join(" ", words.GetRange(at + 1, words.Count - at - 1)), box, SizeF.Empty, emSize);
+        (info.CenterX, info.CenterY) = (centre.X / box.Width, centre.Y / box.Height);
+        words.RemoveRange(at, words.Count - at);
+        return true;
+    }
+
+    private static readonly string[] EndingShapes = ["circle", "ellipse"];
+
+    private static readonly string[] EndingShapeSizes = ["closest-side", "closest-corner", "farthest-side", "farthest-corner"];
+
+    private static bool IsOneOf(string word, string[] keywords) => keywords.Contains(word, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether a word can only belong to the ending shape of a radial gradient, not to a colour.</summary>
+    private static bool IsEndingShapeWord(string word) =>
+        IsOneOf(word, EndingShapes) || IsOneOf(word, EndingShapeSizes)
+        || char.IsAsciiDigit(word[0]) || word[0] is '-' or '+' or '.'
+        || CssLengthParser.IsValidLength(word);
+
+    /// <summary>
+    /// Whether a word is a length or percentage an ending shape can have: none is negative, and a number has a
+    /// unit unless it is 0.
+    /// </summary>
+    private static bool IsShapeLength(string word) =>
+        float.TryParse(word, NumberStyles.Float, CultureInfo.InvariantCulture, out float number)
+            ? number == 0f
+            : !word.StartsWith('-') && CssLengthParser.IsValidLength(word);
+
+    /// <summary>
+    /// Resolves the ending shape of a radial gradient, <c>[ circle | ellipse ] || &lt;size&gt;</c>, to its radii in
+    /// pixels (CSS Images 3 §3.2). Without words it is the ellipse through the farthest corner. Returns
+    /// <see langword="false"/> when the words describe no shape, which makes the gradient invalid.
+    /// </summary>
+    private static bool TryResolveEndingShape(List<string> words, PointF centre, SizeF box, float emSize, out SizeF radii)
+    {
+        bool? isCircle = null;
+        string? size = null;
+        var lengths = new List<float>(2);
+        bool hasPercentage = false;
+        radii = SizeF.Empty;
+
+        foreach (string word in words)
+        {
+            if (isCircle is null && IsOneOf(word, EndingShapes))
             {
-                info.InterpolationSpace = ParseGradientInterpolationSpace(first[3..].Trim());
-                colorStartIdx = 1;
+                isCircle = word.Equals("circle", StringComparison.OrdinalIgnoreCase);
+            }
+            else if (size is null && IsOneOf(word, EndingShapeSizes))
+            {
+                size = word;
+            }
+            else if (IsShapeLength(word))
+            {
+                float whole = lengths.Count == 0 ? box.Width : box.Height;
+                lengths.Add(Math.Max(0f, (float)CssLengthParser.ParseLength(word, whole, emSize, defaultUnit: null)));
+                hasPercentage |= word.Contains('%');
             }
             else
             {
-                string angleToken = first;
-                int interpolationIdx = firstLower.IndexOf(" in ", StringComparison.Ordinal);
-                if (interpolationIdx >= 0)
-                {
-                    angleToken = first[..interpolationIdx].Trim();
-                    info.InterpolationSpace = ParseGradientInterpolationSpace(first[(interpolationIdx + 4)..].Trim());
-                    colorStartIdx = 1;
-                }
-
-                if (angleToken.StartsWith("to ", StringComparison.OrdinalIgnoreCase))
-                {
-                    info.Angle = ParseCssDirection(angleToken);
-                    colorStartIdx = 1;
-                }
-                else if (CssAngle.TryParseDegrees(angleToken, out float degrees))
-                {
-                    info.Angle = degrees;
-                    colorStartIdx = 1;
-                }
+                return false;
             }
         }
 
-        float lineLength = isRadial ? RadialGradientLineLength(info, box) : LinearGradientLineLength(info.Angle, box);
-        info.Stops = ParseGradientStops(
-            tokens,
-            colorStartIdx,
-            (string token, out float fraction) => TryParseStopPosition(token, lineLength, emSize, out fraction),
-            info.InterpolationSpace);
-        return info;
+        if (lengths.Count > 0)
+        {
+            // One length is the radius of a circle, and no percentage; two are those of an ellipse.
+            radii = new SizeF(lengths[0], lengths[^1]);
+            return size is null && lengths.Count switch
+            {
+                1 => isCircle != false && !hasPercentage,
+                2 => isCircle != true,
+                _ => false,
+            };
+        }
+
+        size ??= "farthest-corner";
+        bool isClosest = size.StartsWith("closest", StringComparison.OrdinalIgnoreCase);
+        bool isCorner = size.EndsWith("corner", StringComparison.OrdinalIgnoreCase);
+
+        // How far the closest or farthest sides are from the centre, which may lie outside the box. The closest
+        // or farthest corner is where those two sides meet.
+        float across = Choose(Math.Abs(centre.X), Math.Abs(box.Width - centre.X));
+        float down = Choose(Math.Abs(centre.Y), Math.Abs(box.Height - centre.Y));
+        if (isCircle == true)
+        {
+            float radius = isCorner ? MathF.Sqrt(across * across + down * down) : Choose(across, down);
+            radii = new SizeF(radius, radius);
+        }
+        else
+        {
+            // An ellipse through the corner has the proportions of the one that reaches the sides.
+            float scale = isCorner ? MathF.Sqrt(2f) : 1f;
+            radii = new SizeF(across * scale, down * scale);
+        }
+
+        return true;
+
+        float Choose(float one, float other) => isClosest ? Math.Min(one, other) : Math.Max(one, other);
+    }
+
+    /// <summary>The stops of a radial gradient, with the ellipse the canvas is to draw them on.</summary>
+    private static IReadOnlyList<GradientStop> FitToEndingShape(List<BColor> colors, float[] positions, SizeF radii, string interpolationSpace)
+    {
+        if (colors.Count == 0)
+            return [];
+
+        // The inside of a shape without width or height is nowhere, so all there is lies past its last stop.
+        // CSS makes an exception for stops in lengths on one without width; Chromium does not.
+        if (radii.Width <= 0 || radii.Height <= 0)
+            return [new GradientStop { Color = colors[^1], Position = 0f }];
+
+        // Around the shape the gradient goes on for as long as it has stops. The canvas ends it at the
+        // ellipse it is given, so that one is drawn through the last stop.
+        float last = positions[^1];
+        if (last > 1f && float.IsFinite(last))
+        {
+            radii = new SizeF(radii.Width * last, radii.Height * last);
+            for (int i = 0; i < positions.Length; i++)
+                positions[i] /= last;
+        }
+
+        return new RadialGradientStops(CutOffAtEnds(colors, positions, interpolationSpace), radii);
     }
 
     /// <summary>
@@ -335,13 +420,6 @@ internal static partial class PaintWalker
         var (sin, cos) = Math.SinCos(angle * Math.PI / 180d);
         return (float)(Math.Abs(box.Width * sin) + Math.Abs(box.Height * cos));
     }
-
-    /// <summary>
-    /// The length of a radial gradient's line, which runs to the right from its centre: as far as the
-    /// rasterizer draws the gradient's last colour, the further of the two sides.
-    /// </summary>
-    private static float RadialGradientLineLength(GradientInfo info, SizeF box) =>
-        Math.Max(Math.Abs(info.CenterX), Math.Abs(1f - info.CenterX)) * box.Width;
 
     /// <summary>
     /// Parses a CSS gradient direction keyword (e.g. "to bottom", "to top right")
@@ -364,16 +442,6 @@ internal static partial class PaintWalker
         };
     }
 
-    /// <summary>
-    /// Resolves the centre of a radial or conic gradient (the part after <c>at</c>) to fractions of the box.
-    /// </summary>
-    private static (float CenterX, float CenterY) ParseGradientCenter(string position, SizeF box, float emSize)
-    {
-        // A point is placed like an object without a size.
-        var centre = CssPositionValue.Resolve(position, box, SizeF.Empty, emSize);
-        return (centre.X / box.Width, centre.Y / box.Height);
-    }
-
     /// <summary>Reads one position of a colour stop, as a fraction of the gradient line or of a full turn.</summary>
     private delegate bool StopPositionParser(string token, out float fraction);
 
@@ -381,7 +449,7 @@ internal static partial class PaintWalker
     /// Parses the colour stops of a gradient and settles where they lie (CSS Images 3 §3.4.3). A stop
     /// with two positions (<c>color a b</c>) is two stops of that colour.
     /// </summary>
-    private static List<GradientStop> ParseGradientStops(List<string> tokens, int startIdx, StopPositionParser tryParsePosition, string interpolationSpace)
+    private static (List<BColor> Colors, float[] Positions) ParseGradientStops(List<string> tokens, int startIdx, StopPositionParser tryParsePosition)
     {
         var colors = new List<BColor>();
         var positions = new List<float?>();
@@ -422,7 +490,7 @@ internal static partial class PaintWalker
 
         int count = colors.Count;
         if (count == 0)
-            return [];
+            return (colors, []);
 
         positions[0] ??= 0f;
         positions[count - 1] ??= 1f;
@@ -451,19 +519,22 @@ internal static partial class PaintWalker
             i = next;
         }
 
-        return CutOffAtEnds(colors, positions, interpolationSpace);
+        return (colors, positions.Select(static position => position!.Value).ToArray());
     }
 
     /// <summary>
     /// The stops within the gradient line. An end that lies between two stops gets one of its own, with the
     /// colour they give it there.
     /// </summary>
-    private static List<GradientStop> CutOffAtEnds(List<BColor> colors, List<float?> positions, string interpolationSpace)
+    private static List<GradientStop> CutOffAtEnds(List<BColor> colors, float[] positions, string interpolationSpace)
     {
+        if (colors.Count == 0)
+            return [];
+
         var stops = new List<GradientStop>(colors.Count);
         for (int i = 0; i < colors.Count; i++)
         {
-            float position = positions[i]!.Value;
+            float position = positions[i];
             if (i > 0)
             {
                 AddEndBetween(i, 0f);
@@ -485,8 +556,8 @@ internal static partial class PaintWalker
 
         void AddEndBetween(int index, float end)
         {
-            float before = positions[index - 1]!.Value;
-            float after = positions[index]!.Value;
+            float before = positions[index - 1];
+            float after = positions[index];
             if (before < end && end < after)
             {
                 var color = RGraphicsRasterBackend.InterpolateColor(
@@ -557,7 +628,7 @@ internal static partial class PaintWalker
     {
         public float Angle { get; set; } = 180f; // default: to bottom
         public string InterpolationSpace { get; set; } = "srgb";
-        public List<GradientStop> Stops { get; set; } = [];
+        public IReadOnlyList<GradientStop> Stops { get; set; } = [];
         public bool IsRadial { get; set; }
         public bool IsConic { get; set; }
         public float CenterX { get; set; } = 0.5f;
