@@ -67,6 +67,20 @@ internal static partial class PaintWalker
         return new RectangleF(left, top, width, height);
     }
 
+    /// <summary>
+    /// Whether a box paints itself: its background, border, shadow, outline and picture, and the words that
+    /// are its own.
+    /// </summary>
+    /// <remarks>
+    /// CSS2.1 §11.2: <c>visibility: hidden</c> suppresses no more than that. The box is still generated, and
+    /// still clips, transforms and composites what it holds, of which a <c>visibility: visible</c>
+    /// descendant paints. A hidden box therefore goes the way every box goes, with these left out. Clips
+    /// matter most: without its own, a hidden scroller's oversized content escaped across the whole page
+    /// (WPT css/css-overflow/overflow-scroll-resize-visibility-hidden, where two hidden 100x100 scrollers
+    /// each hold 1000x1000 of green).
+    /// </remarks>
+    private static bool IsVisible(ComputedStyle style) => style.Visibility == "visible";
+
     private static void PaintFragment(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom = null, RectangleF viewport = default, bool isRoot = false, BColor? bgClipTextColor = null, bool asInlineContent = false, bool paintingTopLayer = false)
     {
         var style = fragment.Style;
@@ -81,34 +95,10 @@ internal static partial class PaintWalker
         if (fragment.TopLayerOrder != null && !paintingTopLayer)
             return;
 
-        // Skip invisible fragments
         if (style.Display == "none")
             return;
-        if (style.Visibility != "visible")
-        {
-            // CSS2.1 §11.2: visibility:hidden suppresses only this box's *own* rendering. The box
-            // is still generated and still clips, so a `visibility: visible` descendant paints —
-            // and it paints inside this box's overflow clip. Walking the children without pushing
-            // that clip let a hidden scroller's oversized content escape across the whole page
-            // (WPT css/css-overflow/overflow-scroll-resize-visibility-hidden, where two hidden
-            // 100x100 scrollers each hold 1000x1000 of green).
-            bool hiddenClipsOverflow = ClipsOverflow(style);
-            if (hiddenClipsOverflow)
-            {
-                items.Add(new ClipItem
-                {
-                    Bounds = fragment.Bounds,
-                    ClipRect = OverflowClipRect(fragment, style),
-                });
-            }
 
-            // Even if not visible, children may be visible (CSS spec)
-            PaintChildren(fragment, items, propagatedFrom, viewport, bgClipTextColor: bgClipTextColor);
-
-            if (hiddenClipsOverflow)
-                items.Add(new RestoreItem { Bounds = fragment.Bounds });
-            return;
-        }
+        bool isVisible = IsVisible(style);
 
         // CSS3: opacity: 0 means fully transparent — skip the entire
         // stacking context (element and all descendants).
@@ -133,6 +123,7 @@ internal static partial class PaintWalker
         // css/filter-effects/svg-filter-primitive-units-user-space: a translated, filtered <div>
         // matches an untranslated green box). A non-flood url() filter is left to render unfiltered.
         if (!isRoot
+            && isVisible
             && !string.IsNullOrEmpty(style.Filter)
             && Layout.IR.SvgFilterTable.ExtractUrlReferenceId(style.Filter) is { } floodId
             && Layout.IR.SvgFilterTable.TryGetFlood(floodId, out var flood)
@@ -245,7 +236,7 @@ internal static partial class PaintWalker
         // CSS Backgrounds Level 4: background-clip: text — detect and compute
         // the composite text color from the background colour for descendants.
         BColor? currentBgClipTextColor = bgClipTextColor;
-        if (string.Equals(style.BackgroundClip, "text", StringComparison.OrdinalIgnoreCase))
+        if (isVisible && string.Equals(style.BackgroundClip, "text", StringComparison.OrdinalIgnoreCase))
         {
             var bgColor = style.ActualBackgroundColor;
             if (bgColor.A > 0)
@@ -267,8 +258,9 @@ internal static partial class PaintWalker
         // containing block's EmitInlineLevelBoxDecorations pass — BEFORE the
         // block's text — so they sit behind the line's glyphs (CSS2.1 App. E).
         // Re-emitting them here would paint over the text. See the helper.
+        bool paintsOwnBox = isVisible && !asInlineContent;
         bool bgClippedRounded = false;
-        if (!asInlineContent && !ReferenceEquals(fragment, propagatedFrom))
+        if (paintsOwnBox && !ReferenceEquals(fragment, propagatedFrom))
         {
             // Outset box-shadow paints behind the element's background and outside its rounded
             // background clip, so emit it before either is pushed.
@@ -301,7 +293,7 @@ internal static partial class PaintWalker
         }
 
         // Borders (clipped to the rounded border-box when border-radius is set)
-        if (!asInlineContent)
+        if (paintsOwnBox)
             EmitBorders(fragment, items);
 
         // Restore the rounded clip after borders are drawn
@@ -321,7 +313,8 @@ internal static partial class PaintWalker
         }
 
         // Replaced image (e.g. <img> elements)
-        EmitReplacedImage(fragment, items);
+        if (isVisible)
+            EmitReplacedImage(fragment, items);
 
         // CSS2.1 Appendix E: backgrounds/borders of in-flow display:inline
         // descendants paint behind this block's line text. Emit them before the
@@ -350,7 +343,7 @@ internal static partial class PaintWalker
         // CSS UI §2: the outline is painted just outside the border edge, over the
         // element's own content and in-flow descendants, and is not clipped by the
         // element's own overflow — so emit it after children and the clip restore.
-        if (!asInlineContent)
+        if (paintsOwnBox)
             EmitOutline(fragment, items);
 
         // Restore isolation layer
@@ -645,28 +638,8 @@ internal static partial class PaintWalker
 
         if (style.Display == "none")
             return;
-        if (style.Visibility != "visible")
-        {
-            // The hidden box still clips its descendants — same rule as in PaintFragment above.
-            bool hiddenClipsOverflow = descend && ClipsOverflow(style);
-            if (hiddenClipsOverflow)
-            {
-                items.Add(new ClipItem
-                {
-                    Bounds = fragment.Bounds,
-                    ClipRect = OverflowClipRect(fragment, style),
-                });
-            }
 
-            // Walk block children even when not visible (their visibility is independent)
-            if (descend)
-                PaintChildrenBackgroundPhase(fragment, items, propagatedFrom, viewport);
-
-            if (hiddenClipsOverflow)
-                items.Add(new RestoreItem { Bounds = fragment.Bounds });
-            return;
-        }
-
+        bool isVisible = IsVisible(style);
         var bounds = fragment.Bounds;
 
         // empty-cells check (table-cell)
@@ -680,6 +653,40 @@ internal static partial class PaintWalker
         bool clipPathClipped = TryCreateClipPathItem(fragment, bounds, viewport, out var clipPathItem);
         if (clipPathClipped)
             items.Add(clipPathItem);
+
+        if (isVisible)
+            EmitBlockBoxDecorations(fragment, items, propagatedFrom, viewport);
+
+        // Overflow clipping — paired with RestoreItem at the end.
+        // Applied after background/borders so they remain visible.
+        bool clipped = false;
+        if (ClipsOverflow(style))
+        {
+            var clipRect = OverflowClipRect(fragment, style);
+            items.Add(new ClipItem { Bounds = bounds, ClipRect = clipRect });
+            clipped = true;
+        }
+
+        if (isVisible)
+            EmitReplacedImage(fragment, items);
+
+        // Recursively visit block children for their backgrounds
+        if (descend)
+            PaintChildrenBackgroundPhase(fragment, items, propagatedFrom, viewport);
+
+        if (clipped)
+            items.Add(new RestoreItem { Bounds = bounds });
+        if (clipPathClipped)
+            items.Add(new RestoreItem { Bounds = bounds });
+    }
+
+    /// <summary>
+    /// A block-level box's own shadow, background, background image and borders, for its background phase.
+    /// </summary>
+    private static void EmitBlockBoxDecorations(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom, RectangleF viewport)
+    {
+        var style = fragment.Style;
+        var bounds = fragment.Bounds;
 
         // Outset box-shadow paints behind the element's background and outside its rounded
         // background clip (but is clipped by any clip-path, emitted above), so emit it here.
@@ -720,27 +727,6 @@ internal static partial class PaintWalker
         EmitBorders(fragment, items);
 
         if (hasCornerRadius)
-            items.Add(new RestoreItem { Bounds = bounds });
-
-        // Overflow clipping — paired with RestoreItem at the end.
-        // Applied after background/borders so they remain visible.
-        bool clipped = false;
-        if (ClipsOverflow(style))
-        {
-            var clipRect = OverflowClipRect(fragment, style);
-            items.Add(new ClipItem { Bounds = bounds, ClipRect = clipRect });
-            clipped = true;
-        }
-
-        EmitReplacedImage(fragment, items);
-
-        // Recursively visit block children for their backgrounds
-        if (descend)
-            PaintChildrenBackgroundPhase(fragment, items, propagatedFrom, viewport);
-
-        if (clipped)
-            items.Add(new RestoreItem { Bounds = bounds });
-        if (clipPathClipped)
             items.Add(new RestoreItem { Bounds = bounds });
     }
 
@@ -830,12 +816,12 @@ internal static partial class PaintWalker
 
         if (style.Display == "none")
             return;
-        if (style.Visibility != "visible")
-            return;
+
+        bool isVisible = IsVisible(style);
 
         // Detect background-clip: text on this fragment (propagate to children)
         BColor? currentBgClipTextColor = bgClipTextColor;
-        if (string.Equals(style.BackgroundClip, "text", StringComparison.OrdinalIgnoreCase))
+        if (isVisible && string.Equals(style.BackgroundClip, "text", StringComparison.OrdinalIgnoreCase))
         {
             var bgColor = style.ActualBackgroundColor;
             if (bgColor.A > 0)
@@ -879,7 +865,8 @@ internal static partial class PaintWalker
         // CSS UI §2: the outline paints just outside the border edge, over the
         // element's content and in-flow descendants, and is not clipped by the
         // element's own overflow — emitted after children and the clip restore.
-        EmitOutline(fragment, items);
+        if (isVisible)
+            EmitOutline(fragment, items);
     }
 
     /// <summary>

@@ -176,9 +176,10 @@ internal sealed class DomUtils
         return line;
     }
 
+    /// <summary>The word painted at <paramref name="location"/>. A hidden box may hold a visible one, and the other way round.</summary>
     public static CssRect? GetCssBoxWord(CssBox? box, PointF location)
     {
-        if (box == null || box.Visibility != CssConstants.Visible)
+        if (box == null)
             return null;
 
         if (box.LineBoxes.Count > 0)
@@ -210,6 +211,9 @@ internal sealed class DomUtils
         {
             foreach (var word in rects.Key.Words)
             {
+                if (word.OwnerBox.Visibility != CssConstants.Visible)
+                    continue;
+
                 // add word spacing to word width so sentence won't have hols in it when moving the mouse
                 var rect = word.Rectangle;
                 rect.Width += (float)word.OwnerBox.ActualWordSpacing;
@@ -272,8 +276,8 @@ internal sealed class DomUtils
         int lastWordIndex = 0;
         foreach (var boxWord in box.Words)
         {
-            // append the text of selected word (handle partial selected words)
-            if (boxWord.Selected)
+            // append the text of selected word (handle partial selected words), unless it is not painted
+            if (boxWord.Selected && box.Visibility == CssConstants.Visible)
             {
                 sb.Append(GetSelectedWord(boxWord, true));
                 lastWordIndex = sb.Length;
@@ -285,7 +289,7 @@ internal sealed class DomUtils
             sb.Append(' ');
 
         // deep traversal
-        if (box.Visibility != CssConstants.Hidden && box.Display != CssConstants.None)
+        if (box.Display != CssConstants.None)
         {
             foreach (var childBox in box.Boxes)
             {

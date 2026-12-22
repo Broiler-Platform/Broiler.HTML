@@ -1960,7 +1960,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     private static CssBox? GetEditableInputBoxAt(CssBox? box, PointF documentLocation)
     {
-        if (box == null || box.Visibility != CssConstants.Visible)
+        if (box == null)
             return null;
 
         for (int i = box.Boxes.Count - 1; i >= 0; i--)
@@ -1970,7 +1970,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
                 return found;
         }
 
-        return IsEditableInputControl(box) && IsPointInBox(box, documentLocation)
+        return box.Visibility == CssConstants.Visible && IsEditableInputControl(box) && IsPointInBox(box, documentLocation)
             ? box
             : null;
     }

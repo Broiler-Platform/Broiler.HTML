@@ -41,7 +41,7 @@ internal static partial class PaintWalker
             if (child.CreatesStackingContext)
                 continue;
 
-            if (child.Style.Visibility == "visible")
+            if (IsVisible(child.Style))
                 EmitInlineBoxBackgroundAndBorder(child, items, viewport);
 
             // Recurse into nested inline boxes (their text is also in the
@@ -566,7 +566,7 @@ internal static partial class PaintWalker
         {
             foreach (var inline in line.Inlines)
             {
-                if (!inline.Selected)
+                if (!inline.Selected || !IsVisible(inline.Style))
                     continue;
 
                 // Selection highlight rectangle

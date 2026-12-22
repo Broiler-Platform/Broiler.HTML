@@ -21,7 +21,8 @@ internal static partial class PaintWalker
         var style = fragment.Style;
         bool isRtl = style.Direction == "rtl";
         GradientInfo? bgClipTextGradient = null;
-        if (string.Equals(style.BackgroundClip, "text", StringComparison.OrdinalIgnoreCase)
+        if (IsVisible(style)
+            && string.Equals(style.BackgroundClip, "text", StringComparison.OrdinalIgnoreCase)
             && HasGradientBackgroundImage(style.BackgroundImage))
         {
             foreach (var layer in SplitGradientLayers(style.BackgroundImage))
@@ -58,7 +59,11 @@ internal static partial class PaintWalker
                 if (inline.Text == "\n")
                     continue;
 
+                // A line holds the words of every box on it, hidden ones among visible ones.
                 var inlineStyle = inline.Style;
+                if (!IsVisible(inlineStyle))
+                    continue;
+
                 var inlineBounds = new RectangleF(inline.X, inline.Y, inline.Width, inline.Height);
                 var gradientBounds = lineGradientBounds == RectangleF.Empty ? inlineBounds : lineGradientBounds;
 
@@ -122,7 +127,7 @@ internal static partial class PaintWalker
             return;
 
         var lines = fragment.Lines;
-        if (DecorationLines(fragment.Style.TextDecoration) != TextDecorationLines.None)
+        if (IsVisible(fragment.Style) && DecorationLines(fragment.Style.TextDecoration) != TextDecorationLines.None)
         {
             foreach (var line in lines)
                 EmitDecoration(fragment.Style, new RectangleF(line.X, line.Y, line.Width, line.Height), lines, items, bgClipTextColor);
@@ -144,7 +149,7 @@ internal static partial class PaintWalker
                 continue;
 
             if (child.InlineRects is { Count: > 0 } rects
-                && child.Style.Visibility == "visible"
+                && IsVisible(child.Style)
                 && DecorationLines(child.Style.TextDecoration) != TextDecorationLines.None)
             {
                 foreach (var rect in rects)
