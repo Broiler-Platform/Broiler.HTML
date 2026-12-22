@@ -195,7 +195,16 @@ public sealed class WindowRoundBoxTests
     {
         using var window = new WindowPaint($"<div style=\"{Place};left:33px;top:21px;background:#c33;{shape}\"></div>", new SmoothingRenderer());
 
-        Assert.Single(window.Images);
+        var end = Assert.Single(window.Images).Destination;
+        var fills = window.List.RenderList.Commands.OfType<BRenderCommand.FillRect>().Select(static fill => fill.Rect).ToList();
+        Assert.NotEmpty(fills);
+        Assert.All(fills, fill =>
+        {
+            Assert.InRange(fill.Left, 33, 200);
+            Assert.InRange(fill.Top, 21, 100);
+            Assert.InRange(fill.Right, 33, Math.Max(end.Right, 33 + (shape.Contains("width:117px") ? 117 : 49)));
+            Assert.InRange(fill.Bottom, 21, Math.Max(end.Bottom, 21 + (shape.Contains("height:75px") ? 75 : 49)));
+        });
     }
 
     /// <summary>The corners end where a pixel does on a scaled display too, if there is room.</summary>
