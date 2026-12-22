@@ -68,13 +68,10 @@ internal static class CssDefaults
         kbd, samp       { font-family: monospace }
         listing, plaintext,
         pre, xmp        { white-space: pre }
-        /* HTML §15.3.10 (Form controls) resets the word spacing of these, so their text does not have that
-           of the page around them. Its other resets are not here yet, see docs/roadmap.md. */
         button, textarea,
         input, select   { display: inline-block; border: 1px solid #767676;
                           padding: 1px 2px; background-color: #ffffff;
-                          font-size: 13.3333px; font-family: Arial, sans-serif;
-                          word-spacing: normal; }
+                          font-size: 13.3333px; font-family: Arial, sans-serif; }
         input            { min-width: 173px; height: 1.2em; }
         input[type=""hidden""] { display: none; min-width: 0; height: auto;
                           border: none; padding: 0; }
@@ -104,6 +101,10 @@ internal static class CssDefaults
            textarea start tag, but Broiler.Dom.Html keeps it, so content that starts on the
            line after the tag paints an empty first line. */
         textarea         { min-width: 170px; min-height: 3em; white-space: pre-wrap; }
+        /* HTML §15.3.10 (Form controls) resets text properties of these, so they do not have those of the
+           page around them. word-spacing is the only one here yet, see docs/roadmap.md for the others. */
+        button, textarea,
+        input, select   { word-spacing: normal }
         big             { font-size: 1.17em }
         small, sub, sup { font-size: .83em }
         sub             { vertical-align: sub }
