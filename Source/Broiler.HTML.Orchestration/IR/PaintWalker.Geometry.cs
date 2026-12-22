@@ -25,8 +25,11 @@ internal static partial class PaintWalker
             return fragment.InlineRects;
         if (GetFieldsetLegendGap(fragment) is { } gap)
             return [gap.BorderBox];
-        return [fragment.Bounds];
+        return [BoundsOf(fragment)];
     }
+
+    /// <summary>The border box of a fragment. Layout gives the rows and columns of a table none.</summary>
+    private static RectangleF BoundsOf(Fragment fragment) => TableTrack.Of(fragment)?.Box ?? fragment.Bounds;
 
     /// <summary>
     /// The rectangles to paint a fragment's background in, each with the one the background is placed in. The two

@@ -140,12 +140,12 @@ internal static partial class PaintWalker
         var layers = BackgroundLayersOf(fragment).FindAll(layer => layer.IsClippedToText == throughText);
         bool blends = layers.Exists(static layer => layer.Blends);
         if (blends)
-            items.Add(new BlendModeItem { Bounds = fragment.Bounds, Mode = "normal" });
+            items.Add(new BlendModeItem { Bounds = BoundsOf(fragment), Mode = "normal" });
 
         EmitBackgroundColor(fragment, items, throughText);
         EmitBackgroundImages(fragment, layers, items, viewport);
         if (blends)
-            items.Add(new RestoreBlendModeItem { Bounds = fragment.Bounds });
+            items.Add(new RestoreBlendModeItem { Bounds = BoundsOf(fragment) });
     }
 
     private static void EmitBackgroundImages(Fragment fragment, List<BackgroundLayer> layers, List<DisplayItem> items, RectangleF viewport)

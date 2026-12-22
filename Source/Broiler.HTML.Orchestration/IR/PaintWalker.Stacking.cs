@@ -20,10 +20,14 @@ internal static partial class PaintWalker
     /// §3.1 — for paint containment (<c>contain: paint</c>, and the composite
     /// keywords <c>strict</c> and <c>content</c> which both include paint
     /// containment), which clips descendants to the box just like
-    /// <c>overflow: clip</c>.
+    /// <c>overflow: clip</c>. The rows and columns of a table clip nothing: neither applies to them.
     /// </summary>
-    private static bool ClipsOverflow(ComputedStyle style)
+    private static bool ClipsOverflow(Fragment fragment)
     {
+        if (TableTrack.IsOne(fragment))
+            return false;
+
+        var style = fragment.Style;
         if (style.Overflow is "hidden" or "clip" or "auto" or "scroll")
             return true;
 
@@ -112,7 +116,7 @@ internal static partial class PaintWalker
             fragmentOpacity = Math.Clamp(parsedOpacity, 0f, 1f);
         }
 
-        var bounds = fragment.Bounds;
+        var bounds = BoundsOf(fragment);
 
         // Filter Effects: a CSS `filter: url(#id)` that references an SVG filter whose sole modelled
         // primitive is an `feFlood` replaces the element's entire rendering with a solid fill of the
@@ -298,7 +302,7 @@ internal static partial class PaintWalker
         // identically to overflow:hidden (no scrollbar UI).
         // Applied after background/borders so they remain visible.
         bool clipped = false;
-        if (ClipsOverflow(style))
+        if (ClipsOverflow(fragment))
         {
             var clipRect = OverflowClipRect(fragment, style);
             items.Add(new ClipItem { Bounds = bounds, ClipRect = clipRect });
@@ -633,7 +637,7 @@ internal static partial class PaintWalker
             return;
 
         bool isVisible = IsVisible(style);
-        var bounds = fragment.Bounds;
+        var bounds = BoundsOf(fragment);
 
         // empty-cells check (table-cell)
         if (style.Display == "table-cell" && style.EmptyCells == "hide")
@@ -653,7 +657,7 @@ internal static partial class PaintWalker
         // Overflow clipping — paired with RestoreItem at the end.
         // Applied after background/borders so they remain visible.
         bool clipped = false;
-        if (ClipsOverflow(style))
+        if (ClipsOverflow(fragment))
         {
             var clipRect = OverflowClipRect(fragment, style);
             items.Add(new ClipItem { Bounds = bounds, ClipRect = clipRect });
@@ -813,7 +817,7 @@ internal static partial class PaintWalker
         if (!ReferenceEquals(fragment, propagatedFrom))
             textBackground = TextBackgroundOf(fragment, textBackground, viewport);
 
-        var bounds = fragment.Bounds;
+        var bounds = BoundsOf(fragment);
 
         bool clipPathClipped = TryCreateClipPathItem(fragment, bounds, viewport, out var clipPathItem);
         if (clipPathClipped)
@@ -821,7 +825,7 @@ internal static partial class PaintWalker
 
         // Overflow clipping — paired with RestoreItem at the end
         bool clipped = false;
-        if (ClipsOverflow(style))
+        if (ClipsOverflow(fragment))
         {
             var clipRect = OverflowClipRect(fragment, style);
             items.Add(new ClipItem { Bounds = bounds, ClipRect = clipRect });

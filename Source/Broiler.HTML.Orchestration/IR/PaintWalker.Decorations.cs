@@ -584,6 +584,11 @@ internal static partial class PaintWalker
 
     private static void EmitBorders(Fragment fragment, List<DisplayItem> items)
     {
+        // The border of a row or column shows only in a table with collapsed borders, and there layout would have to
+        // settle it with those of the cells (CSS 2.1 §17.6).
+        if (TableTrack.IsOne(fragment))
+            return;
+
         var style = fragment.Style;
         var border = fragment.Border;
 

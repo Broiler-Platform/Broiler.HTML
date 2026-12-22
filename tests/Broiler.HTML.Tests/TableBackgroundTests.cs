@@ -38,7 +38,7 @@ public sealed class TableBackgroundTests
         { "border-spacing:4px", "<tbody><tr><td></td><td></td></tr></tbody><tfoot class=b><tr><td class=c></td><td class=c></td></tr></tfoot>" },
         { "", "<tr class=b><td class=c></td><td style=\"visibility:hidden\"></td><td class=c></td></tr>" },
         { "", "<tr class=b style=\"visibility:hidden\"><td></td><td></td></tr><tr><td></td><td></td></tr>" },
-        { "", "<tr class=b style=\"border-radius:9px\"><td class=c></td><td class=c></td></tr>" },
+        { "", "<tr class=b style=\"border-radius:9px;overflow:hidden\"><td class=c></td><td class=c></td></tr>" },
         { "", "<tr class=b style=\"position:relative;z-index:1\"><td class=c></td><td class=c></td></tr>" },
         { "", "<tr class=b style=\"transform:translate(9px,5px)\"><td class=c></td><td class=c></td></tr>" },
         { "border-spacing:4px", "<col class=b><col><tr><td class=c></td><td></td></tr><tr><td class=c></td><td></td></tr>" },
@@ -139,6 +139,40 @@ public sealed class TableBackgroundTests
         }
 
         static int Mix(int over, int under) => (int)Math.Round((over * (128 / 255.0)) + (under * (127 / 255.0)));
+    }
+
+    /// <summary>
+    /// A row does not clip what is in it, for CSS applies neither <c>overflow</c> nor <c>border-radius</c> to it. The
+    /// whole content was lost, clipped to a box without a size.
+    /// </summary>
+    [Theory]
+    [InlineData("tr{overflow:hidden}")]
+    [InlineData("tbody{overflow:auto}")]
+    [InlineData("tr{contain:paint}")]
+    [InlineData("tr{border-radius:8px}")]
+    [InlineData("tr{clip-path:inset(0)}")]
+    public void The_Content_Of_A_Row_Is_Not_Lost(string css)
+    {
+        const string Rows = "<tr><td class=c></td><td></td></tr><tr><td></td><td class=c></td></tr>";
+        using var expected = Paint(Table(".c{background:#06c}", Rows));
+        using var actual = Paint(Table($".c{{background:#06c}} {css}", Rows));
+
+        AssertSame(expected, actual);
+    }
+
+    /// <summary>What else depends on the box of a row: the middle a transform turns about, a clip, a shadow and an outline.</summary>
+    [Theory]
+    [InlineData("transform:scale(.5)")]
+    [InlineData("transform:rotate(90deg)")]
+    [InlineData("clip-path:inset(5px 20px)")]
+    [InlineData("box-shadow:0 0 0 4px #c00")]
+    [InlineData("outline:3px solid #c00")]
+    public void A_Row_Has_A_Box(string effect)
+    {
+        using var expected = Paint($"<div style=\"margin-top:20px;width:80px;height:20px;background:#fc0;{effect}\"></div>");
+        using var actual = Paint(Table($".b{{background:#fc0;{effect}}}", "<tr><td></td><td></td></tr><tr class=b><td></td><td></td></tr><tr><td></td><td></td></tr>"));
+
+        AssertSame(expected, actual);
     }
 
     /// <summary>A page with a background of its own paints a column once, and not again with the content.</summary>

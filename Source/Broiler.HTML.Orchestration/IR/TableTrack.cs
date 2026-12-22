@@ -36,7 +36,7 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
         public bool HasCells => Bottom > Top;
     }
 
-    /// <summary>Where <paramref name="fragment"/> lies, if it is such a part of a table and has a background.</summary>
+    /// <summary>Where <paramref name="fragment"/> lies, if it is such a part of a table and has anything to show.</summary>
     public static TableTrack? Of(Fragment fragment) =>
         IsOne(fragment) && Found.TryGetValue(fragment, out var track) ? track : null;
 
@@ -44,8 +44,8 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
         is "table-row" or "table-row-group" or "table-header-group" or "table-footer-group" or "table-column" or "table-column-group";
 
     /// <summary>
-    /// Finds out where those that have a background lie, for all tables in <paramref name="tree"/>, which has just been
-    /// built from <paramref name="root"/>.
+    /// Finds out where those that have anything to show lie, for all tables in <paramref name="tree"/>, which has just
+    /// been built from <paramref name="root"/>.
     /// </summary>
     public static void FindAll(CssBox root, Fragment tree)
     {
@@ -255,7 +255,14 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
     }
 
     /// <summary>Whether a box makes a difference to what is painted. For most rows and columns it does not.</summary>
-    private static bool NeedsBox(Fragment fragment) => PaintWalker.HasBackground(fragment);
+    private static bool NeedsBox(Fragment fragment)
+    {
+        var style = fragment.Style;
+        return PaintWalker.HasBackground(fragment)
+            || IsSet(style.BoxShadow) || IsSet(style.OutlineStyle) || IsSet(style.Transform) || IsSet(style.ClipPath);
+
+        static bool IsSet(string? value) => !string.IsNullOrEmpty(value) && !value.Equals("none", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>The children of a box, each with its fragment.</summary>
     private static IEnumerable<(CssBox Box, Fragment Fragment)> ChildrenOf(CssBox box, Fragment fragment) =>
