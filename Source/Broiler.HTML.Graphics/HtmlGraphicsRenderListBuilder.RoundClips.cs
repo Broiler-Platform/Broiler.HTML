@@ -21,6 +21,9 @@ public static partial class HtmlGraphicsRenderListBuilder
 
         /// <summary>The parts. What the bounds hold besides is not drawn.</summary>
         public required List<RectangleF> Parts { get; init; }
+
+        /// <summary>The box whose corners they are, and how far the parts may go on beyond it: a pixel, if what they show does.</summary>
+        public required (RectangleF Edge, RectangleF Beyond) Box { get; init; }
     }
 
     // Whatever reaches into a corner that a clip around it cuts away is divided: an image shows it where the edge of the corner
@@ -86,16 +89,16 @@ public static partial class HtmlGraphicsRenderListBuilder
             var parts = grid.IsTurned || item is BlendedBackgroundItem
                 ? [(RectangleF.Intersect(shape.Rect, RectangleF.FromLTRB(MathF.Floor(box.Left), MathF.Floor(box.Top), MathF.Ceiling(box.Right), MathF.Ceiling(box.Bottom))), true)]
                 : PartsOf(shape, grid, box);
+
+            // Where the box ends, its clip cuts off what is in it. Direct2D smooths each edge, and if a part ended there, too, less
+            // of a pixel would show.
+            var beyond = RectangleF.Inflate(shape.Rect, 1f, 1f);
             foreach (var (area, isAtCorner) in parts)
             {
                 if (isAtCorner)
                     continue;
 
-                // At the edge of the box, its clip does it. Direct2D smooths each one, and with two of them less of a pixel
-                // there would show.
-                var clip = RectangleF.FromLTRB(
-                    area.Left - (area.Left == shape.Rect.Left ? 1f : 0f), area.Top - (area.Top == shape.Rect.Top ? 1f : 0f),
-                    area.Right + (area.Right == shape.Rect.Right ? 1f : 0f), area.Bottom + (area.Bottom == shape.Rect.Bottom ? 1f : 0f));
+                var clip = GoOn(area, (shape.Rect, beyond));
                 Open(back);
                 _arranged.Add(new ClipItem { Bounds = clip, ClipRect = clip });
                 Open(way);
@@ -105,33 +108,19 @@ public static partial class HtmlGraphicsRenderListBuilder
                 Close(back);
             }
 
-            // First the parts on the left and then those on the right, so that each corner is in one image.
-            float middle = (shape.Rect.Left + shape.Rect.Right) / 2f;
-            var atCorners = parts.Where(static part => part.IsAtCorner).Select(static part => part.Area).OrderBy(area => area.Left >= middle);
-            var whole = Whole(index, contents);
+            var atCorners = parts.Where(static part => part.IsAtCorner).Select(static part => part.Area).ToList();
+            if (atCorners.Count == 0)
+                return;
+
             Open(back);
-            foreach (var image in Together(atCorners))
-                _arranged.Add(new CornerItem { Bounds = image.Aggregate(RectangleF.Union), Parts = image, Items = whole });
-            Close(back);
-        }
-
-        /// <summary>Puts parts together that are so close to each other that one image serves for them.</summary>
-        private static List<List<RectangleF>> Together(IEnumerable<RectangleF> parts)
-        {
-            const float LargestImage = 64 * 64, MostEmpty = 4;
-            var images = new List<List<RectangleF>>();
-            foreach (var part in parts)
+            _arranged.Add(new CornerItem
             {
-                var near = images.Find(image =>
-                    SizeOf(image.Aggregate(part, RectangleF.Union)) is var size && size <= LargestImage && size <= MostEmpty * (SizeOf(part) + image.Sum(SizeOf)));
-                if (near is null)
-                    images.Add(near = []);
-                near.Add(part);
-            }
-
-            return images;
-
-            static float SizeOf(RectangleF rect) => rect.Width * rect.Height;
+                Bounds = atCorners.Aggregate(RectangleF.Union),
+                Items = Whole(index, contents),
+                Parts = atCorners,
+                Box = (shape.Rect, grid.IsTurned ? shape.Rect : RectangleF.Intersect(beyond, RectangleF.Union(shape.Rect, BoxAround(way, item.Bounds)))),
+            });
+            Close(back);
         }
 
         /// <summary>Items with the clips and transforms around them, from one of those on.</summary>
@@ -153,6 +142,11 @@ public static partial class HtmlGraphicsRenderListBuilder
                 _arranged.Add(new RestoreTransformItem());
         }
     }
+
+    /// <summary>A part of a box, which goes on beyond it on the sides where the box ends.</summary>
+    private static RectangleF GoOn(RectangleF part, (RectangleF Edge, RectangleF Beyond) box) => RectangleF.FromLTRB(
+        part.Left == box.Edge.Left ? box.Beyond.Left : part.Left, part.Top == box.Edge.Top ? box.Beyond.Top : part.Top,
+        part.Right == box.Edge.Right ? box.Beyond.Right : part.Right, part.Bottom == box.Edge.Bottom ? box.Beyond.Bottom : part.Bottom);
 
     /// <summary>
     /// Divides a box with round corners into rows, and those into the parts that the edge of a corner runs through and what
@@ -212,27 +206,23 @@ public static partial class HtmlGraphicsRenderListBuilder
         }
     }
 
-    /// <summary>Draws what a corner shows as one image, in which only its parts are painted.</summary>
-    private static void DrawCorner(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images, CornerItem corner, RectangleF? visible, double opacity)
+    /// <summary>Draws what corners show, all parts from one image.</summary>
+    private static void DrawCorners(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images, CornerItem corners, RectangleF? visible, double opacity)
     {
-        var parts = corner.Parts.ConvertAll(part => VisiblePart(part, visible));
+        var parts = corners.Parts.ConvertAll(part => VisiblePart(part, visible));
         parts.RemoveAll(static part => !IsDrawable(part));
         if (parts.Count == 0 || opacity <= 0)
             return;
 
-        // In a box that is scaled, the parts may end within a pixel of the image. All of it is painted then.
-        var shown = parts.Aggregate(RectangleF.Union);
-        int scale = shown.Width * shown.Height > LargeImage ? 1 : ImageScale(renderer);
-        var items = parts.Count > 1 && parts.TrueForAll(part => ToPixels(part, scale) == part)
-            ? parts.SelectMany(part => (IEnumerable<DisplayItem>)[new ClipItem { Bounds = part, ClipRect = part }, .. corner.Items, new RestoreItem { Bounds = part }]).ToList()
-            : corner.Items;
-        BImageHandle image = renderer.CreateImage(Image.HtmlRender.CreatePixelBuffer(new DisplayList { Items = items }, shown, scale, out RectangleF source));
+        int scale = parts.Sum(static part => part.Width * part.Height) > LargeImage ? 1 : ImageScale(renderer);
+        BImageHandle image = renderer.CreateImage(Image.HtmlRender.CreatePixelBuffer(new DisplayList { Items = corners.Items }, parts, scale, out var sources));
         images.Add(image);
-        float pixels = source.Width / shown.Width;
-        foreach (var part in parts)
+        foreach (var (source, part) in sources.Zip(parts))
         {
-            var from = new RectangleF(source.X + ((part.X - shown.X) * pixels), source.Y + ((part.Y - shown.Y) * pixels), part.Width * pixels, part.Height * pixels);
-            list.DrawImage(image, ToRect(from), ToRect(part), opacity);
+            var drawn = GoOn(part, corners.Box);
+            float pixels = source.Width / part.Width;
+            var from = new RectangleF(source.X + ((drawn.X - part.X) * pixels), source.Y + ((drawn.Y - part.Y) * pixels), drawn.Width * pixels, drawn.Height * pixels);
+            list.DrawImage(image, ToRect(from), ToRect(drawn), opacity);
         }
     }
 

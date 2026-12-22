@@ -49,23 +49,79 @@ internal static class ItemsImage
     /// <param name="source">Where the part lies in the image, which holds whole pixels.</param>
     public static BBitmap Paint(IReadOnlyList<DisplayItem> items, RectangleF shown, int scale, out RectangleF source)
     {
-        var area = WholePixels(shown);
-        float most = GradientImage.MaxSide / Math.Max(area.Width, area.Height);
+        var bitmap = Paint(items, [shown], room: 0, scale, out var sources);
+        source = sources[0];
+        return bitmap;
+    }
+
+    /// <summary>
+    /// Paints several parts of what <paramref name="items"/> show, side by side and in lines. The outer pixels of each go on
+    /// around it: a renderer that magnifies the image mixes in what is beside a part.
+    /// </summary>
+    /// <param name="parts">The parts of the page that are needed, in the coordinates of the items.</param>
+    /// <param name="room">For how many pixels of the page they go on.</param>
+    /// <param name="sources">Where each part lies in the image.</param>
+    /// <inheritdoc cref="Paint(IReadOnlyList{DisplayItem}, RectangleF, int, out RectangleF)"/>
+    public static BBitmap Paint(IReadOnlyList<DisplayItem> items, IReadOnlyList<RectangleF> parts, int room, int scale, out RectangleF[] sources)
+    {
+        const int LongestLine = 1024;
+        float most = GradientImage.MaxSide / parts.Max(static part => Math.Max(part.Width, part.Height));
         float pixels = most < 1f ? most : Math.Min(scale, MathF.Floor(most));
 
-        source = new RectangleF((shown.X - area.X) * pixels, (shown.Y - area.Y) * pixels, shown.Width * pixels, shown.Height * pixels);
-        var bitmap = new BBitmap((int)MathF.Ceiling(area.Width * pixels), (int)MathF.Ceiling(area.Height * pixels));
-        using var g = bitmap.OpenGraphics(new RectangleF(0f, 0f, bitmap.Width, bitmap.Height));
-        new RGraphicsRasterBackend().Render(new DisplayList
+        int around = (int)MathF.Ceiling(room * pixels), x = 0, y = 0, width = 0, height = 0;
+        var places = new List<Rectangle>();
+        var painted = new List<DisplayItem>();
+        sources = new RectangleF[parts.Count];
+        foreach (var part in parts)
         {
-            Items =
+            // The pixels that it would have in an image of the whole page.
+            var onPage = WholePixels(new RectangleF(part.X * pixels, part.Y * pixels, part.Width * pixels, part.Height * pixels));
+            if (x > 0 && x + onPage.Width + (2 * around) > LongestLine)
+                (x, y) = (0, height);
+
+            var place = new Rectangle(x + around, y + around, (int)onPage.Width, (int)onPage.Height);
+            var (across, down) = (place.X - onPage.X, place.Y - onPage.Y);
+            sources[places.Count] = new RectangleF((part.X * pixels) + across, (part.Y * pixels) + down, part.Width * pixels, part.Height * pixels);
+            places.Add(place);
+            painted.AddRange(
             [
-                new TransformItem { Matrix = [pixels, 0f, 0f, pixels, -area.X * pixels, -area.Y * pixels] },
-                .. CutTo(area, items),
+                new ClipItem { Bounds = place, ClipRect = place },
+                new TransformItem { Matrix = [pixels, 0f, 0f, pixels, across, down] },
+                .. CutTo(WholePixels(part), items),
                 new RestoreTransformItem(),
-            ],
-        }, g);
+                new RestoreItem(),
+            ]);
+            x = place.Right + around;
+            (width, height) = (Math.Max(width, x), Math.Max(height, place.Bottom + around));
+        }
+
+        var bitmap = new BBitmap(width, height);
+        using (var g = bitmap.OpenGraphics(new RectangleF(0f, 0f, width, height)))
+            new RGraphicsRasterBackend().Render(new DisplayList { Items = painted }, g);
+
+        if (around > 0)
+            places.ForEach(place => GoOnAround(bitmap, place, around));
         return bitmap;
+    }
+
+    /// <summary>Repeats the outer pixels of a part of an image beside it, on all sides.</summary>
+    /// <param name="around">How many times.</param>
+    private static void GoOnAround(BBitmap bitmap, Rectangle part, int around)
+    {
+        for (int y = part.Top; y < part.Bottom; y++)
+        {
+            var row = RowAt(y);
+            row[..around].Fill(row[around]);
+            row[^around..].Fill(row[^(around + 1)]);
+        }
+
+        for (int line = 1; line <= around; line++)
+        {
+            RowAt(part.Top).CopyTo(RowAt(part.Top - line));
+            RowAt(part.Bottom - 1).CopyTo(RowAt(part.Bottom - 1 + line));
+        }
+
+        Span<uint> RowAt(int y) => bitmap.GetRow(y, part.Left - around, part.Right - 1 + around);
     }
 
     private static RectangleF WholePixels(RectangleF shown) => RectangleF.FromLTRB(

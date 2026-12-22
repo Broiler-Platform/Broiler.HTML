@@ -1,10 +1,12 @@
 using System.Drawing;
 using Broiler.Graphics.Color;
 using Broiler.Graphics.Geometry;
+using Broiler.Graphics.Imaging;
 using Broiler.Graphics.Rendering;
 using Broiler.Graphics.RenderList;
 using Broiler.Graphics.Windows;
 using Broiler.HTML.Graphics;
+using Broiler.HTML.Image;
 using Broiler.HTML.Orchestration.IR;
 
 namespace Broiler.HTML.Tests;
@@ -113,27 +115,29 @@ public sealed class WindowRoundClipTests
     /// No line shows where two parts meet, also not where the box is moved by a part of a pixel or scaled: they meet where a
     /// pixel of the page ends.
     /// </summary>
+    /// <remarks>
+    /// At more than 200 percent the images are magnified. What is beside a part in its image is then mixed in at the edge of the
+    /// part.
+    /// </remarks>
     [Theory]
     [MemberData(nameof(Movements))]
-    public void Nothing_Shines_Through_Between_Parts(string page, string shape) =>
-        AssertFilled(page, shape, static () => new SmoothingRenderer(), [1, 1.25, 1.5]);
+    public void Nothing_Shines_Through_Between_Parts(string page, string shape) => AssertFilled(page, shape, static () => new SmoothingRenderer());
 
-    /// <summary>On displays of a high resolution, Direct2D would also mix in what is beside a part in its image, if it did not keep to that.</summary>
     [Theory]
     [MemberData(nameof(Movements))]
     public void Nor_Does_Anything_With_Direct2D(string page, string shape)
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Direct2D is a part of Windows.");
 
-        AssertFilled(page, shape, static () => new Direct2DRenderer(), [1, 1.25, 1.5, 2.5, 3, 4]);
+        AssertFilled(page, shape, static () => new Direct2DRenderer());
     }
 
-    private static void AssertFilled(string page, string shape, Func<IBroilerRenderer> renderer, double[] displays)
+    private static void AssertFilled(string page, string shape, Func<IBroilerRenderer> renderer)
     {
         foreach (var (move, scale) in new[] { (0f, 1f), (0.3f, 1f), (-2.5f, 1f), (0f, 1.1f), (1.7f, 0.8f) })
         {
             using var window = new WindowPaint(page.Replace(shape, FormattableString.Invariant($"{shape};transform:translate({move}px,{move}px) scale({scale})")), renderer());
-            foreach (double display in displays)
+            foreach (double display in new[] { 1, 1.25, 1.5, 2.5, 3 })
             {
                 using var picture = window.Paint(display);
                 AssertFilled(picture, new RectangleF(32 + move, 20 + move, 120 * scale, 48 * scale), shape == "border-radius:50%" ? 60 * scale : 28 * scale, (float)display);
@@ -149,7 +153,8 @@ public sealed class WindowRoundClipTests
         foreach (string turn in new[] { "rotate(9deg)", "scaleX(-1)" })
         {
             using var window = new WindowPaint(page.Replace(shape, $"{shape};transform-origin:50% 50%;transform:{turn}"), new SmoothingRenderer());
-            Assert.Single(window.Images);
+            var image = Assert.Single(window.Images);
+            Assert.Equal(new BSize(120, 48), new BSize(image.Destination.Width, image.Destination.Height));
             window.AssertNearAnImage();
         }
     }
@@ -177,33 +182,70 @@ public sealed class WindowRoundClipTests
     }
 
     /// <summary>
-    /// Images have two pixels for one of the page, and hold no more than the edge of the corners that something reaches into.
-    /// One serves for all corners of a small box.
+    /// Images have two pixels for one of the page, and hold no more than the edge of the corners that something reaches into, with
+    /// a pixel of what is around each part. One serves for all corners.
     /// </summary>
     [Theory]
-    [InlineData("<div style=\"CARD\"><div style=\"height:20px;background:#26a\"></div></div>", 2, 2 * 32 * 32)]
-    [InlineData("<div style=\"CARD\"><img src=\"PICTURE\" style=\"display:block;width:120px;height:20px\"></div>", 3, (2 * 32 * 32) + 200)]
+    [InlineData("<div style=\"CARD\"><div style=\"height:20px;background:#26a\"></div></div>", 1, 2 * 32 * 32)]
+    [InlineData("<div style=\"CARD\"><img src=\"PICTURE\" style=\"display:block;width:120px;height:20px\"></div>", 2, (2 * 32 * 32) + 200)]
     [InlineData("<div style=\"CARD\"><div style=\"height:48px;width:20px;background:#26a\"></div></div>", 1, 32 * 96)]
     [InlineData("<div style=\"CARD\"><div style=\"height:48px;background:#26a\"></div></div>", 0, 0)]
     [InlineData("<div style=\"CARD\"><div style=\"margin:9px;height:30px;background:#26a\"></div></div>", 0, 0)]
     [InlineData("<div style=\"CARD\"><div style=\"margin:9px;height:30px;box-sizing:border-box;border:2px solid #26a\"></div></div>", 0, 0)]
     [InlineData("<div style=\"CARD\"><div style=\"margin:9px;height:9px;background:#26a\"></div><div style=\"margin:9px;height:9px;background:#26a\"></div></div>", 0, 0)]
-    [InlineData("<div style=\"CARD\"><div style=\"height:48px;background-color:#fd6;background-image:linear-gradient(red,blue);background-blend-mode:multiply\"></div></div>", 1, 240 * 96)]
+    [InlineData("<div style=\"CARD\"><div style=\"height:48px;background-color:#fd6;background-image:linear-gradient(red,blue);background-blend-mode:multiply\"></div></div>", 1, 244 * 100)]
     [InlineData("<div style=\"CARD;overflow:visible\"><div style=\"height:20px;background:#26a\"></div></div>", 0, 0)]
     [InlineData("<div style=\"CARD;overflow-x:clip;overflow-y:visible\"><div style=\"height:20px;background:#26a\"></div></div>", 0, 0)]
     [InlineData("<div style=\"CARD;left:300px\"><div style=\"height:20px;background:#26a\"></div></div>", 0, 0)]
     [InlineData("<div style=\"CARD;width:48px;height:48px;border-radius:50%\"><div style=\"height:20px;background:#26a\"></div></div>", 1, 96 * 48)]
-    [InlineData("<div style=\"CARD;left:0;top:0;width:600px;height:600px;border-radius:50%\"><div style=\"height:900px;margin:9px;background:#26a\"></div></div>", 6, 4 * 64 * 64 * 6)]
+    [InlineData("<div style=\"CARD;left:0;top:0;width:600px;height:600px;border-radius:50%\"><div style=\"height:900px;margin:9px;background:#26a\"></div></div>", 1, 4 * 2048)]
     [InlineData("<div style=\"CARD;opacity:0\"><div style=\"height:20px;background:#26a\"></div></div>", 0, 0)]
     public void Only_The_Edge_Of_Corners_Is_An_Image(string page, int images, int pixels)
     {
         using var renderer = new SmoothingRenderer();
         using var window = new WindowPaint(page.Replace("CARD", Card).Replace("PICTURE", Red), renderer);
 
-        Assert.InRange(renderer.Images.Count, Math.Min(images, 1), images);
+        Assert.Equal(images, renderer.Images.Count);
         Assert.InRange(renderer.Images.Sum(static image => image.Width * image.Height), 0, pixels);
         Assert.All(window.Images.Where(static image => image.Image.PixelSize != new BSize(20, 10)), static image =>
             Assert.Equal((2d, 2d), (image.Source.Width / image.Destination.Width, image.Source.Height / image.Destination.Height)));
+    }
+
+    /// <summary>In an image of several parts each looks as on the page, however many there are. Its outer pixels go on around it.</summary>
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(1, 2)]
+    [InlineData(5, 3)]
+    [InlineData(99, 2)]
+    public void Parts_Share_An_Image(int count, int scale)
+    {
+        using var container = TiledPaint.Lay(
+            "<div style=\"height:100px;background:linear-gradient(60deg,red,blue)\"><div style=\"width:150px;height:70px;border-radius:30px;background:rgba(255,255,0,.4)\">Some words</div></div>", 200, 100);
+        var page = container.CreateDisplayList();
+        var parts = Enumerable.Range(0, count).Select(static index => new RectangleF(5 + (index * 37 % 150), 5 + (index * 13 % 80), 40, 8 + (index % 3))).ToList();
+
+        var whole = HtmlRender.CreatePixelBuffer(page, new RectangleF(0, 0, 200, 100), scale, out _);
+        var image = HtmlRender.CreatePixelBuffer(page, parts, scale, out var sources);
+
+        Assert.InRange(image.Width, 1, 1024);
+        foreach (var (part, source) in parts.Zip(sources))
+        {
+            Assert.Equal(part.Size * scale, source.Size);
+            for (int y = -scale; y < source.Height + scale; y++)
+            {
+                for (int x = -scale; x < source.Width + scale; x++)
+                {
+                    var onPage = PixelAt(whole, (part.X * scale) + Math.Clamp(x, 0, source.Width - 1), (part.Y * scale) + Math.Clamp(y, 0, source.Height - 1));
+                    Assert.InRange(WindowPaint.Difference(onPage, PixelAt(image, source.X + x, source.Y + y)), 0, 1);
+                }
+            }
+        }
+
+        static BColor PixelAt(BPixelBuffer image, float x, float y)
+        {
+            var pixel = image.Rgba.AsSpan((((int)y * image.Width) + (int)x) * 4, 4);
+            return new BColor(pixel[0], pixel[1], pixel[2], pixel[3]);
+        }
     }
 
     /// <summary>Text looks like any other, unless its letters reach into the corner. The room around them on their line does not count.</summary>
@@ -247,21 +289,23 @@ public sealed class WindowRoundClipTests
     }
 
     /// <summary>
-    /// The sides of a box that lie within a pixel are as strong as with square corners: the clips of the parts take nothing
-    /// more away.
+    /// The sides of a box that lie within a pixel are as strong as with square corners: neither the clips of the parts nor the
+    /// images of the corners take anything more away, or give it back. They are weaker where what is in the box ends with it.
     /// </summary>
-    [Fact]
-    public void Straight_Sides_Are_As_Strong_As_Ever()
+    [Theory]
+    [InlineData("margin:-9px;height:99px", 128)]
+    [InlineData("height:48px", 191)]
+    public void Straight_Sides_Are_As_Strong_As_Ever(string style, int expectedGrey)
     {
-        const string Page = $"<div style=\"{Place};left:32.5px;top:20.5px;overflow:hidden;CORNERS\"><div style=\"margin:-9px;height:99px;background:#000\"></div><div style=\"height:9px;margin-top:-20px;background:#246\"></div></div>";
-        using var round = new WindowPaint(Page.Replace("CORNERS", "border-radius:12px"), new SmoothingRenderer());
-        using var square = new WindowPaint(Page.Replace("CORNERS", ""), new SmoothingRenderer());
+        string page = $"<div style=\"{Place};left:32.5px;top:20.5px;overflow:hidden;CORNERS\"><div style=\"{style};background:#000\"></div><div style=\"height:9px;margin-top:-20px;background:#246\"></div></div>";
+        using var round = new WindowPaint(page.Replace("CORNERS", "border-radius:12px"), new SmoothingRenderer());
+        using var square = new WindowPaint(page.Replace("CORNERS", ""), new SmoothingRenderer());
         using var actual = round.Paint();
         using var expected = square.Paint();
 
         Assert.NotEmpty(round.Images);
-        Assert.InRange(expected.GetPixel(32, 44).R, 100, 150);
-        foreach (var (x, y) in new[] { (32, 44), (152, 44), (90, 20), (90, 68), (32, 38), (60, 20) })
+        Assert.Equal(expectedGrey, expected.GetPixel(32, 44).R);
+        foreach (var (x, y) in new[] { (32, 44), (152, 44), (90, 20), (90, 68), (32, 38), (60, 20), (46, 20), (138, 20), (32, 34), (152, 34) })
             Assert.Equal(expected.GetPixel(x, y), actual.GetPixel(x, y));
     }
 

@@ -138,8 +138,8 @@ public static partial class HtmlGraphicsRenderListBuilder
                 case RoundPartItem part:
                     DrawRoundPart(list, renderer, images, imageCache, part, visible, opacity);
                     break;
-                case CornerItem corner:
-                    DrawCorner(list, renderer, images, corner, visible, opacity);
+                case CornerItem corners:
+                    DrawCorners(list, renderer, images, corners, visible, opacity);
                     break;
                 case ClipItem clipItem:
                     bool clips = IsDrawable(clipItem.ClipRect);
