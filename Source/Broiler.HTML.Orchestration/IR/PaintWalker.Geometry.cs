@@ -29,8 +29,12 @@ internal static partial class PaintWalker
         return [BoundsOf(fragment)];
     }
 
-    /// <summary>The border box of a fragment. Layout gives the rows and columns of a table none.</summary>
-    private static RectangleF BoundsOf(Fragment fragment) => TableTrack.Of(fragment)?.Box ?? fragment.Bounds;
+    /// <summary>
+    /// The border box of a fragment. Layout gives the rows and columns of a table none, and a picture that is a block has
+    /// only the part on its line.
+    /// </summary>
+    private static RectangleF BoundsOf(Fragment fragment) => TableTrack.Of(fragment)?.Box
+        ?? (fragment.InlineRects is [var part] && !IsInlineText(fragment) ? part : fragment.Bounds);
 
     /// <summary>
     /// Where a fieldset with a rendered legend draws its border and background: the border box
