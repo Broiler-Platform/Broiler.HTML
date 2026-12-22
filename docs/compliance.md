@@ -283,8 +283,8 @@ The following CSS background features and their corresponding WPT testcases were
 
 | Feature | Test count | Implementation notes |
 | --- | --- | --- |
-| background-attachment fixed/local edge cases | 9 | Fixed and local attachment positioning is implemented in `PaintWalker.EmitBackgroundImageLayer`. |
-| background-clip box geometry (padding-box, content-box, border-box) | 35 | Clip rectangle computation is implemented in `PaintWalker.GetBackgroundClipRect` and rounded-corner clipping in `TryCreateRoundedBackgroundClipItem`. |
+| background-attachment fixed/local edge cases | 9 | Fixed and local attachment positioning is implemented in `PaintWalker.EmitBackgroundLayer`. |
+| background-clip box geometry (padding-box, content-box, border-box) | 35 | The painted shape of each box, with its rounded corners, is computed in `PaintWalker.BackgroundShapeOf`. |
 | background-clip: border-area | 9 | Border-area rendering is implemented via `PaintWalker.EmitBorderAreaBorder`. A bug in `GetEffectiveBackgroundClip` that incorrectly mapped `border-area` to `border-box` (making the border-area code path unreachable) was fixed as part of this change. |
 | background-clip: text | 21 | Text clip detection suppresses normal background painting and propagates the background color to descendant text shapes. |
 | background-repeat: space | 2 | Space repeat tiling is implemented in `RGraphicsRasterBackend.DrawSpace` with even gap distribution. |

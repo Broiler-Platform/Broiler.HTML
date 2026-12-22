@@ -40,56 +40,13 @@ internal static partial class PaintWalker
                 continue;
 
             if (IsVisible(child.Style))
-                EmitInlineBoxBackgroundAndBorder(child, items, page.Viewport);
+                EmitOwnBox(child, items, page);
 
             // Recurse into nested inline boxes (their text is also in the
             // owning block's line boxes), even through a non-visible box whose
             // descendants may be visible.
             EmitInlineLevelBoxDecorations(child, items, page);
         }
-    }
-
-    /// <summary>
-    /// Emits one inline box's background, background image, and borders — the
-    /// same sequence (and rounded-corner clipping) <see cref="PaintFragment"/>
-    /// uses for an element's own decorations, factored out so the inline
-    /// pre-text pass and the Step-7 paint stay in sync.
-    /// </summary>
-    private static void EmitInlineBoxBackgroundAndBorder(Fragment fragment, List<DisplayItem> items, RectangleF viewport)
-    {
-        var style = fragment.Style;
-        var bounds = fragment.Bounds;
-
-        // Outset box-shadow paints behind the inline box's own background (and outside its clip).
-        EmitBoxShadow(fragment, items, inset: false);
-
-        bool bgClippedRounded = false;
-        bool hasCornerRadius = HasCornerRadius(fragment);
-        if (hasCornerRadius)
-        {
-            items.Add(new ClipItem
-            {
-                Bounds = bounds,
-                ClipRect = bounds,
-                CornerNw = style.ActualCornerNw,
-                CornerNwY = GetEffectiveCornerRadiusY(style.CornerNwRadiusRaw, style.ActualCornerNw, bounds),
-                CornerNe = style.ActualCornerNe,
-                CornerNeY = GetEffectiveCornerRadiusY(style.CornerNeRadiusRaw, style.ActualCornerNe, bounds),
-                CornerSe = style.ActualCornerSe,
-                CornerSeY = GetEffectiveCornerRadiusY(style.CornerSeRadiusRaw, style.ActualCornerSe, bounds),
-                CornerSw = style.ActualCornerSw,
-                CornerSwY = GetEffectiveCornerRadiusY(style.CornerSwRadiusRaw, style.ActualCornerSw, bounds),
-            });
-            bgClippedRounded = true;
-        }
-
-        EmitBackground(fragment, items, viewport);
-        // Inset box-shadow paints over the background, inside the box, beneath the borders.
-        EmitBoxShadow(fragment, items, inset: true);
-        EmitBorders(fragment, items);
-
-        if (bgClippedRounded)
-            items.Add(new RestoreItem { Bounds = bounds });
     }
 
     /// <summary>
@@ -101,25 +58,26 @@ internal static partial class PaintWalker
     /// <para>
     /// A zero-blur layer is a single sharp fill; a blurred layer is approximated by
     /// <see cref="EmitBlurredShadow"/> (concentric solid fills matching the Gaussian coverage).
-    /// <c>inset</c> layers are skipped (they paint inside the box, over the background, and are not
-    /// yet modelled). This is why a <c>box-shadow: -20px -20px yellow</c> on an inline
+    /// <c>inset</c> layers paint inside the box, over the background, and are emitted by a call of
+    /// their own (<paramref name="inset"/>). This is why a <c>box-shadow: -20px -20px yellow</c> on an inline
     /// <c>&lt;span&gt;</c> — previously not painted at all — now shows its yellow offset rectangle
     /// (WPT css/css-view-transitions/inline-child-with-overflow-shadow).
     /// </para>
     /// </summary>
-    private static void EmitBoxShadow(Fragment fragment, List<DisplayItem> items, bool inset)
+    /// <param name="mayLieUnder">Whether an outset layer may also be painted under a box that hides it there.</param>
+    private static void EmitBoxShadow(Fragment fragment, List<DisplayItem> items, bool inset, bool mayLieUnder = false)
     {
         var style = fragment.Style;
         var layers = ParseBoxShadow(style.BoxShadow, style.ActualColor);
-        if (layers.Count == 0)
+        if (!layers.Exists(layer => layer.Inset == inset && layer.Color.A > 0))
             return;
 
-        bool hasCornerRadius = HasCornerRadius(fragment);
-
-        foreach (var rect in GetPaintRects(fragment))
+        bool isHidden = mayLieUnder && HidesWhatIsUnderIt(fragment);
+        foreach (var part in PartsOf(fragment))
         {
-            if (rect.Width <= 0 || rect.Height <= 0)
-                continue;
+            var box = ShapeOf(fragment, part);
+            if (inset)
+                box = box.Inset(part.Of(GetUsedBorder(fragment)));
 
             // Paint later-listed layers first so the first-listed shadow ends up on top.
             for (int i = layers.Count - 1; i >= 0; i--)
@@ -128,46 +86,79 @@ internal static partial class PaintWalker
                 if (s.Inset != inset || s.Color.A == 0)
                     continue;
 
-                if (inset)
+                // One that does not reach past the edge does not show. A page may have it to let it grow.
+                if (s is { Blur: <= 0.5f, OffsetX: 0f, OffsetY: 0f, Spread: <= 0f })
+                    continue;
+
+                // Outset: the un-blurred shape is the border box, offset, then grown by the spread.
+                var shadow = inset ? box : box.Offset(s.OffsetX, s.OffsetY).Outset(s.Spread);
+                if (shadow.Rect.Width <= 0 || shadow.Rect.Height <= 0)
+                    continue;
+
+                // A box that is broken casts no shadow over the break.
+                bool isBroken = !inset && !(part.HasLeft && part.HasRight);
+
+                // Without blur and offset it is a frame as even as a border, and with round corners painted like one.
+                if (shadow.IsRound && !isHidden && !isBroken && s is { Blur: <= 0.5f, OffsetX: 0f, OffsetY: 0f })
                 {
-                    EmitInsetShadow(items, fragment, rect, s, hasCornerRadius);
+                    EmitFrame(items, shadow, s.Spread, s.Color);
                     continue;
                 }
 
-                // Outset: the un-blurred shape is the border box, offset, then grown by the spread.
-                var core = InflateRect(new RectangleF(
-                    rect.X + s.OffsetX, rect.Y + s.OffsetY, rect.Width, rect.Height), s.Spread);
-                if (core.Width <= 0 || core.Height <= 0)
+                if (inset)
+                {
+                    EmitInsetShadow(items, box, s);
                     continue;
+                }
+
+                // One that has to end at a round corner gets a clip as well: a window makes one image of what is in it.
+                bool isClipped = isBroken || (shadow.IsRound && !isHidden);
+                if (isClipped)
+                {
+                    var reach = InflateRect(shadow.Rect, 2 * s.Blur);
+                    items.Add(new RoundBox(RectangleF.FromLTRB(
+                        part.HasLeft ? reach.Left : part.Rect.Left, reach.Top, part.HasRight ? reach.Right : part.Rect.Right, reach.Bottom)).ToClip());
+                }
 
                 if (s.Blur > 0.5f)
-                    EmitBlurredShadow(items, fragment, rect, s, core, hasCornerRadius);
+                    EmitBlurredShadow(items, box, s, shadow, isHidden);
                 else
-                    EmitShadowFill(items, fragment, rect, core, s.Spread, s.Color, hasCornerRadius);
+                    EmitShadowFill(items, box, shadow, s.Color, isHidden);
+
+                if (isClipped)
+                    items.Add(new RestoreItem { Bounds = shadow.Rect });
             }
         }
     }
 
     /// <summary>
+    /// Whether the background of a box hides everything under it, up to the outer edge of its border. The shadow is then
+    /// painted under it, too, where it would have to end exactly with the round corner of the box.
+    /// </summary>
+    private static bool HidesWhatIsUnderIt(Fragment fragment) =>
+        BackgroundColorOf(fragment.Style).A == 255
+        && !TableTrack.IsOne(fragment)
+        && (BackgroundColorClipOf(fragment.Style).Equals("border-box", StringComparison.OrdinalIgnoreCase)
+            || (BackgroundColorClipOf(fragment.Style).Equals("padding-box", StringComparison.OrdinalIgnoreCase) && HidesWhatIsUnderBorder(fragment)));
+
+    /// <summary>
     /// Emits an <c>inset</c> box-shadow layer (CSS Backgrounds §7). Unlike an outset shadow this
-    /// paints <em>inside</em> the border box, over the background: the shadow fills the frame between
-    /// the border box and an inner "clear" rectangle (the border box inset by the spread, then
-    /// offset), so it reads as a recess. The whole layer is clipped to the border box. A zero-blur
+    /// paints <em>inside</em> the padding box, over the background: the shadow fills the frame between
+    /// the padding box and an inner "clear" rectangle (the padding box inset by the spread, then
+    /// offset), so it reads as a recess. The whole layer is clipped to the padding box. A zero-blur
     /// layer is that frame as up to four solid strips; a blurred layer softens the inner edge with the
     /// same Gaussian-coverage shells as the outset path, each shell being the frame around a
     /// progressively inflated inner rectangle. The strips of one shell never overlap, so alpha does
-    /// not double up at the corners.
+    /// not double up at the corners. With round corners the frame is a border (<see cref="EmitAround"/>).
     /// </summary>
-    private static void EmitInsetShadow(
-        List<DisplayItem> items, Fragment fragment, RectangleF borderRect,
-        in BoxShadowLayer s, bool hasCornerRadius)
+    private static void EmitInsetShadow(List<DisplayItem> items, RoundBox box, in BoxShadowLayer s)
     {
-        // Confine the shadow to the (optionally rounded) border box.
-        EmitBorderBoxClip(items, fragment, borderRect, hasCornerRadius);
+        // Confine the shadow to the (optionally rounded) padding box.
+        items.Add(box.ToClip());
 
-        // The clear inner rectangle: border box shrunk by the spread, then translated by the offset.
-        var innerBase = InflateRect(borderRect, -s.Spread);
-        innerBase = new RectangleF(innerBase.X + s.OffsetX, innerBase.Y + s.OffsetY, innerBase.Width, innerBase.Height);
+        // The clear inner shape: the padding box shrunk by the spread, then translated by the offset.
+        var paddingRect = box.Rect;
+        var clear = box.Outset(-s.Spread).Offset(s.OffsetX, s.OffsetY);
 
         if (s.Blur > 0.5f)
         {
@@ -187,78 +178,22 @@ internal static partial class PaintWalker
                 int alpha = (int)Math.Round(Math.Clamp(aShell, 0f, 1f) * 255f);
                 if (alpha <= 0)
                     continue;
-                var shellColor = BColor.FromArgb(alpha, s.Color.R, s.Color.G, s.Color.B);
-                EmitFrameStrips(items, borderRect, InflateRect(innerBase, e), shellColor);
+                EmitShell(clear.Grow(e), BColor.FromArgb(alpha, s.Color.R, s.Color.G, s.Color.B));
             }
         }
         else
         {
-            EmitFrameStrips(items, borderRect, innerBase, s.Color);
-            // Round the clear rectangle's corners to match the (rounded) border box, concentric —
-            // the inner radius is the border radius reduced by the inset distance (the spread).
-            if (hasCornerRadius)
-                EmitInnerCornerNotches(items, fragment, innerBase, s.Spread, s.Color);
+            EmitShell(clear, s.Color);
         }
 
-        items.Add(new RestoreItem { Bounds = borderRect });
-    }
+        items.Add(new RestoreItem { Bounds = paddingRect });
 
-    /// <summary>
-    /// Rounds the corners of an inset shadow's clear rectangle by filling, at each corner, the region
-    /// inside the sharp corner but outside the rounded arc (a quarter-square minus its quarter-ellipse)
-    /// as thin horizontal slices. The clear rectangle is concentric with the border box, so each inner
-    /// radius is the border radius reduced by <paramref name="inset"/> (the shadow's inset distance).
-    /// These notch fills sit within the sharp clear rectangle, which the frame strips leave unpainted,
-    /// so they never overlap the strips.
-    /// </summary>
-    private static void EmitInnerCornerNotches(
-        List<DisplayItem> items, Fragment fragment, RectangleF inner, float inset, BColor color)
-    {
-        if (inner.Width <= 0 || inner.Height <= 0)
-            return;
-
-        var style = fragment.Style;
-        float halfW = inner.Width / 2f;
-        float halfH = inner.Height / 2f;
-
-        float Radius(double actual) => Math.Clamp((float)actual - inset, 0f, Math.Min(halfW, halfH));
-        float RadiusY(string raw, double actual) =>
-            Math.Clamp((float)GetEffectiveCornerRadiusY(raw, actual, inner) - inset, 0f, Math.Min(halfW, halfH));
-
-        EmitCornerNotch(items, inner.Left, inner.Top, Radius(style.ActualCornerNw), RadiusY(style.CornerNwRadiusRaw, style.ActualCornerNw), +1f, +1f, color);
-        EmitCornerNotch(items, inner.Right, inner.Top, Radius(style.ActualCornerNe), RadiusY(style.CornerNeRadiusRaw, style.ActualCornerNe), -1f, +1f, color);
-        EmitCornerNotch(items, inner.Right, inner.Bottom, Radius(style.ActualCornerSe), RadiusY(style.CornerSeRadiusRaw, style.ActualCornerSe), -1f, -1f, color);
-        EmitCornerNotch(items, inner.Left, inner.Bottom, Radius(style.ActualCornerSw), RadiusY(style.CornerSwRadiusRaw, style.ActualCornerSw), +1f, -1f, color);
-    }
-
-    /// <summary>
-    /// Fills one rounded-corner notch: the area between the sharp corner at
-    /// (<paramref name="cornerX"/>, <paramref name="cornerY"/>) and the quarter-ellipse of radii
-    /// (<paramref name="rX"/>, <paramref name="rY"/>) whose centre lies inside the rectangle in the
-    /// (<paramref name="dirX"/>, <paramref name="dirY"/>) direction. Emitted as 1px-tall slices.
-    /// </summary>
-    private static void EmitCornerNotch(
-        List<DisplayItem> items, float cornerX, float cornerY, float rX, float rY,
-        float dirX, float dirY, BColor color)
-    {
-        if (rX <= 0.5f || rY <= 0.5f)
-            return;
-
-        float centerX = cornerX + (dirX * rX);
-        float centerY = cornerY + (dirY * rY);
-        int steps = (int)MathF.Ceiling(rY);
-        for (int yy = 0; yy < steps; yy++)
+        void EmitShell(RoundBox inner, BColor color)
         {
-            float sliceTop = dirY > 0 ? cornerY + yy : cornerY - yy - 1f;
-            float sy = sliceTop + 0.5f;
-            float dyN = MathF.Min(1f, MathF.Abs(sy - centerY) / rY);
-            float dx = rX * MathF.Sqrt(MathF.Max(0f, 1f - (dyN * dyN)));
-            float arcX = centerX - (dirX * dx);          // clear-region boundary along this row
-            float w = MathF.Abs(arcX - cornerX);
-            if (w <= 0.01f)
-                continue;
-            float x0 = MathF.Min(cornerX, arcX);
-            items.Add(new FillRectItem { Bounds = new RectangleF(x0, sliceTop, w, 1f), Color = color });
+            if (box.IsRound)
+                EmitAround(items, inner, paddingRect, color);
+            else
+                EmitFrameStrips(items, paddingRect, inner.Rect, color);
         }
     }
 
@@ -292,31 +227,6 @@ internal static partial class PaintWalker
             items.Add(new FillRectItem { Bounds = new RectangleF(ir, it, outer.Right - ir, ib - it), Color = color });
     }
 
-    /// <summary>Pushes a clip to the element's border box, rounded when it has a border radius.</summary>
-    private static void EmitBorderBoxClip(List<DisplayItem> items, Fragment fragment, RectangleF borderRect, bool hasCornerRadius)
-    {
-        if (!hasCornerRadius)
-        {
-            items.Add(new ClipItem { Bounds = borderRect, ClipRect = borderRect });
-            return;
-        }
-
-        var style = fragment.Style;
-        items.Add(new ClipItem
-        {
-            Bounds = borderRect,
-            ClipRect = borderRect,
-            CornerNw = style.ActualCornerNw,
-            CornerNwY = GetEffectiveCornerRadiusY(style.CornerNwRadiusRaw, style.ActualCornerNw, borderRect),
-            CornerNe = style.ActualCornerNe,
-            CornerNeY = GetEffectiveCornerRadiusY(style.CornerNeRadiusRaw, style.ActualCornerNe, borderRect),
-            CornerSe = style.ActualCornerSe,
-            CornerSeY = GetEffectiveCornerRadiusY(style.CornerSeRadiusRaw, style.ActualCornerSe, borderRect),
-            CornerSw = style.ActualCornerSw,
-            CornerSwY = GetEffectiveCornerRadiusY(style.CornerSwRadiusRaw, style.ActualCornerSw, borderRect),
-        });
-    }
-
     /// <summary>
     /// Emits a blurred outset shadow layer as a stack of concentric solid fills whose cumulative
     /// SrcOver coverage approximates a Gaussian blur of the shadow shape. Per CSS Backgrounds §7 the
@@ -328,8 +238,7 @@ internal static partial class PaintWalker
     /// corners further — but far closer than a sharp rectangle.
     /// </summary>
     private static void EmitBlurredShadow(
-        List<DisplayItem> items, Fragment fragment, RectangleF borderRect,
-        in BoxShadowLayer s, RectangleF core, bool hasCornerRadius)
+        List<DisplayItem> items, RoundBox box, in BoxShadowLayer s, RoundBox core, bool isHidden)
     {
         float sigma = Math.Max(0.01f, s.Blur * 0.5f);
         float extent = 3f * sigma;                              // band half-width (±3σ ≈ full falloff)
@@ -352,9 +261,8 @@ internal static partial class PaintWalker
                 continue;
 
             float inflate = -d;                                 // boundary d inside ⇒ shrink core by d
-            var shellRect = InflateRect(core, inflate);
             var shellColor = BColor.FromArgb(alpha, s.Color.R, s.Color.G, s.Color.B);
-            EmitShadowFill(items, fragment, borderRect, shellRect, s.Spread + inflate, shellColor, hasCornerRadius);
+            EmitShadowFill(items, box, core.IsRound ? core.Grow(inflate) : new RoundBox(InflateRect(core.Rect, inflate)), shellColor, isHidden);
         }
     }
 
@@ -366,9 +274,9 @@ internal static partial class PaintWalker
         new(r.X - by, r.Y - by, r.Width + (2f * by), r.Height + (2f * by));
 
     /// <summary>
-    /// Emits one shadow rectangle fill of <paramref name="color"/>, clipped to the box's rounded
-    /// corners (grown by <paramref name="cornerDelta"/>) when the element has a border radius, and
-    /// always clipped <em>out</em> of the border box itself.
+    /// Emits one <paramref name="shadow"/> of <paramref name="color"/>, clipped to its rounded
+    /// corners when the element has a border radius, and always clipped <em>out</em> of the border
+    /// box itself, unless that hides it.
     /// </summary>
     /// <remarks>
     /// CSS Backgrounds §7.1: an outer shadow is cast "as if the border box were opaque", and is
@@ -379,36 +287,64 @@ internal static partial class PaintWalker
     /// grey, and the page toolbar's one-pixel underline (<c>box-shadow: 0 1px &lt;colour&gt;</c>)
     /// filled the whole tab strip with its own border colour.
     /// </remarks>
-    private static void EmitShadowFill(
-        List<DisplayItem> items, Fragment fragment, RectangleF borderRect,
-        RectangleF fillRect, float cornerDelta, BColor color, bool hasCornerRadius)
+    private static void EmitShadowFill(List<DisplayItem> items, RoundBox box, RoundBox shadow, BColor color, bool isHidden)
     {
-        if (fillRect.Width <= 0 || fillRect.Height <= 0)
+        if (shadow.Rect.Width <= 0 || shadow.Rect.Height <= 0)
             return;
 
-        if (hasCornerRadius)
+        if (!shadow.IsRound && !box.IsRound)
         {
-            var style = fragment.Style;
-            items.Add(new ClipItem
-            {
-                Bounds = fillRect,
-                ClipRect = fillRect,
-                CornerNw = Math.Max(0.0, style.ActualCornerNw + cornerDelta),
-                CornerNwY = Math.Max(0.0, GetEffectiveCornerRadiusY(style.CornerNwRadiusRaw, style.ActualCornerNw, borderRect) + cornerDelta),
-                CornerNe = Math.Max(0.0, style.ActualCornerNe + cornerDelta),
-                CornerNeY = Math.Max(0.0, GetEffectiveCornerRadiusY(style.CornerNeRadiusRaw, style.ActualCornerNe, borderRect) + cornerDelta),
-                CornerSe = Math.Max(0.0, style.ActualCornerSe + cornerDelta),
-                CornerSeY = Math.Max(0.0, GetEffectiveCornerRadiusY(style.CornerSeRadiusRaw, style.ActualCornerSe, borderRect) + cornerDelta),
-                CornerSw = Math.Max(0.0, style.ActualCornerSw + cornerDelta),
-                CornerSwY = Math.Max(0.0, GetEffectiveCornerRadiusY(style.CornerSwRadiusRaw, style.ActualCornerSw, borderRect) + cornerDelta),
-            });
-            EmitOutsideBorderBox(items, borderRect, fillRect, color);
-            items.Add(new RestoreItem { Bounds = fillRect });
+            EmitOutsideBorderBox(items, box.Rect, shadow.Rect, color);
+            return;
         }
+
+        items.Add(shadow.ToClip());
+        if (isHidden)
+            items.Add(new FillRectItem { Bounds = shadow.Rect, Color = color });
         else
+            EmitAround(items, box, shadow.Rect, color);
+        items.Add(new RestoreItem { Bounds = shadow.Rect });
+    }
+
+    /// <summary>
+    /// Fills what the clip lets show around a round box: with a border whose inner edge is that of the box, and which is
+    /// so wide that even its round corners lie outside the <paramref name="area"/>.
+    /// </summary>
+    private static void EmitAround(List<DisplayItem> items, RoundBox box, RectangleF area, BColor color)
+    {
+        float across = Math.Max(0f, Math.Max(box.Rect.Left - area.Left, area.Right - box.Rect.Right));
+        float down = Math.Max(0f, Math.Max(box.Rect.Top - area.Top, area.Bottom - box.Rect.Bottom));
+        float width = across + down + box.LargestRadius + 1f;
+        EmitFrame(items, box.Grow(width), width, color);
+    }
+
+    /// <summary>Paints a border that is the same on all sides, inside the edge of <paramref name="outer"/>.</summary>
+    private static void EmitFrame(List<DisplayItem> items, RoundBox outer, double width, BColor color, string style = "solid")
+    {
+        if (outer.IsRound)
+            items.Add(outer.ToClip());
+
+        items.Add(new DrawBorderItem
         {
-            EmitOutsideBorderBox(items, borderRect, fillRect, color);
-        }
+            Bounds = outer.Rect,
+            Widths = new BoxEdges(width, width, width, width),
+            TopColor = color,
+            RightColor = color,
+            BottomColor = color,
+            LeftColor = color,
+            Style = style,
+            TopStyle = style,
+            RightStyle = style,
+            BottomStyle = style,
+            LeftStyle = style,
+            CornerNw = outer.TopLeft.Width,
+            CornerNe = outer.TopRight.Width,
+            CornerSe = outer.BottomRight.Width,
+            CornerSw = outer.BottomLeft.Width,
+        });
+
+        if (outer.IsRound)
+            items.Add(new RestoreItem { Bounds = outer.Rect });
     }
 
     /// <summary>
@@ -419,9 +355,7 @@ internal static partial class PaintWalker
     /// <remarks>
     /// The strips are disjoint by construction, so a translucent shadow colour does not double up
     /// where they meet — which it would if the frame were drawn as four overlapping rectangles.
-    /// A rounded box keeps a square bite taken out of it here; the caller's corner clip shapes the
-    /// outer edge, and the sliver a corner's curve would otherwise let through is at most a corner
-    /// radius across.
+    /// A rounded box goes through <see cref="EmitAround"/> instead.
     /// </remarks>
     private static void EmitOutsideBorderBox(
         List<DisplayItem> items, RectangleF borderRect, RectangleF fillRect, BColor color)
@@ -585,28 +519,18 @@ internal static partial class PaintWalker
             return;
 
         var style = fragment.Style;
-        var border = fragment.Border;
-
-        bool hasTop = HasBorder(style.BorderTopStyle, border.Top);
-        bool hasRight = HasBorder(style.BorderRightStyle, border.Right);
-        bool hasBottom = HasBorder(style.BorderBottomStyle, border.Bottom);
-        bool hasLeft = HasBorder(style.BorderLeftStyle, border.Left);
-
-        if (!hasTop && !hasRight && !hasBottom && !hasLeft)
-            return;
-
-        var rects = GetPaintRects(fragment);
         var legendGap = GetFieldsetLegendGap(fragment);
-
-        for (int i = 0; i < rects.Count; i++)
+        foreach (var part in PartsOf(fragment))
         {
-            var rect = rects[i];
-            if (rect.Width <= 0 || rect.Height <= 0)
+            var border = part.Of(GetUsedBorder(fragment));
+            if (border is { Top: 0, Right: 0, Bottom: 0, Left: 0 })
                 continue;
 
-            bool isFirst = i == 0;
-            bool isLast = i == rects.Count - 1;
+            var shape = ShapeOf(fragment, part);
+            if (shape.IsRound)
+                items.Add(shape.ToClip());
 
+            var rect = part.Rect;
             if (legendGap is { } gap && gap.Right > gap.Left)
             {
                 // HTML §15.3.13: the rendered legend interrupts the block-start border. The border
@@ -624,17 +548,20 @@ internal static partial class PaintWalker
                         continue;
 
                     items.Add(new ClipItem { Bounds = clip, ClipRect = clip });
-                    EmitRings(rect, isFirst, isLast);
+                    EmitRings(shape, border);
                     items.Add(new RestoreItem { Bounds = clip });
                 }
             }
             else
             {
-                EmitRings(rect, isFirst, isLast);
+                EmitRings(shape, border);
             }
+
+            if (shape.IsRound)
+                items.Add(new RestoreItem { Bounds = rect });
         }
 
-        void EmitRings(RectangleF rect, bool isFirst, bool isLast)
+        void EmitRings(RoundBox shape, BoxEdges border)
         {
             // CSS 2.1 §8.5.3: a bevelled border is not four flat sides.  `inset`/`outset` shade
             // two sides down and light the other two; `groove`/`ridge` carry the same two shades
@@ -664,50 +591,40 @@ internal static partial class PaintWalker
 
                 // The inner ring sits inside the outer one, so its box is the border box pulled in
                 // by the outer half and its corner radii shrink by the same amount.
-                var bounds = outerHalf
-                    ? rect
-                    : new RectangleF(
-                        rect.X + (float)outerWidths.Left,
-                        rect.Y + (float)outerWidths.Top,
-                        rect.Width - (float)(outerWidths.Left + outerWidths.Right),
-                        rect.Height - (float)(outerWidths.Top + outerWidths.Bottom));
-
-                if (bounds.Width <= 0 || bounds.Height <= 0)
+                var ring = outerHalf ? shape : shape.Inset(outerWidths);
+                if (ring.Rect.Width <= 0 || ring.Rect.Height <= 0)
                     continue;
-
-                double InnerRadius(double radius, double inset) =>
-                    outerHalf ? radius : Math.Max(0, radius - inset);
 
                 items.Add(new DrawBorderItem
                 {
-                    Bounds = bounds,
+                    Bounds = ring.Rect,
                     Widths = widths,
-                    TopColor = hasTop
+                    TopColor = border.Top > 0
                         ? Bevel.HalfColor(style.BorderTopStyle, isTopOrLeft: true,
                             style.ActualBorderTopColor, border.Top, outerHalf)
                         : BColor.Empty,
-                    RightColor = (hasRight && isLast)
+                    RightColor = border.Right > 0
                         ? Bevel.HalfColor(style.BorderRightStyle, isTopOrLeft: false,
                             style.ActualBorderRightColor, border.Right, outerHalf)
                         : BColor.Empty,
-                    BottomColor = hasBottom
+                    BottomColor = border.Bottom > 0
                         ? Bevel.HalfColor(style.BorderBottomStyle, isTopOrLeft: false,
                             style.ActualBorderBottomColor, border.Bottom, outerHalf)
                         : BColor.Empty,
-                    LeftColor = (hasLeft && isFirst)
+                    LeftColor = border.Left > 0
                         ? Bevel.HalfColor(style.BorderLeftStyle, isTopOrLeft: true,
                             style.ActualBorderLeftColor, border.Left, outerHalf)
                         : BColor.Empty,
                     // Style kept for Phase 1 backward compat; per-side styles are authoritative
                     Style = style.BorderTopStyle ?? "solid",
                     TopStyle = style.BorderTopStyle ?? "none",
-                    RightStyle = (isLast) ? (style.BorderRightStyle ?? "none") : "none",
+                    RightStyle = border.Right > 0 ? (style.BorderRightStyle ?? "none") : "none",
                     BottomStyle = style.BorderBottomStyle ?? "none",
-                    LeftStyle = (isFirst) ? (style.BorderLeftStyle ?? "none") : "none",
-                    CornerNw = InnerRadius(style.ActualCornerNw, outerWidths.Left),
-                    CornerNe = InnerRadius(style.ActualCornerNe, outerWidths.Right),
-                    CornerSe = InnerRadius(style.ActualCornerSe, outerWidths.Right),
-                    CornerSw = InnerRadius(style.ActualCornerSw, outerWidths.Left),
+                    LeftStyle = border.Left > 0 ? (style.BorderLeftStyle ?? "none") : "none",
+                    CornerNw = ring.TopLeft.Width,
+                    CornerNe = ring.TopRight.Width,
+                    CornerSe = ring.BottomRight.Width,
+                    CornerSw = ring.BottomLeft.Width,
                 });
             }
         }
@@ -728,35 +645,13 @@ internal static partial class PaintWalker
     private static void EmitOutline(Fragment fragment, List<DisplayItem> items)
     {
         var style = fragment.Style;
-        double ow = style.OutlineWidth;
-        string os = style.OutlineStyle;
 
         // 'auto' (focus ring) has no defined appearance here; render it solid.
-        string drawStyle = os.Equals("auto", StringComparison.OrdinalIgnoreCase) ? "solid" : os;
-        var color = style.ActualOutlineColor;
-        var widths = new BoxEdges(ow, ow, ow, ow);
-        float inflate = (float)(style.OutlineOffset + ow);
-
-        foreach (var r in GetPaintRects(fragment))
+        string drawStyle = style.OutlineStyle.Equals("auto", StringComparison.OrdinalIgnoreCase) ? "solid" : style.OutlineStyle;
+        foreach (var part in PartsOf(fragment))
         {
-            if (r.Width <= 0 || r.Height <= 0)
-                continue;
-
-            var outlineRect = RectangleF.Inflate(r, inflate, inflate);
-            items.Add(new DrawBorderItem
-            {
-                Bounds = outlineRect,
-                Widths = widths,
-                TopColor = color,
-                RightColor = color,
-                BottomColor = color,
-                LeftColor = color,
-                Style = drawStyle,
-                TopStyle = drawStyle,
-                RightStyle = drawStyle,
-                BottomStyle = drawStyle,
-                LeftStyle = drawStyle,
-            });
+            var inner = ShapeOf(fragment, part).Outset((float)style.OutlineOffset);
+            EmitFrame(items, inner.Grow((float)style.OutlineWidth, keepsSquare: true), style.OutlineWidth, style.ActualOutlineColor, drawStyle);
         }
     }
 

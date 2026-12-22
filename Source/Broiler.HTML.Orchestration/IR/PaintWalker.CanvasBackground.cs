@@ -156,7 +156,7 @@ internal static partial class PaintWalker
         foreach (var layer in layers)
         {
             var area = GetBackgroundPositioningAreaRect(box.Bounds, box, layer.Origin);
-            EmitBackgroundLayer(layer, viewport, FixedToViewport(layer, area, viewport), emSize, items);
+            EmitBackgroundLayer(layer, new RoundBox(viewport), FixedToViewport(layer, area, viewport), emSize, items);
         }
 
         if (blends)

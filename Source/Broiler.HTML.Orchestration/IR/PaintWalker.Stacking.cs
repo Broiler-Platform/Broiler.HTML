@@ -91,7 +91,14 @@ internal static partial class PaintWalker
     /// <param name="Viewport">The part of the page to paint. It is empty where that is not known.</param>
     /// <param name="PropagatedFrom">The element whose background went to the canvas. Its box does not paint it again.</param>
     /// <param name="Clips">What clips the boxes that are painted by themselves.</param>
-    private sealed record Page(PaintPlan Plan, RectangleF Viewport, Fragment? PropagatedFrom, ClipState Clips);
+    private sealed record Page(PaintPlan Plan, RectangleF Viewport, Fragment? PropagatedFrom, ClipState Clips)
+    {
+        /// <summary>
+        /// Whether what is painted at the moment lets something through (<c>opacity</c>). A window fades each item by itself,
+        /// so that one shows what is under it.
+        /// </summary>
+        public bool IsFading { get; set; }
+    }
 
     /// <summary>Paints a box that is painted by itself, in its turn within its stacking context.</summary>
     private static void PaintLayer(PaintPlan.Layer layer, List<DisplayItem> items, Page page)
@@ -270,9 +277,11 @@ internal static partial class PaintWalker
         // composited back at the specified opacity.
         // Note: fragmentOpacity is already clamped to [0,1] above.
         bool hasOpacity = fragmentOpacity < 1f;
+        bool wasFading = page.IsFading;
         if (hasOpacity)
         {
             items.Add(new OpacityItem { Bounds = bounds, Opacity = fragmentOpacity });
+            page.IsFading = true;
         }
 
         // CSS Compositing §2.1.2: what blends in a stacking context does so with
@@ -304,53 +313,14 @@ internal static partial class PaintWalker
         // CSS2.1 §14.2: Background and borders are part of the element's
         // own rendering and are NOT clipped by the element's overflow.
         // They must be emitted before the overflow clip.
-        // CSS Backgrounds Level 3 §3.3: When border-radius is set, the
-        // entire border-box (background + borders) is clipped to the
-        // rounded shape.
         // When this fragment is a display:inline box painted as inline content
         // (Step 7), its background and borders were already emitted by the
         // containing block's EmitInlineLevelBoxDecorations pass — BEFORE the
         // block's text — so they sit behind the line's glyphs (CSS2.1 App. E).
         // Re-emitting them here would paint over the text. See the helper.
         bool paintsOwnBox = isVisible && !asInlineContent;
-        bool bgClippedRounded = false;
-        if (paintsOwnBox && !ReferenceEquals(fragment, page.PropagatedFrom))
-        {
-            // Outset box-shadow paints behind the element's background and outside its rounded
-            // background clip, so emit it before either is pushed.
-            EmitBoxShadow(fragment, items, inset: false);
-
-            bool hasCornerRadius = HasCornerRadius(fragment);
-            if (hasCornerRadius)
-            {
-                items.Add(new ClipItem
-                {
-                    Bounds = bounds,
-                    ClipRect = bounds,
-                    CornerNw = style.ActualCornerNw,
-                    CornerNwY = GetEffectiveCornerRadiusY(style.CornerNwRadiusRaw, style.ActualCornerNw, bounds),
-                    CornerNe = style.ActualCornerNe,
-                    CornerNeY = GetEffectiveCornerRadiusY(style.CornerNeRadiusRaw, style.ActualCornerNe, bounds),
-                    CornerSe = style.ActualCornerSe,
-                    CornerSeY = GetEffectiveCornerRadiusY(style.CornerSeRadiusRaw, style.ActualCornerSe, bounds),
-                    CornerSw = style.ActualCornerSw,
-                    CornerSwY = GetEffectiveCornerRadiusY(style.CornerSwRadiusRaw, style.ActualCornerSw, bounds),
-                });
-                bgClippedRounded = true;
-            }
-
-            EmitBackground(fragment, items, viewport);
-            // Inset box-shadow paints over the background, inside the box, beneath the borders.
-            EmitBoxShadow(fragment, items, inset: true);
-        }
-
-        // Borders (clipped to the rounded border-box when border-radius is set)
         if (paintsOwnBox)
-            EmitBorders(fragment, items);
-
-        // Restore the rounded clip after borders are drawn
-        if (bgClippedRounded)
-            items.Add(new RestoreItem { Bounds = bounds });
+            EmitOwnBox(fragment, items, page);
 
         // CSS2.1 Appendix E, step 3: what lies below, with a negative z-index, over the background of the box.
         int next = 0;
@@ -420,6 +390,7 @@ internal static partial class PaintWalker
         // Restore opacity layer (must come after clip and blend mode restore)
         if (hasOpacity)
             items.Add(new RestoreOpacityItem { Bounds = bounds });
+        page.IsFading = wasFading;
 
 
         // Restore filter layer (wraps opacity, applied to the composited element)
@@ -576,7 +547,7 @@ internal static partial class PaintWalker
         }
 
         if (isVisible)
-            EmitBlockBoxDecorations(fragment, items, page);
+            EmitOwnBox(fragment, items, page);
 
         // Overflow clipping — paired with RestoreItem at the end.
         // Applied after background/borders so they remain visible.
@@ -596,55 +567,6 @@ internal static partial class PaintWalker
             PaintChildrenBackgroundPhase(fragment, items, page);
 
         if (clipped)
-            items.Add(new RestoreItem { Bounds = bounds });
-    }
-
-    /// <summary>
-    /// A block-level box's own shadow, background, background image and borders, for its background phase.
-    /// </summary>
-    private static void EmitBlockBoxDecorations(Fragment fragment, List<DisplayItem> items, Page page)
-    {
-        var (_, viewport, propagatedFrom, _) = page;
-        var style = fragment.Style;
-        var bounds = fragment.Bounds;
-
-        // Outset box-shadow paints behind the element's background and outside its rounded
-        // background clip (but is clipped by any clip-path, emitted above), so emit it here.
-        if (!ReferenceEquals(fragment, propagatedFrom))
-            EmitBoxShadow(fragment, items, inset: false);
-
-        // CSS2.1 §14.2/§11.1.1: Background, background image, and borders
-        // are part of the element's own rendering and are NOT clipped by
-        // the element's overflow.  Emit them before the overflow clip.
-        // CSS Backgrounds Level 3 §3.3: rounded border-radius clips backgrounds and borders.
-        bool hasCornerRadius = HasCornerRadius(fragment);
-        if (hasCornerRadius)
-        {
-            items.Add(new ClipItem
-            {
-                Bounds = bounds,
-                ClipRect = bounds,
-                CornerNw = style.ActualCornerNw,
-                CornerNwY = GetEffectiveCornerRadiusY(style.CornerNwRadiusRaw, style.ActualCornerNw, bounds),
-                CornerNe = style.ActualCornerNe,
-                CornerNeY = GetEffectiveCornerRadiusY(style.CornerNeRadiusRaw, style.ActualCornerNe, bounds),
-                CornerSe = style.ActualCornerSe,
-                CornerSeY = GetEffectiveCornerRadiusY(style.CornerSeRadiusRaw, style.ActualCornerSe, bounds),
-                CornerSw = style.ActualCornerSw,
-                CornerSwY = GetEffectiveCornerRadiusY(style.CornerSwRadiusRaw, style.ActualCornerSw, bounds),
-            });
-        }
-
-        if (!ReferenceEquals(fragment, propagatedFrom))
-        {
-            EmitBackground(fragment, items, viewport);
-        }
-        // Inset box-shadow paints over the background, inside the box, beneath the borders.
-        if (!ReferenceEquals(fragment, propagatedFrom))
-            EmitBoxShadow(fragment, items, inset: true);
-        EmitBorders(fragment, items);
-
-        if (hasCornerRadius)
             items.Add(new RestoreItem { Bounds = bounds });
     }
 

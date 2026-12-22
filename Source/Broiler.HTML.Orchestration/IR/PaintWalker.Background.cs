@@ -151,40 +151,36 @@ internal static partial class PaintWalker
     private static void EmitBackgroundImages(Fragment fragment, List<BackgroundLayer> layers, List<DisplayItem> items, RectangleF viewport)
     {
         float emSize = GetPositionEmSize(fragment.Style);
-        foreach (var (part, unbroken) in GetPaintParts(fragment))
+        foreach (var part in BackgroundPartsOf(fragment))
         {
-            if (part.Width <= 0 || part.Height <= 0)
-                continue;
-
             foreach (var layer in layers)
             {
-                var place = GetBackgroundClipRect(part, fragment, layer.Clip);
-                if (place.Width <= 0 || place.Height <= 0)
+                var shape = BackgroundShapeOf(fragment, part, layer.Clip);
+                if (shape.Rect.Width <= 0 || shape.Rect.Height <= 0)
                     continue;
 
-                var area = GetBackgroundPositioningAreaRect(unbroken, fragment, layer.Origin);
+                var area = GetBackgroundPositioningAreaRect(part.Unbroken, fragment, layer.Origin);
                 if (layer.Attachment.Equals("local", StringComparison.OrdinalIgnoreCase))
-                    area = GetLocalBackgroundPositioningAreaRect(part, fragment, area);
+                    area = GetLocalBackgroundPositioningAreaRect(part.Rect, fragment, area);
 
                 // Inside a transformed box a fixed background behaves like any other.
                 if (!fragment.HasTransformAncestor)
                     area = FixedToViewport(layer, area, viewport);
 
-                bool isRounded = TryCreateRoundedBackgroundClipItem(part, fragment, layer.Clip, out var roundedClip);
-                if (isRounded)
-                    items.Add(roundedClip);
+                if (shape.IsRound)
+                    items.Add(shape.ToClip());
 
                 bool isBorderArea = layer.Clip.Equals("border-area", StringComparison.OrdinalIgnoreCase);
 
                 // Letters may lie over a border, and show what would be under it.
                 bool isBorderHiding = !layer.IsClippedToText && HidesWhatIsUnderBorder(fragment);
                 EmitBackgroundLayer(
-                    layer, place, area, emSize, items,
+                    layer, shape, area, emSize, items,
                     borderOf: isBorderArea ? fragment : null,
-                    hidingBorder: isBorderHiding ? (GetBackgroundPositioningAreaRect(unbroken, fragment, "padding-box"), unbroken) : null);
+                    hidingBorder: isBorderHiding ? (GetBackgroundPositioningAreaRect(part.Unbroken, fragment, "padding-box"), part.Unbroken) : null);
 
-                if (isRounded)
-                    items.Add(new RestoreItem { Bounds = place });
+                if (shape.IsRound)
+                    items.Add(new RestoreItem { Bounds = shape.Rect });
             }
         }
     }
@@ -197,14 +193,15 @@ internal static partial class PaintWalker
 
     /// <summary>
     /// Emits one image of a background, sized and placed by its positioning <paramref name="area"/>, where it is to be
-    /// seen: in all of <paramref name="place"/>, or only in the border around it (<c>background-clip: border-area</c>,
+    /// seen: in all of <paramref name="shape"/>, or only in the border around it (<c>background-clip: border-area</c>,
     /// CSS Backgrounds 4) of the fragment <paramref name="borderOf"/>.
     /// </summary>
     /// <param name="hidingBorder">The inner and the outer edge of a border that hides what is under it.</param>
     private static void EmitBackgroundLayer(
-        BackgroundLayer layer, RectangleF place, RectangleF area, float emSize, List<DisplayItem> items, Fragment? borderOf = null,
+        BackgroundLayer layer, RoundBox shape, RectangleF area, float emSize, List<DisplayItem> items, Fragment? borderOf = null,
         (RectangleF Inner, RectangleF Outer)? hidingBorder = null)
     {
+        var place = shape.Rect;
         ResolveBackgroundSize(layer.Size, area.Size, layer.Picture, emSize, out float width, out float height);
         if (width <= 0 || height <= 0)
             return; // CSS Backgrounds 3 §3.9: an image sized to nothing is not displayed.
@@ -235,7 +232,7 @@ internal static partial class PaintWalker
         if (borderOf is null)
             EmitTiles(place);
         else if (layer.Picture is { } picture && picture.TryGetUniformColor(out var color))
-            EmitBorderAreaBorder(place, borderOf, items, color);
+            EmitBorderAreaBorder(shape, borderOf, items, color);
         else
             foreach (var strip in BorderStrips(place, borderOf.Border))
                 EmitTiles(strip);
@@ -310,36 +307,45 @@ internal static partial class PaintWalker
         if (effectiveBackgroundClip.Equals("text", StringComparison.OrdinalIgnoreCase) != throughText)
             return;
 
-        foreach (var (rect, _) in GetPaintParts(fragment))
+        foreach (var part in BackgroundPartsOf(fragment))
         {
-            if (rect.Width <= 0 || rect.Height <= 0)
+            var shape = BackgroundShapeOf(fragment, part, effectiveBackgroundClip);
+            if (shape.Rect.Width <= 0 || shape.Rect.Height <= 0)
                 continue;
 
-            // CSS Backgrounds §2.11.4: background-clip determines the painting area.
-            // Default is border-box; padding-box clips to inside borders;
-            // content-box clips to inside padding.
-            var fillRect = GetBackgroundClipRect(rect, fragment, effectiveBackgroundClip);
-            if (fillRect.Width <= 0 || fillRect.Height <= 0)
-                continue;
-
-            // CSS Backgrounds Level 4: background-clip: border-area — paint
-            // the background colour only within the border area (4 strips).
-            bool hasRoundedClip = TryCreateRoundedBackgroundClipItem(rect, fragment, effectiveBackgroundClip, out var roundedClip);
-            if (hasRoundedClip)
-                items.Add(roundedClip);
+            if (shape.IsRound)
+                items.Add(shape.ToClip());
 
             if (effectiveBackgroundClip.Equals("border-area", StringComparison.OrdinalIgnoreCase))
-            {
-                EmitBorderAreaBorder(rect, fragment, items, color);
-            }
+                EmitBorderAreaBorder(shape, fragment, items, color);
             else
-            {
-                items.Add(new FillRectItem { Bounds = fillRect, Color = color });
-            }
+                items.Add(new FillRectItem { Bounds = shape.Rect, Color = color });
 
-            if (hasRoundedClip)
-                items.Add(new RestoreItem { Bounds = fillRect });
+            if (shape.IsRound)
+                items.Add(new RestoreItem { Bounds = shape.Rect });
         }
+    }
+
+    /// <summary>
+    /// The shape that a background fills in a part of a box: that of the box which <c>background-clip</c> names, with its
+    /// round corners.
+    /// </summary>
+    /// <remarks>
+    /// Under an opaque border with round corners it ends in the middle. Where the edge of a corner covers only half a
+    /// pixel, the background would shine through the border there.
+    /// </remarks>
+    private static RoundBox BackgroundShapeOf(Fragment fragment, BoxPart part, string backgroundClip)
+    {
+        var shape = ShapeOf(fragment, part);
+        var border = part.Of(fragment.Border);
+        if (backgroundClip.Equals("padding-box", StringComparison.OrdinalIgnoreCase))
+            return shape.Inset(border);
+        if (backgroundClip.Equals("content-box", StringComparison.OrdinalIgnoreCase))
+            return shape.Inset(border).Inset(part.Of(fragment.Padding));
+
+        return shape.IsRound && backgroundClip.Equals("border-box", StringComparison.OrdinalIgnoreCase) && HidesWhatIsUnderBorder(fragment)
+            ? shape.Inset(part.Of(GetUsedBorder(fragment)), 0.5)
+            : shape;
     }
 
     /// <summary>
@@ -348,7 +354,7 @@ internal static partial class PaintWalker
     /// border painting so <c>hidden</c>, <c>dashed</c>, <c>dotted</c>, etc.
     /// match the corresponding WPT reference rendering.
     /// </summary>
-    private static void EmitBorderAreaBorder(RectangleF bounds, Fragment fragment, List<DisplayItem> items, BColor color)
+    private static void EmitBorderAreaBorder(RoundBox shape, Fragment fragment, List<DisplayItem> items, BColor color)
     {
         var style = fragment.Style;
         var border = fragment.Border;
@@ -362,7 +368,7 @@ internal static partial class PaintWalker
 
         items.Add(new DrawBorderItem
         {
-            Bounds = bounds,
+            Bounds = shape.Rect,
             Widths = border,
             TopColor = hasTop ? color : BColor.Empty,
             RightColor = hasRight ? color : BColor.Empty,
@@ -373,10 +379,10 @@ internal static partial class PaintWalker
             RightStyle = style.BorderRightStyle ?? "none",
             BottomStyle = style.BorderBottomStyle ?? "none",
             LeftStyle = style.BorderLeftStyle ?? "none",
-            CornerNw = style.ActualCornerNw,
-            CornerNe = style.ActualCornerNe,
-            CornerSe = style.ActualCornerSe,
-            CornerSw = style.ActualCornerSw,
+            CornerNw = shape.TopLeft.Width,
+            CornerNe = shape.TopRight.Width,
+            CornerSe = shape.BottomRight.Width,
+            CornerSw = shape.BottomLeft.Width,
         });
     }
 
