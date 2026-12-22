@@ -302,9 +302,9 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
 
     /// <summary>
     /// The width of each of the two lines of a double border. Browsers round a third of it: 25 gives 8 and 8 with 9 between
-    /// them, and 5 gives 2 and 2 with 1.
+    /// them, and 5 gives 2 and 2 with 1. A side without a border has no lines.
     /// </summary>
-    internal static float DoubleLine(double width) => (float)Math.Max(1d, Math.Floor((width + 1d) / 3d));
+    internal static float DoubleLine(double width) => width <= 0 ? 0f : (float)Math.Max(1d, Math.Floor((width + 1d) / 3d));
 
     private static void RenderDrawBorder(BGraphics g, DrawBorderItem item)
     {

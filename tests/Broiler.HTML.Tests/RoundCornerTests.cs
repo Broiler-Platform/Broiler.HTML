@@ -210,6 +210,17 @@ public sealed class RoundCornerTests
         Assert.Equal([(20d, 3d, new RectangleF(0, 0, 116, 56)), (16d, 0d, new RectangleF(4, 4, 108, 48))], halves.Select(static half => (half.CornerNw, half.CornerNe, half.Bounds)));
     }
 
+    /// <summary>The sides that have no border have no lines either.</summary>
+    [Fact]
+    public void A_Double_Border_On_One_Side_Stays_There()
+    {
+        using var image = Paint("<div style=\"position:absolute;box-sizing:border-box;left:20px;top:10px;width:160px;height:80px;border-top:9px double red;border-radius:16px 16px 0 0\"></div>");
+
+        for (int y = 30; y < Height; y++)
+            Assert.All(Enumerable.Range(0, Width), x => Assert.Equal(White, image.GetPixel(x, y)));
+        Assert.Equal([Red, Red, Red, White, White, White, Red, Red, Red, White], Enumerable.Range(10, 10).Select(y => image.GetPixel(100, y)));
+    }
+
     /// <summary>One too thin for that is a single line, and is not painted twice.</summary>
     [Theory]
     [InlineData(1)]
