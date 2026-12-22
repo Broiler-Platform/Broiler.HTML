@@ -154,6 +154,34 @@ public sealed class CanvasPrimitiveTests
         }
     }
 
+    /// <summary>
+    /// A ring takes what its own clip has taken from a pixel at the edge into account, and that of any other clip not. So it
+    /// looks the same in either case.
+    /// </summary>
+    [Fact]
+    public void A_Ring_Is_Not_Thinner_In_A_Clip_Of_Its_Shape()
+    {
+        var box = new RoundBox(new RectangleF(1, 1, 8, 8), new SizeF(4, 4), new SizeF(4, 4), new SizeF(4, 4), new SizeF(4, 4));
+        using var free = Blank();
+        using var clipped = Blank();
+        using var canvas = new BCanvas(free);
+        using var clippedCanvas = new BCanvas(clipped);
+
+        var inner = box.Inset(2, 2, 2, 2);
+        var border = new RoundBorder(box.Rect, inner.Rect, BColor.Black, BColor.Black, BColor.Black, BColor.Black);
+        canvas.FillRing(box, inner, border);
+        clippedCanvas.PushClip(box);
+        clippedCanvas.FillRing(box, inner, border);
+
+        for (int y = 0; y < Size; y++)
+        {
+            for (int x = 0; x < Size; x++)
+                Assert.InRange(clipped.GetPixel(x, y).R, free.GetPixel(x, y).R - 1, free.GetPixel(x, y).R + 1);
+        }
+
+        Assert.InRange(free.GetPixel(2, 2).R, 1, 254);
+    }
+
     /// <summary>Each mode mixes (200, 100, 50) into (100, 150, 250) by its formula in Compositing and Blending 1.</summary>
     [Theory]
     [InlineData("multiply", 78, 59, 49)]

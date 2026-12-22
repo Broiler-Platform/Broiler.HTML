@@ -145,6 +145,22 @@ internal readonly record struct RoundBox(RectangleF Rect, SizeF TopLeft = defaul
         return ((int)MathF.Ceiling(Rect.Left + left - 0.5f), (int)MathF.Ceiling(Rect.Right - right - 0.5f) - 1);
     }
 
+    /// <summary>
+    /// The outer edge of a border. The item has only the radii across; those down are in the clip around it, which is of
+    /// the same shape or, for the inner half of a groove, a little larger.
+    /// </summary>
+    public static RoundBox Of(DrawBorderItem border, ClipItem? clip)
+    {
+        var rect = border.Bounds;
+        if (clip is null)
+            return new RoundBox(rect, Circle(border.CornerNw), Circle(border.CornerNe), Circle(border.CornerSe), Circle(border.CornerSw)).Fit();
+
+        var around = clip.ClipRect;
+        return Of(clip).Inset(rect.Left - around.Left, rect.Top - around.Top, around.Right - rect.Right, around.Bottom - rect.Bottom) with { Rect = rect };
+
+        static SizeF Circle(double radius) => new((float)radius, (float)radius);
+    }
+
     public static RoundBox Of(ClipItem clip) => new(
         clip.ClipRect,
         new SizeF((float)clip.CornerNw, (float)clip.CornerNwY),

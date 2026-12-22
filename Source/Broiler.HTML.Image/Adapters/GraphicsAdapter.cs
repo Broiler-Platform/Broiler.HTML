@@ -9,7 +9,7 @@ using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Image.Adapters;
 
-internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBoundsCullingSurface, IRadialGradientSurface, ITextFillSurface
+internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBoundsCullingSurface, IRadialGradientSurface, ITextFillSurface, IRoundBorderSurface
 {
     private readonly Func<object> _canvasFactory;
     private readonly BCanvas? _rasterCanvas;
@@ -174,6 +174,11 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
             new SizeF((float)cornerSe, (float)cornerSeY),
             new SizeF((float)cornerSw, (float)cornerSwY)));
     }
+
+    public bool CanFillRings => CanUseRaster;
+
+    public void FillRing(RoundBox outer, RoundBox inner, RoundBorder border, RingDashes? dashes) =>
+        _rasterCanvas!.FillRing(outer, inner, border, dashes);
 
     public override object? SetAntiAliasSmoothingMode() => null;
 

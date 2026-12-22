@@ -1,9 +1,10 @@
 using System.Drawing;
+using Broiler.HTML.Image;
 using Broiler.HTML.Orchestration.IR;
 
 namespace Broiler.HTML.Tests;
 
-/// <summary>The shape of a box with round corners.</summary>
+/// <summary>The shape of a box with round corners, and the dashes of a border along it.</summary>
 public sealed class RoundBoxTests
 {
     private static RoundBox Box(float width, float height, float radius) => Box(width, height, new SizeF(radius, radius));
@@ -135,4 +136,97 @@ public sealed class RoundBoxTests
     [InlineData(40, 3, -4, 0)]
     public void A_Spread_Shadow_Has_The_Corners_Of_The_Specification(float size, float radius, float spread, float expected) =>
         Assert.Equal(expected, Box(size, size, radius).Outset(spread).TopLeft.Width, 3);
+
+    /// <summary>
+    /// The dashes have one length, the last ends a gap before the first, and there are as many as fit best. They go on
+    /// around the corners.
+    /// </summary>
+    [Theory]
+    [InlineData(80, 50, 15, 2, false, 6, 4)]
+    [InlineData(80, 50, 15, 4, false, 8, 4)]
+    [InlineData(80, 50, 25, 3, false, 6, 3)]
+    [InlineData(80, 50, 0, 3, false, 6, 3)]
+    [InlineData(80, 50, 15, 2, true, 2, 2)]
+    [InlineData(80, 50, 15, 3, true, 3, 3)]
+    public void Dashes_Run_Evenly_Around_The_Box(float width, float height, float radius, float line, bool isDotted, float dash, float gap)
+    {
+        var box = Box(width, height, radius);
+        var dashes = new DashedOutline(box, line, isDotted);
+        var path = Along(box).ToList();
+        float step = Length(box) / path.Count;
+
+        var lengths = new List<float>();
+        float covered = 0f;
+        foreach (var point in path)
+        {
+            float coverage = dashes.CoverageAt(point.X, point.Y);
+            covered += coverage * step;
+            if (coverage < 0.5f && covered > 0f && lengths.Count % 2 == 0)
+                lengths.Add(covered);
+            else if (coverage >= 0.5f && lengths.Count % 2 == 1)
+                lengths.Add(covered = 0f);
+        }
+
+        var drawn = lengths.Where((_, i) => i % 2 == 0).ToList();
+        Assert.Equal(MathF.Round(Length(box) / (dash + gap)), drawn.Count);
+        Assert.All(drawn.Skip(1).SkipLast(1), length => Assert.Equal(dash, length, 1f));
+        Assert.True(dashes.CoverageAt(10 + radius + (dash / 2), 10) > 0.99f, "The first does not start where the top side does.");
+        Assert.True(dashes.CoverageAt(10 + radius - (gap / 2), 10 + (radius == 0 ? gap / 2 : 0)) < 0.6f, "Nothing is left between the last and the first.");
+    }
+
+    /// <summary>
+    /// The dots of a wide border are round, and the first has its middle where the top side starts, also if that is a
+    /// square corner.
+    /// </summary>
+    [Theory]
+    [InlineData(15)]
+    [InlineData(0)]
+    public void Wide_Dots_Are_Round(int radius)
+    {
+        var dots = new DashedOutline(Box(80, 50, radius), 6, isDotted: true);
+
+        float area = 0f;
+        for (float y = 5.5f; y < 15; y++)
+        {
+            for (float x = radius + 5.5f; x < radius + 15; x++)
+                area += dots.CoverageAt(x, y);
+        }
+
+        Assert.Equal(MathF.PI * 9f, area, 1f);
+        Assert.Equal(1f, dots.CoverageAt(radius + 10, 10));
+        Assert.Equal(0f, dots.CoverageAt(radius + 16, 10));
+    }
+
+    private static float Length(RoundBox box) => (2 * (box.Rect.Width + box.Rect.Height)) - ((8 - (2 * MathF.PI)) * box.TopLeft.Width);
+
+    /// <summary>Points along a box with circles for corners, clockwise from the start of its top side.</summary>
+    private static IEnumerable<PointF> Along(RoundBox box)
+    {
+        const float Step = 0.1f;
+        var rect = box.Rect;
+        float radius = box.TopLeft.Width, arc = radius * MathF.PI / 2f;
+        for (float s = Step / 2; s < Length(box); s += Step)
+        {
+            float rest = s;
+            for (int side = 0; ; side++)
+            {
+                float straight = (side % 2 == 0 ? rect.Width : rect.Height) - (2 * radius);
+                if (rest < straight + arc)
+                {
+                    var (sin, cos) = MathF.SinCos(rest < straight ? 0f : (rest - straight) / radius);
+                    float ahead = radius + Math.Min(rest, straight) + (radius * sin), aside = radius * (1 - cos);
+                    yield return side switch
+                    {
+                        0 => new PointF(rect.Left + ahead, rect.Top + aside),
+                        1 => new PointF(rect.Right - aside, rect.Top + ahead),
+                        2 => new PointF(rect.Right - ahead, rect.Bottom - aside),
+                        _ => new PointF(rect.Left + aside, rect.Bottom - ahead),
+                    };
+                    break;
+                }
+
+                rest -= straight + arc;
+            }
+        }
+    }
 }

@@ -7,6 +7,7 @@ using Broiler.Layout.IR;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 
 namespace Broiler.HTML.Orchestration.IR;
 
@@ -70,6 +71,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
     private static void Replay(DisplayList list, BGraphics g, GradientTileCache gradients)
     {
         var culler = g as IBoundsCullingSurface;
+        var clips = new Stack<ClipItem>();
 
         for (int index = 0; index < list.Items.Count; index++)
         {
@@ -83,7 +85,8 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                     RenderFillRect(g, fill);
                     break;
                 case DrawBorderItem border:
-                    RenderDrawBorder(g, border);
+                    if (g is not IRoundBorderSurface { CanFillRings: true } surface || !TryRenderRoundBorder(surface, border, clips))
+                        RenderDrawBorder(g, border);
                     break;
                 case DrawTextItem text:
                     RenderDrawText(g, text, gradients);
@@ -119,6 +122,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                     RenderSvgPolyline(g, svgPolyline);
                     break;
                 case ClipItem clip:
+                    clips.Push(clip);
                     if (clip.Polygon is { Length: >= 3 } polygon)
                         g.PushClipPolygon(polygon, clip.ClipRect);
                     else if (clip.CornerNw > 0 || clip.CornerNe > 0 || clip.CornerSe > 0 || clip.CornerSw > 0)
@@ -132,6 +136,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                         g.PushClip(clip.ClipRect);
                     break;
                 case RestoreItem:
+                    clips.TryPop(out _);
                     g.PopClip();
                     break;
                 case OpacityItem opacityItem:
@@ -249,6 +254,57 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         // element edges (e.g. (231,231,231) vs (255,255,255)).
         g.DrawRectangle(brush, item.Bounds.X, item.Bounds.Y, item.Bounds.Width, item.Bounds.Height);
     }
+
+    /// <summary>
+    /// Draws a border with round corners, inside and out. Returns <see langword="false"/> for one without, which is left to
+    /// <see cref="RenderDrawBorder"/>.
+    /// </summary>
+    private static bool TryRenderRoundBorder(IRoundBorderSurface surface, DrawBorderItem item, Stack<ClipItem> clips)
+    {
+        if (item is { CornerNw: <= 0, CornerNe: <= 0, CornerSe: <= 0, CornerSw: <= 0 })
+            return false;
+
+        var outer = RoundBox.Of(item, clips.FirstOrDefault(static clip => RoundBox.Of(clip).IsRound));
+        if (!outer.IsRound)
+            return false;
+
+        var widths = item.Widths;
+        var inner = outer.Inset(widths);
+        FillSides(outer, inner, static (style, width) => IsBorderStyleVisible(style) && !IsDouble(style, width) && style is not ("dashed" or "dotted"));
+
+        var line = new BoxEdges(DoubleLine(widths.Top), DoubleLine(widths.Right), DoubleLine(widths.Bottom), DoubleLine(widths.Left));
+        var rest = new BoxEdges(widths.Top - line.Top, widths.Right - line.Right, widths.Bottom - line.Bottom, widths.Left - line.Left);
+        FillSides(outer, outer.Inset(line), IsDouble);
+        FillSides(outer.Inset(rest), inner, IsDouble);
+
+        // Sides of the same width and style share their dashes, which run on around the corner.
+        foreach (var (pattern, width) in new[] { (item.TopStyle, widths.Top), (item.RightStyle, widths.Right), (item.BottomStyle, widths.Bottom), (item.LeftStyle, widths.Left) }.Distinct())
+        {
+            if (pattern is "dashed" or "dotted" && width > 0)
+                FillSides(outer, inner, (style, own) => style == pattern && own == width, new RingDashes((float)width, pattern == "dotted"));
+        }
+
+        return true;
+
+        // One that is too thin for two lines with a gap is solid.
+        static bool IsDouble(string style, double width) => style == "double" && width >= 3;
+
+        void FillSides(RoundBox from, RoundBox to, Func<string, double, bool> isMeant, RingDashes? dashes = null)
+        {
+            var top = isMeant(item.TopStyle, widths.Top) ? item.TopColor : BColor.Empty;
+            var right = isMeant(item.RightStyle, widths.Right) ? item.RightColor : BColor.Empty;
+            var bottom = isMeant(item.BottomStyle, widths.Bottom) ? item.BottomColor : BColor.Empty;
+            var left = isMeant(item.LeftStyle, widths.Left) ? item.LeftColor : BColor.Empty;
+            if (top.A > 0 || right.A > 0 || bottom.A > 0 || left.A > 0)
+                surface.FillRing(from, to, new RoundBorder(outer.Rect, inner.Rect, top, right, bottom, left), dashes);
+        }
+    }
+
+    /// <summary>
+    /// The width of each of the two lines of a double border. Browsers round a third of it: 25 gives 8 and 8 with 9 between
+    /// them, and 5 gives 2 and 2 with 1.
+    /// </summary>
+    internal static float DoubleLine(double width) => (float)Math.Max(1d, Math.Floor((width + 1d) / 3d));
 
     private static void RenderDrawBorder(BGraphics g, DrawBorderItem item)
     {
@@ -466,11 +522,10 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
             (float)Math.Round(item.Bounds.Right) - (float)Math.Round(item.Bounds.X),
             (float)Math.Round(item.Bounds.Bottom) - (float)Math.Round(item.Bounds.Y));
         var widths = item.Widths;
-        // Use Math.Floor to match browser integer rounding: 25px -> 8px stripes, 9px gap.
-        float topLine = (float)Math.Max(1d, Math.Floor(widths.Top / 3d));
-        float rightLine = (float)Math.Max(1d, Math.Floor(widths.Right / 3d));
-        float bottomLine = (float)Math.Max(1d, Math.Floor(widths.Bottom / 3d));
-        float leftLine = (float)Math.Max(1d, Math.Floor(widths.Left / 3d));
+        float topLine = DoubleLine(widths.Top);
+        float rightLine = DoubleLine(widths.Right);
+        float bottomLine = DoubleLine(widths.Bottom);
+        float leftLine = DoubleLine(widths.Left);
         using var brush = g.GetSolidBrush(side switch
         {
             Border.Top => item.TopColor,

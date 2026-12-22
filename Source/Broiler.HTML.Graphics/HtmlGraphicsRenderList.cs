@@ -11,6 +11,7 @@ using Broiler.Graphics.Geometry;
 using Broiler.Graphics.Text;
 using Broiler.Graphics.Adapters;
 using Broiler.Graphics.Imaging;
+using Broiler.HTML.Orchestration.IR;
 
 namespace Broiler.HTML.Graphics;
 
@@ -271,10 +272,10 @@ public static class HtmlGraphicsRenderListBuilder
         bool bottomRight = IsMitred(item.BottomColor, item.BottomStyle, widths.Bottom, item.RightColor, item.RightStyle, widths.Right, opacity);
 
         // A side stops short of a mitred corner, which is drawn on its own below.
-        DrawBorderSide(list, RectangleF.FromLTRB(bounds.Left + (topLeft ? left : 0), bounds.Top, bounds.Right - (topRight ? right : 0), bounds.Top + top), item.TopColor, item.TopStyle, widths.Top, opacity);
-        DrawBorderSide(list, RectangleF.FromLTRB(bounds.Right - right, bounds.Top + (topRight ? top : 0), bounds.Right, bounds.Bottom - (bottomRight ? bottom : 0)), item.RightColor, item.RightStyle, widths.Right, opacity);
-        DrawBorderSide(list, RectangleF.FromLTRB(bounds.Left + (bottomLeft ? left : 0), bounds.Bottom - bottom, bounds.Right - (bottomRight ? right : 0), bounds.Bottom), item.BottomColor, item.BottomStyle, widths.Bottom, opacity);
-        DrawBorderSide(list, RectangleF.FromLTRB(bounds.Left, bounds.Top + (topLeft ? top : 0), bounds.Left + left, bounds.Bottom - (bottomLeft ? bottom : 0)), item.LeftColor, item.LeftStyle, widths.Left, opacity);
+        DrawBorderSide(list, isHorizontal: true, RectangleF.FromLTRB(bounds.Left + (topLeft ? left : 0), bounds.Top, bounds.Right - (topRight ? right : 0), bounds.Top + top), item.TopColor, item.TopStyle, widths.Top, opacity);
+        DrawBorderSide(list, isHorizontal: false, RectangleF.FromLTRB(bounds.Right - right, bounds.Top + (topRight ? top : 0), bounds.Right, bounds.Bottom - (bottomRight ? bottom : 0)), item.RightColor, item.RightStyle, widths.Right, opacity);
+        DrawBorderSide(list, isHorizontal: true, RectangleF.FromLTRB(bounds.Left + (bottomLeft ? left : 0), bounds.Bottom - bottom, bounds.Right - (bottomRight ? right : 0), bounds.Bottom), item.BottomColor, item.BottomStyle, widths.Bottom, opacity);
+        DrawBorderSide(list, isHorizontal: false, RectangleF.FromLTRB(bounds.Left, bounds.Top + (topLeft ? top : 0), bounds.Left + left, bounds.Bottom - (bottomLeft ? bottom : 0)), item.LeftColor, item.LeftStyle, widths.Left, opacity);
 
         if (topLeft)
             DrawMitredCorner(list, RectangleF.FromLTRB(bounds.Left, bounds.Top, bounds.Left + left, bounds.Top + top),
@@ -421,21 +422,21 @@ public static class HtmlGraphicsRenderListBuilder
             list.StrokeRoundedRect(bounds, ToColor(item.Stroke, opacity), item.Rx, item.Ry, item.StrokeWidth);
     }
 
-    private static void DrawBorderSide(BRenderList list, RectangleF rect, BColor color, string style, double width, double opacity)
+    private static void DrawBorderSide(BRenderList list, bool isHorizontal, RectangleF rect, BColor color, string style, double width, double opacity)
     {
         if (width <= 0 || color.A == 0 || !IsBorderStyleVisible(style))
             return;
 
         if (IsDashedStyle(style))
         {
-            DrawDashedBorderSide(list, rect, color, style, width, opacity);
+            DrawDashedBorderSide(list, isHorizontal, rect, color, style, width, opacity);
             return;
         }
 
         if (string.Equals(style, "double", StringComparison.OrdinalIgnoreCase) && width >= 3)
         {
-            float line = (float)Math.Max(1d, Math.Floor(width / 3d));
-            if (rect.Width >= rect.Height)
+            float line = RGraphicsRasterBackend.DoubleLine(width);
+            if (isHorizontal)
             {
                 FillRect(list, new RectangleF(rect.X, rect.Y, rect.Width, line), color, opacity);
                 FillRect(list, new RectangleF(rect.X, rect.Bottom - line, rect.Width, line), color, opacity);
@@ -755,9 +756,8 @@ public static class HtmlGraphicsRenderListBuilder
     /// with one width between. The run is fitted to the side's length so it starts and ends on a
     /// dash rather than being cut mid-gap, which is what makes a short side still read as dashed.
     /// </remarks>
-    private static void DrawDashedBorderSide(BRenderList list, RectangleF rect, BColor color, string style, double width, double opacity)
+    private static void DrawDashedBorderSide(BRenderList list, bool horizontal, RectangleF rect, BColor color, string style, double width, double opacity)
     {
-        bool horizontal = rect.Width >= rect.Height;
         double length = horizontal ? rect.Width : rect.Height;
         if (length <= 0)
             return;
