@@ -911,33 +911,40 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         return (expandedColors.ToArray(), expandedPositions.ToArray());
     }
 
+    /// <summary>
+    /// The colour between two stops of a gradient, mixed in its colour space. All but the hue counts as much as
+    /// its stop is opaque (CSS Color 4 §12.3), as in the canvas, which mixes the stops this leaves.
+    /// </summary>
     internal static BColor InterpolateColor(BColor start, BColor end, float t, string interpolationSpace)
     {
+        double alpha = Lerp(start.A, end.A, t);
+        double share = start.A == end.A || alpha <= 0d ? t : end.A * t / alpha;
+
         if (interpolationSpace.Equals("hsl", StringComparison.OrdinalIgnoreCase))
         {
             var startHsl = RgbToHsl(start);
             var endHsl = RgbToHsl(end);
-            double h = InterpolateHue(startHsl.h, endHsl.h, t);
-            double s = Lerp(startHsl.s, endHsl.s, t);
-            double l = Lerp(startHsl.l, endHsl.l, t);
-            return HslToRgb(h, s, l, Lerp(start.A, end.A, t));
+            double h = InterpolateHue(startHsl.h, startHsl.s, endHsl.h, endHsl.s, t);
+            double s = Lerp(startHsl.s, endHsl.s, share);
+            double l = Lerp(startHsl.l, endHsl.l, share);
+            return HslToRgb(h, s, l, alpha);
         }
 
         if (interpolationSpace.Equals("oklch", StringComparison.OrdinalIgnoreCase))
         {
             var startLch = RgbToOklch(start);
             var endLch = RgbToOklch(end);
-            double l = Lerp(startLch.l, endLch.l, t);
-            double c = Lerp(startLch.c, endLch.c, t);
-            double h = InterpolateHue(startLch.h, endLch.h, t);
-            return OklchToRgb(l, c, h, Lerp(start.A, end.A, t));
+            double l = Lerp(startLch.l, endLch.l, share);
+            double c = Lerp(startLch.c, endLch.c, share);
+            double h = InterpolateHue(startLch.h, startLch.c, endLch.h, endLch.c, t);
+            return OklchToRgb(l, c, h, alpha);
         }
 
         return BColor.FromArgb(
-            ClampByte(Lerp(start.A, end.A, t)),
-            ClampByte(Lerp(start.R, end.R, t)),
-            ClampByte(Lerp(start.G, end.G, t)),
-            ClampByte(Lerp(start.B, end.B, t)));
+            ClampByte(alpha),
+            ClampByte(Lerp(start.R, end.R, share)),
+            ClampByte(Lerp(start.G, end.G, share)),
+            ClampByte(Lerp(start.B, end.B, share)));
     }
 
     private static (double h, double s, double l) RgbToHsl(BColor color)
@@ -1049,8 +1056,19 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         return channel <= 0.0031308d ? channel * 12.92d : 1.055d * Math.Pow(channel, 1d / 2.4d) - 0.055d;
     }
 
-    private static double InterpolateHue(double start, double end, double t)
+    /// <summary>
+    /// The hue between two, the shorter way round. White, black and every grey have none, and neither has
+    /// <c>transparent</c>: one of those takes the other's (CSS Color 4 §12.2), where the number the
+    /// conversion gives it would lead white to blue through green.
+    /// </summary>
+    private static double InterpolateHue(double start, double startChroma, double end, double endChroma, double t)
     {
+        const double noChroma = 4e-6; // CSS Color 4 §9.2 has it so for oklch, to allow for rounding.
+        if (startChroma <= noChroma)
+            return end;
+        if (endChroma <= noChroma)
+            return start;
+
         double delta = ((end - start + 540d) % 360d) - 180d;
         double hue = (start + delta * t) % 360d;
         return hue < 0 ? hue + 360d : hue;

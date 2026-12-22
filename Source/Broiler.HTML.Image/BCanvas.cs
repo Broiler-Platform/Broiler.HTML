@@ -1687,12 +1687,20 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         return colors[^1];
     }
 
-    private static BColor Lerp(BColor start, BColor end, float t) =>
-        new(
-            LerpChannel(start.R, end.R, t),
-            LerpChannel(start.G, end.G, t),
-            LerpChannel(start.B, end.B, t),
+    /// <summary>
+    /// The colour between two stops of a gradient. Each counts as much as it is opaque (CSS Images 3
+    /// §3.4.2): otherwise a fade to <c>transparent</c>, which is transparent black, turns grey on its way.
+    /// </summary>
+    private static BColor Lerp(BColor start, BColor end, float t)
+    {
+        float alpha = start.A + ((end.A - start.A) * t);
+        float share = start.A == end.A || alpha <= 0f ? t : end.A * t / alpha;
+        return new BColor(
+            LerpChannel(start.R, end.R, share),
+            LerpChannel(start.G, end.G, share),
+            LerpChannel(start.B, end.B, share),
             LerpChannel(start.A, end.A, t));
+    }
 
     private static byte LerpChannel(byte start, byte end, float t) =>
         (byte)Math.Clamp((int)Math.Round(start + ((end - start) * t)), 0, 255);
