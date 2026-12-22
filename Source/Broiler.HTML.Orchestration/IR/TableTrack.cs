@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using Broiler.Layout.Engine;
 using Broiler.Layout.IR;
 
@@ -16,24 +15,21 @@ namespace Broiler.HTML.Orchestration.IR;
 /// <param name="Box">All of it. Background images are sized and placed by this.</param>
 /// <param name="Parts">
 /// The cells that begin in it and can be seen. Its background shows behind these, and neither in the spacing between
-/// them nor where the table has no cell (CSS 2.1 §17.5.1, §17.6.1). Cells that touch are one part, in whole pixels:
-/// both would paint the pixel they share, and a see-through colour would show a line there.
+/// them nor where the table has no cell (CSS 2.1 §17.5.1, §17.6.1). They are in whole pixels, for two cells would both
+/// paint a pixel they share, and a see-through colour would be darker there. Cells that touch are one part, for the
+/// window smooths the sides of each when a page is scaled, and they would show as lines.
 /// </param>
 internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Parts)
 {
     /// <remarks><see cref="Fragment"/> has no place for this. One there would be cleaner.</remarks>
     private static readonly ConditionalWeakTable<Fragment, TableTrack> Found = [];
 
-    /// <summary>A cell that has a size, and the columns it takes. The last of them is the one before the end.</summary>
-    private readonly record struct Cell(Fragment Fragment, int Column, int EndColumn)
+    /// <summary>
+    /// A cell that has a size, where it begins, and the columns it takes. The last of them is the one before the end.
+    /// </summary>
+    private readonly record struct Cell(Fragment Fragment, Fragment Row, Fragment? Group, int Column, int EndColumn, bool SpansRows)
     {
         public RectangleF Bounds => Fragment.Bounds;
-    }
-
-    /// <summary>A row, and which of all the cells begin in it. If none do, it has no height.</summary>
-    private readonly record struct Row(Fragment Fragment, Fragment? Group, float Top, float Bottom, Range Cells)
-    {
-        public bool HasCells => Bottom > Top;
     }
 
     /// <summary>Where <paramref name="fragment"/> lies, if it is such a part of a table and has anything to show.</summary>
@@ -80,7 +76,7 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
 
     private static void FindIn(CssBox table, Fragment tableFragment)
     {
-        var rowsOf = new List<(CssBox Box, Fragment Fragment, Fragment? Group)>();
+        var rows = new List<(CssBox Box, Fragment Fragment, Fragment? Group)>();
         var columns = new List<(Fragment Fragment, int First, int Count)>();
         int columnCount = 0;
         foreach (var (box, fragment) in ChildrenOf(table, tableFragment))
@@ -88,13 +84,13 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
             switch (fragment.Style.Display)
             {
                 case "table-row":
-                    rowsOf.Add((box, fragment, null));
+                    rows.Add((box, fragment, null));
                     break;
                 case "table-row-group" or "table-header-group" or "table-footer-group":
                     foreach (var (rowBox, row) in ChildrenOf(box, fragment))
                     {
                         if (row.Style.Display == "table-row")
-                            rowsOf.Add((rowBox, row, fragment));
+                            rows.Add((rowBox, row, fragment));
                     }
 
                     break;
@@ -117,21 +113,20 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
             }
         }
 
-        if (!rowsOf.Exists(static row => NeedsBox(row.Fragment) || (row.Group is { } group && NeedsBox(group)))
+        if (!rows.Exists(static row => NeedsBox(row.Fragment) || (row.Group is { } group && NeedsBox(group)))
             && !columns.Exists(static column => NeedsBox(column.Fragment)))
         {
             return;
         }
 
-        var cells = new List<Cell>();
-        var rows = PlaceRows(rowsOf, cells);
+        var cells = PlaceCells(rows);
         if (cells.Count == 0)
             return;
 
-        // Rows are as wide as the table, also where they have no cells, and columns as tall.
-        float left = cells.Min(static cell => cell.Bounds.Left), right = cells.Max(static cell => cell.Bounds.Right);
-        AddRows(rows, cells, left, right);
-        AddColumnsOf(columns, cells, rows.Find(static row => row.HasCells).Top, rows.FindLast(static row => row.HasCells).Bottom);
+        // Rows are as wide as all the cells together, also where they have none themselves, and columns as tall.
+        var grid = Around(cells);
+        AddRows(cells, grid);
+        AddColumnsOf(columns, cells, grid);
 
         void AddColumns(CssBox box, Fragment fragment)
         {
@@ -141,20 +136,20 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
         }
     }
 
-    /// <summary>Lists the cells of a table, row by row, and settles which columns each takes and how tall the rows are.</summary>
-    private static List<Row> PlaceRows(List<(CssBox Box, Fragment Fragment, Fragment? Group)> rowsOf, List<Cell> cells)
+    /// <summary>Lists the cells of a table, row by row, and settles which columns each takes.</summary>
+    private static List<Cell> PlaceCells(List<(CssBox Box, Fragment Fragment, Fragment? Group)> rows)
     {
         // For how many rows, from the present one on, each column is taken by a cell that began further up.
         var taken = new List<int>();
-        var rows = new List<Row>(rowsOf.Count);
-        for (int i = 0; i < rowsOf.Count; i++)
+        var cells = new List<Cell>();
+        Fragment? groupAbove = null;
+        foreach (var (rowBox, row, group) in rows)
         {
-            var (rowBox, row, group) = rowsOf[i];
-            if (i > 0 && !ReferenceEquals(group, rowsOf[i - 1].Group))
+            if (!ReferenceEquals(group, groupAbove))
                 taken.Clear(); // No cell reaches into the next row group.
 
-            int firstCell = cells.Count, column = 0;
-            float top = float.MaxValue, bottom = float.MinValue, nearest = float.MaxValue;
+            groupAbove = group;
+            int column = 0;
             foreach (var (box, cell) in ChildrenOf(rowBox, row))
             {
                 if (cell.Style.Display != "table-cell")
@@ -169,78 +164,63 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
                 for (int k = column; k < end; k++)
                     taken[k] = down;
 
-                if (cell.Bounds is { Width: > 0, Height: > 0 } bounds)
-                {
-                    // A row ends with those of its cells that do not reach into the next.
-                    top = Math.Min(top, bounds.Top);
-                    bottom = Math.Max(bottom, down == 1 ? bounds.Bottom : float.MinValue);
-                    nearest = Math.Min(nearest, bounds.Bottom);
-                    cells.Add(new Cell(cell, column, end));
-                }
+                if (cell.Bounds is { Width: > 0, Height: > 0 })
+                    cells.Add(new Cell(cell, row, group, column, end, down > 1));
 
                 column = end;
             }
 
             for (int k = 0; k < taken.Count; k++)
                 taken[k] = Math.Max(0, taken[k] - 1);
-
-            rows.Add(new Row(row, group, top, bottom > top ? bottom : nearest, firstCell..cells.Count));
         }
 
-        return rows;
+        return cells;
     }
 
-    private static void AddRows(List<Row> rows, List<Cell> cells, float left, float right)
+    private static void AddRows(List<Cell> cells, RectangleF grid)
     {
-        var all = CollectionsMarshal.AsSpan(cells);
-        for (int i = 0; i < rows.Count; i++)
+        foreach (var row in cells.GroupBy(static cell => cell.Row).Where(static row => NeedsBox(row.Key)))
         {
-            var row = rows[i];
-            if (row.HasCells && NeedsBox(row.Fragment))
-                Add(row.Fragment, RectangleF.FromLTRB(left, row.Top, right, row.Bottom), all[row.Cells]);
+            // A row ends with those of its cells that do not reach into the next.
+            float top = row.Min(static cell => cell.Bounds.Top);
+            float bottom = row.Max(cell => cell.SpansRows ? top : cell.Bounds.Bottom);
+            Add(row.Key, RectangleF.FromLTRB(grid.Left, top, grid.Right, bottom), row);
+        }
 
-            // The rows of a group follow each other, and the first of them stands for it.
-            if (row.Group is not { } group || (i > 0 && ReferenceEquals(rows[i - 1].Group, group)) || !NeedsBox(group))
+        foreach (var group in cells.GroupBy(static cell => cell.Group))
+        {
+            if (group.Key is not { } fragment || !NeedsBox(fragment))
                 continue;
 
-            var (top, bottom) = (float.MaxValue, float.MinValue);
-            int end = i;
-            for (; end < rows.Count && ReferenceEquals(rows[end].Group, group); end++)
-            {
-                if (rows[end].HasCells)
-                    (top, bottom) = (Math.Min(top, rows[end].Top), Math.Max(bottom, rows[end].Bottom));
-            }
-
-            if (bottom > top)
-                Add(group, RectangleF.FromLTRB(left, top, right, bottom), all[row.Cells.Start..rows[end - 1].Cells.End]);
+            var own = Around(group);
+            Add(fragment, RectangleF.FromLTRB(grid.Left, own.Top, grid.Right, own.Bottom), group);
         }
     }
 
-    private static void AddColumnsOf(List<(Fragment Fragment, int First, int Count)> columns, List<Cell> cells, float top, float bottom)
+    private static void AddColumnsOf(List<(Fragment Fragment, int First, int Count)> columns, List<Cell> cells, RectangleF grid)
     {
         if (!columns.Exists(static column => NeedsBox(column.Fragment)))
             return;
 
         var beginningIn = cells.ToLookup(static cell => cell.Column);
         var endingBefore = cells.ToLookup(static cell => cell.EndColumn);
-        int count = cells.Max(static cell => cell.EndColumn);
-        foreach (var (fragment, first, span) in columns)
+        foreach (var (fragment, first, count) in columns)
         {
-            int end = Math.Min(first + span, count);
-            if (first >= end || !NeedsBox(fragment))
+            var own = NeedsBox(fragment) ? Enumerable.Range(first, count).SelectMany(column => beginningIn[column]).ToList() : [];
+            if (own.Count == 0)
                 continue;
 
-            var own = Enumerable.Range(first, end - first).SelectMany(column => beginningIn[column]).ToArray();
-            if (own.Length == 0)
-                continue;
-
-            float left = own.Min(static cell => cell.Bounds.Left);
-            float right = endingBefore[end].Select(static cell => cell.Bounds.Right).DefaultIfEmpty(own.Max(static cell => cell.Bounds.Right)).Max();
-            Add(fragment, RectangleF.FromLTRB(left, top, right, bottom), own);
+            // Columns end with the cells that do not reach into the next.
+            var around = Around(own);
+            float right = endingBefore[first + count].Select(static cell => cell.Bounds.Right).DefaultIfEmpty(around.Right).Max();
+            Add(fragment, RectangleF.FromLTRB(around.Left, grid.Top, right, grid.Bottom), own);
         }
     }
 
-    private static void Add(Fragment fragment, RectangleF box, ReadOnlySpan<Cell> cells)
+    private static RectangleF Around(IEnumerable<Cell> cells) =>
+        cells.Select(static cell => cell.Bounds).Aggregate(RectangleF.Union);
+
+    private static void Add(Fragment fragment, RectangleF box, IEnumerable<Cell> cells)
     {
         var parts = new List<RectangleF>();
         foreach (var cell in cells)

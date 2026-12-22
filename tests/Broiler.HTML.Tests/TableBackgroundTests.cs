@@ -41,6 +41,8 @@ public sealed class TableBackgroundTests
         { "", "<tr class=b style=\"visibility:hidden\"><td></td><td></td></tr><tr><td></td><td></td></tr>" },
         { "", "<tr class=b style=\"border-radius:9px;overflow:hidden\"><td class=c></td><td class=c></td></tr>" },
         { "", "<tr class=b style=\"position:relative;z-index:1\"><td class=c></td><td class=c></td></tr>" },
+        { "border-spacing:3px", "<tr class=b style=\"border:5px solid red\"><td class=c></td><td class=c></td></tr>" },
+        { "border-spacing:3px", "<tr><td></td><td><table><tr class=b><td class=c></td><td class=c></td></tr><tr><td></td><td></td></tr></table></td></tr>" },
         { "", "<tr class=b style=\"transform:translate(9px,5px)\"><td class=c></td><td class=c></td></tr>" },
         { "border-spacing:4px", "<col class=b><col><tr><td class=c></td><td></td></tr><tr><td class=c></td><td></td></tr>" },
         { "", "<col><col class=b span=2><col><tr><td></td><td class=c></td><td class=c></td><td></td></tr><tr><td></td><td class=c></td><td class=c></td><td></td></tr>" },
@@ -50,6 +52,9 @@ public sealed class TableBackgroundTests
         { "", "<col class=b><col><tr><td class=c colspan=2></td></tr><tr><td class=c></td><td></td></tr>" },
         { "", "<col><col class=b><tr><td colspan=2></td></tr><tr><td></td><td class=c></td></tr>" },
         { "", "<col><col><col class=b><tr><td rowspan=2></td><td></td><td class=c></td></tr><tr><td></td><td class=c></td></tr>" },
+        { "", "<col><col><col class=b><tr><td colspan=2></td><td class=c></td></tr><tr><td></td><td></td><td class=c></td></tr>" },
+        { "", "<col><col class=b><tbody><tr><td rowspan=2></td><td class=c></td></tr></tbody><tbody><tr><td></td><td class=c></td></tr></tbody>" },
+        { "", "<tr class=b><td class=c rowspan=2></td><td class=c rowspan=2></td></tr><tr></tr><tr><td></td><td></td></tr>" },
     };
 
     /// <summary>A colour looks like the same colour on each cell that begins in the row, the group or the column.</summary>
@@ -68,7 +73,7 @@ public sealed class TableBackgroundTests
     /// cells are.
     /// </summary>
     [Theory]
-    [InlineData("tr.b", 6, 32, 132, 20)]
+    [InlineData("tr.b", 6, 58, 132, 20)]
     [InlineData("tbody.b", 6, 32, 132, 46)]
     [InlineData("col.b", 98, 6, 40, 72)]
     [InlineData("colgroup.b", 52, 6, 86, 72)]
@@ -79,7 +84,7 @@ public sealed class TableBackgroundTests
             string[] of = part.Split('.');
             using var actual = Paint(Table($"table{{border-spacing:6px}} {of[0]}.{of[1]}{{background:{background}}}",
                 "<colgroup><col></colgroup><colgroup class=b><col><col class=b></colgroup>" +
-                "<thead><tr><td></td><td></td><td></td></tr></thead><tbody class=b><tr class=b><td></td><td></td><td></td></tr><tr><td></td><td></td></tr></tbody>"
+                "<thead><tr><td></td><td></td><td></td></tr></thead><tbody class=b><tr><td></td><td></td><td></td></tr><tr class=b><td></td><td></td></tr></tbody>"
                     .Replace(part == "colgroup.b" ? "<col class=b>" : "<colgroup class=b>", part == "colgroup.b" ? "<col>" : "<colgroup>")));
             using var block = Paint($"<div style=\"position:absolute;left:{x}px;top:{y}px;width:{width}px;height:{height}px;background:{background}\"></div>");
 
@@ -89,7 +94,7 @@ public sealed class TableBackgroundTests
                 for (int column = 0; column < Width; column++)
                 {
                     // Three columns of 40 pixels and rows of 20, with 6 between them. The last row has two cells.
-                    bool isCell = column is < 138 && row is < 78 && column % 46 >= 6 && row % 26 >= 6 && !(column > 92 && row > 52);
+                    bool isCell = column < 138 && row < 78 && column % 46 >= 6 && row % 26 >= 6 && !(column > 92 && row > 52);
                     Assert.Equal(isCell ? block.GetPixel(column, row) : BColor.White, actual.GetPixel(column, row));
                     shown += actual.GetPixel(column, row) != BColor.White ? 1 : 0;
                 }
@@ -97,6 +102,40 @@ public sealed class TableBackgroundTests
 
             Assert.True(shown > 1000, "Hardly anything shows.");
         }
+    }
+
+    /// <summary>
+    /// A row is as tall as the cells that end in it, and a column as wide. Behind a cell that reaches further, their
+    /// image repeats.
+    /// </summary>
+    [Theory]
+    [InlineData("<tr class=b><td rowspan=2></td><td></td></tr><tr><td></td></tr>", 80, 20, 40, 40)]
+    [InlineData("<col class=b><col><tr><td colspan=2></td></tr><tr><td></td><td></td></tr>", 40, 40, 80, 20)]
+    public void An_Image_Repeats_Behind_A_Cell_That_Reaches_Further(string rows, int width, int height, int cellWidth, int cellHeight)
+    {
+        string image = $"position:absolute;left:0;top:0;background:{Gradient} 0 0 / {width}px {height}px";
+        using var expected = Paint($"<div style=\"width:{width}px;height:{height}px;{image}\"></div><div style=\"width:{cellWidth}px;height:{cellHeight}px;{image}\"></div>");
+        using var actual = Paint(Table($".b{{background:{Gradient}}}", rows));
+
+        AssertSame(expected, actual);
+    }
+
+    /// <summary>
+    /// Cells that touch are painted as one rectangle. The window smooths the sides of each when a page is scaled or
+    /// turned, and they would show as lines.
+    /// </summary>
+    [Theory]
+    [InlineData("tr.b", 20)]
+    [InlineData("tbody", 60)]
+    [InlineData("col", 60)]
+    public void Cells_That_Touch_Are_Painted_As_One(string part, int height)
+    {
+        using var container = TiledPaint.Lay(Table($"{part}{{background:#fc0}}",
+            "<col span=3><tr class=b><td></td><td></td><td></td></tr>" + string.Concat(Enumerable.Repeat("<tr><td></td><td></td><td></td></tr>", 2))), Width, Height);
+
+        var painted = Assert.Single(container.CreateDisplayList().Items.OfType<FillRectItem>());
+
+        Assert.Equal(new RectangleF(0, 0, 120, height), painted.Bounds);
     }
 
     /// <summary>Where cells and rows meet between two pixels, a see-through colour is not painted twice.</summary>
@@ -161,7 +200,10 @@ public sealed class TableBackgroundTests
         AssertSame(expected, actual);
     }
 
-    /// <summary>What else depends on the box of a row: the middle a transform turns about, a clip, a shadow and an outline.</summary>
+    /// <summary>
+    /// What else depends on the box of a row, also of one without a background: the middle a transform turns about, a
+    /// clip, a shadow and an outline.
+    /// </summary>
     [Theory]
     [InlineData("transform:scale(.5)")]
     [InlineData("transform:rotate(90deg)")]
@@ -170,10 +212,13 @@ public sealed class TableBackgroundTests
     [InlineData("outline:3px solid #c00")]
     public void A_Row_Has_A_Box(string effect)
     {
+        const string Rows = "<tr><td></td><td></td></tr><tr class=b><td></td><td></td></tr><tr><td></td><td></td></tr>";
         using var expected = Paint($"<div style=\"margin-top:20px;width:80px;height:20px;background:#fc0;{effect}\"></div>");
-        using var actual = Paint(Table($".b{{background:#fc0;{effect}}}", "<tr><td></td><td></td></tr><tr class=b><td></td><td></td></tr><tr><td></td><td></td></tr>"));
+        using var coloured = Paint(Table($".b{{background:#fc0;{effect}}}", Rows));
+        using var plain = Paint(Table($".b{{{effect}}} .b td{{background:#fc0}}", Rows));
 
-        AssertSame(expected, actual);
+        AssertSame(expected, coloured);
+        AssertSame(expected, plain);
     }
 
     /// <summary>In print, a fixed box appears on every page, and with it the table it holds.</summary>
@@ -181,7 +226,7 @@ public sealed class TableBackgroundTests
     public void They_Show_On_Every_Page()
     {
         using var container = new HtmlContainer { MaxSize = new SizeF(Width, 0), PageSize = new SizeF(Width, 50) };
-        container.SetHtmlWithStyleSet("<!DOCTYPE html><body style=\"margin:0\"><p style=\"position:fixed;left:200px\">.</p>" +
+        container.SetHtmlWithStyleSet("<!DOCTYPE html><body style=\"margin:0\"><p style=\"position:fixed;display:none\"></p><p style=\"position:fixed\"></p>" +
             $"<div style=\"position:fixed;left:0;top:0\">{Table("tr{background:#fc0}", "<tr><td></td></tr>")}</div><p style=\"margin:0;height:150px\"></p>");
         container.PerformLayout();
 
@@ -190,16 +235,18 @@ public sealed class TableBackgroundTests
         Assert.Equal([new RectangleF(0, 0, 40, 20), new RectangleF(0, 50, 40, 20), new RectangleF(0, 100, 40, 20)], rows);
     }
 
-    /// <summary>A box in front that is not shown at all, for want of the box it is anchored to, does not mix up the tables.</summary>
+    /// <summary>What a line clamp cuts off has no fragments. The tables after it are not mixed up by that.</summary>
     [Fact]
-    public void A_Box_Without_Its_Anchor_Is_Passed_Over()
+    public void Boxes_That_Are_Clamped_Away_Are_Passed_Over()
     {
-        const string Hidden = "<div style=\"position:absolute;position-anchor:--none;position-visibility:anchors-valid\">.</div>";
-        const string Rows = "<tr class=b><td class=c></td><td class=c></td></tr><tr><td></td><td></td></tr>";
-        using var expected = Paint(Hidden + Table(".c{background:#fc0}", Rows));
-        using var actual = Paint(Hidden + Table(".b{background:#fc0}", Rows));
+        using var expected = Paint(Clamped(".c{background:#fc0}"));
+        using var actual = Paint(Clamped(".b{background:#fc0}"));
 
+        Assert.Equal(new BColor(255, 204, 0), expected.GetPixel(120, 10));
         AssertSame(expected, actual);
+
+        static string Clamped(string css) => "<div style=\"line-clamp:1\"><p>.</p><p>.</p><div style=\"position:absolute;left:100px;top:0\">" +
+            Table(css, "<tr class=b><td class=c></td><td class=c></td></tr><tr><td></td><td></td></tr>") + "</div></div>";
     }
 
     /// <summary>See-through colours of a table are not painted twice, whatever kind of box it stands in.</summary>
