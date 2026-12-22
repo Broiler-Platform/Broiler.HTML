@@ -623,13 +623,12 @@ internal static partial class PaintWalker
     /// Block children are visited recursively so their backgrounds also
     /// appear before floats (Step 4).
     /// </summary>
-    /// <param name="descend">
-    /// Whether to recurse into block children for their backgrounds. False for a table: its own
-    /// decorations belong to Step 3 like any other block, but its internals are painted by the
-    /// six-layer <see cref="PaintTableChildren"/> pass in the foreground, so descending here would
-    /// paint every row-group/row/cell background twice.
-    /// </param>
-    private static void PaintFragmentBackgroundPhase(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom, RectangleF viewport, bool descend = true)
+    /// <remarks>
+    /// The backgrounds of a table's rows and cells are left to the six-layer
+    /// <see cref="PaintTableChildren"/> pass in the foreground. Painting them here as well would
+    /// show wherever they are translucent.
+    /// </remarks>
+    private static void PaintFragmentBackgroundPhase(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom, RectangleF viewport)
     {
         var style = fragment.Style;
 
@@ -668,7 +667,7 @@ internal static partial class PaintWalker
             EmitReplacedImage(fragment, items);
 
         // Recursively visit block children for their backgrounds
-        if (descend)
+        if (style.Display is not ("table" or "inline-table"))
             PaintChildrenBackgroundPhase(fragment, items, propagatedFrom, viewport);
 
         if (clipped)
@@ -728,8 +727,8 @@ internal static partial class PaintWalker
     /// <summary>
     /// Walks only the block-level, non-float, non-positioned children of
     /// <paramref name="fragment"/> and paints their backgrounds via
-    /// <see cref="PaintFragmentBackgroundPhase"/>.  Float, inline-level,
-    /// positioned, and table children are skipped (handled in later steps).
+    /// <see cref="PaintFragmentBackgroundPhase"/>.  Float, inline-level, and
+    /// positioned children are skipped (handled in later steps).
     /// </summary>
     private static void PaintChildrenBackgroundPhase(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom, RectangleF viewport)
     {
@@ -780,21 +779,8 @@ internal static partial class PaintWalker
             if (child.Style.Display is "inline" or "inline-block" or "inline-table")
                 continue;
 
-            // A table's own background, background-image, box-shadow and borders are Step-3
-            // decorations like any other block's — it is the table's INTERNALS (col-groups → cols →
-            // row-groups → rows → cells) that use the six-layer model, and PaintTableChildren paints
-            // those in the foreground pass. Skipping the table outright here meant nobody ever
-            // emitted layer 1: PaintTableChildren starts at layer 2, and the foreground pass runs
-            // with block backgrounds suppressed, so `<table style="background: yellow">` painted
-            // nothing at all while its cells and text painted normally (WPT issue #1497 problem 8,
-            // css-page/monolithic-overflow-011-print). Descend:false keeps the internals to the
-            // six-layer pass so they do not paint twice.
-            if (child.Style.Display == "table")
-            {
-                PaintFragmentBackgroundPhase(child, items, propagatedFrom, viewport, descend: false);
-                continue;
-            }
-
+            // This includes tables: their own background, borders and shadow are Step-3 decorations
+            // like any other block's, and PaintTableChildren starts above them, at layer 2.
             PaintFragmentBackgroundPhase(child, items, propagatedFrom, viewport);
         }
     }

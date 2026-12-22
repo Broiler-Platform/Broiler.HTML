@@ -175,6 +175,30 @@ public sealed class TableBackgroundTests
         AssertSame(expected, actual);
     }
 
+    /// <summary>See-through colours of a table are not painted twice, whatever kind of box it stands in.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("position:relative")]
+    [InlineData("position:absolute")]
+    [InlineData("position:fixed")]
+    [InlineData("float:left")]
+    [InlineData("display:inline-block")]
+    [InlineData("display:flex")]
+    [InlineData("isolation:isolate")]
+    [InlineData("transform:translate(0)")]
+    [InlineData("overflow:hidden")]
+    public void They_Are_Painted_Once_In_Any_Box(string css)
+    {
+        const string Colours = "table{background:#fff} col.b{background:rgba(0,160,0,.4)} tbody{background:rgba(255,0,0,.3)}" +
+            "tr.b{background:rgba(0,0,255,.4)} td.b{background:rgba(0,0,0,.2)}";
+        const string Rows = "<col><col class=b><tr class=b><td></td><td></td></tr><tr><td class=b></td><td></td></tr>";
+        using var expected = Paint(Table(Colours, Rows));
+        using var actual = Paint($"<div style=\"{css}\">{Table(Colours, Rows)}</div>");
+
+        Assert.NotEqual(expected.GetPixel(20, 30), expected.GetPixel(60, 30));
+        AssertSame(expected, actual);
+    }
+
     /// <summary>A page with a background of its own paints a column once, and not again with the content.</summary>
     [Fact]
     public void A_Column_Is_Painted_Once()
