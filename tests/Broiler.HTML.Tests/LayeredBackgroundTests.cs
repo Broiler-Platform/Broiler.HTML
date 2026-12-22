@@ -242,6 +242,29 @@ public sealed class LayeredBackgroundTests
         Assert.Equal(new BColor(204, 136, 68), image.GetPixel(100, 50));
     }
 
+    /// <summary>The page fades with the root element, its colour and images as one. The opacity of body is for its content.</summary>
+    [Fact]
+    public void The_Page_Fades_With_The_Root_Element()
+    {
+        string background = $"background:{Fade} no-repeat,{Photo} no-repeat center #06c";
+        using var whole = Paint($"<body style=\"margin:0;height:60px;{background}\">");
+        using var ofBody = Paint($"<body style=\"margin:0;height:60px;opacity:.2;{background}\">");
+        using var faded = Paint($"<html style=\"opacity:.2\"><body style=\"margin:0;height:60px;{background}\">");
+
+        AssertSame(whole, ofBody);
+        for (int y = 0; y < Height; y++)
+        {
+            for (int x = 0; x < Width; x++)
+            {
+                BColor colour = whole.GetPixel(x, y);
+                var expected = new BColor(Fifth(colour.R), Fifth(colour.G), Fifth(colour.B));
+                Assert.InRange(WindowPaint.Difference(expected, faded.GetPixel(x, y)), 0, 1);
+            }
+        }
+
+        static byte Fifth(byte channel) => (byte)Math.Round(255 - ((255 - channel) * 0.2));
+    }
+
     private static readonly BColor Red = new(255, 0, 0), Blue = new(0, 0, 255);
 
     private static string Box(string style) => $"<body style=\"margin:0\"><div style=\"width:200px;height:90px;{style}\"></div>";

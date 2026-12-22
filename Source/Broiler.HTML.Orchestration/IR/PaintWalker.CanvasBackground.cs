@@ -76,11 +76,8 @@ internal static partial class PaintWalker
         // Determine root opacity for canvas compositing.
         // CSS Compositing §2.11: the root element's opacity applies to
         // the canvas background (both color and image).
-        var htmlFragment = source ?? FindFirstBlockChild(root) ?? FindFirstVisibleChild(root);
         float rootOpacity = 1f;
-        if (htmlFragment != null
-            && htmlFragment.Style.Opacity != null
-            && float.TryParse(htmlFragment.Style.Opacity,
+        if (float.TryParse(rootElement.Style.Opacity,
                 NumberStyles.Float,
                 CultureInfo.InvariantCulture, out var op))
         {
@@ -104,7 +101,7 @@ internal static partial class PaintWalker
         // <html> with a white <body> background renders black (WPT hidpi-invert-filter-background).
         // Prefer the root element's filter; fall back to the propagating element's own filter
         // (e.g. a filter set directly on <body>).
-        string? canvasFilter = ResolveCanvasFilter(root, htmlFragment);
+        string? canvasFilter = ResolveCanvasFilter(root, source ?? FindFirstBlockChild(root) ?? FindFirstVisibleChild(root));
         if (canvasFilter != null)
             items.Add(new FilterItem { Bounds = viewport, Filter = canvasFilter });
 
