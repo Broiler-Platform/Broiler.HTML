@@ -315,7 +315,7 @@ internal sealed partial class PaintPlan
     /// <param name="level">Its <c>z-index</c>, which is 0 for <c>auto</c>.</param>
     /// <param name="clip">What clips the box itself.</param>
     /// <param name="contentClip">What clips the content in its flow: the box as well, if it clips what overflows it.</param>
-    internal sealed class Layer(CssBox box, Fragment fragment, int level, Clip? clip, Clip? contentClip)
+    internal sealed partial class Layer(CssBox box, Fragment fragment, int level, Clip? clip, Clip? contentClip)
     {
         private List<Layer>? _layers;
 

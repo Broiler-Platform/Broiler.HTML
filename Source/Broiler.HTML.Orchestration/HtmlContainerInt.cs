@@ -1625,6 +1625,18 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         // Build fragment tree after layout — consumed by PaintWalker during paint.
         BuildFragmentTree(Root);
         _selectionPaintDirty = false;
+        MakeRoomForMovedBoxes();
+    }
+
+    /// <summary>
+    /// Lets the page go on as far as the boxes that a transform has moved, so that their end is not cut off. It does not get
+    /// wider than it may be for that.
+    /// </summary>
+    private void MakeRoomForMovedBoxes()
+    {
+        var reach = _paintPlan!.ReachOfMovedBoxes(Location);
+        float width = MaxSize.Width > 0 ? Math.Min(reach.X - Location.X, MaxSize.Width) : reach.X - Location.X;
+        ActualSize = new SizeF(Math.Max(ActualSize.Width, width), Math.Max(ActualSize.Height, reach.Y - Location.Y));
     }
 
     /// <summary>Takes over what has been laid out for painting.</summary>
