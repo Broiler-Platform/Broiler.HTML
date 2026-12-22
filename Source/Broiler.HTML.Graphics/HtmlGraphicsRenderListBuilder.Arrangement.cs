@@ -17,6 +17,8 @@ public static partial class HtmlGraphicsRenderListBuilder
         public required ClipItem Clip { get; init; }
 
         public required List<DisplayItem> Items { get; init; }
+
+        public required PixelGrid Grid { get; init; }
     }
 
     /// <summary>A background whose images blend (<see cref="FindBlendedBackground"/>).</summary>
@@ -37,12 +39,13 @@ public static partial class HtmlGraphicsRenderListBuilder
         private readonly List<Surrounding> _around = [];
 
         /// <param name="Item">The clip or transform.</param>
+        /// <param name="ToPage">The way from the coordinates in it to those of the page.</param>
         /// <param name="DrawsImages">
         /// Whether images and boxes with round corners can be drawn in it. The software renderer neither turns nor mirrors them.
         /// </param>
-        private sealed record Surrounding(DisplayItem? Item, bool DrawsImages)
+        private sealed record Surrounding(DisplayItem? Item, BMatrix3x2 ToPage, bool DrawsImages)
         {
-            public static readonly Surrounding Page = new(null, true);
+            public static readonly Surrounding Page = new(null, BMatrix3x2.Identity, true);
         }
 
         public static IReadOnlyList<DisplayItem> Of(IReadOnlyList<DisplayItem> items, IBroilerRenderer renderer) =>
@@ -62,7 +65,7 @@ public static partial class HtmlGraphicsRenderListBuilder
                             depth += items[++index] is ClipItem ? 1 : items[index] is RestoreItem ? -1 : 0;
                         break;
                     case ClipItem clip when around.DrawsImages && FindRoundPart(items, index) is { } part:
-                        _arranged.Add(new RoundPartItem { Bounds = clip.ClipRect, Clip = clip, Items = part });
+                        _arranged.Add(new RoundPartItem { Bounds = clip.ClipRect, Clip = clip, Items = part, Grid = new PixelGrid(around.ToPage) });
                         index += part.Count + 1;
                         break;
                     case BlendModeItem when FindBlendedBackground(items, index) is { } background:
@@ -74,7 +77,12 @@ public static partial class HtmlGraphicsRenderListBuilder
                         _arranged.Add(item);
                         break;
                     case TransformItem transform:
-                        _around.Add(new Surrounding(item, around.DrawsImages && (renderer is not BImageRenderer || IsUpright(ToMatrix(transform)))));
+                        var matrix = ToMatrix(transform);
+                        _around.Add(around with
+                        {
+                            Item = item, ToPage = matrix * around.ToPage,
+                            DrawsImages = around.DrawsImages && (renderer is not BImageRenderer || IsUpright(matrix)),
+                        });
                         _arranged.Add(item);
                         break;
                     case RestoreItem or RestoreTransformItem:
