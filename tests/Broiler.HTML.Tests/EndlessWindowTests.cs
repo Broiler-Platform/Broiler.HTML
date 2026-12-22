@@ -108,7 +108,8 @@ public sealed class EndlessWindowTests
                 "[.a{height:100vh}]", ".a{[height:100vh;]overflow:auto}", ".a{[height:100vh;]overflow:scroll}", ".a{[height:100vh;]overflow:clip}",
                 ".a{[height:50vh;max-height:50vh;min-height:50vh;]overflow:hidden}", ".a{[block-size:100vh;max-block-size:100vh;]overflow:hidden}",
                 ".a{[height:min(100vh, 90vw);]overflow:hidden}", ".a{[--h:1vh;height:calc(var(--h, 1vh) * 100);]overflow:hidden}",
-                ".a{[height:100vh;contain:strict;]overflow:hidden}", ".a{[height:100vh;]padding:10px;box-sizing:border-box;overflow:hidden}",
+                ".a{[height:100vh;contain:strict;]overflow:hidden}", ".a{writing-mode:vertical-rl;[height:100vh]}",
+                ".a{[height:100vh;]padding:10px;box-sizing:border-box;overflow:hidden}",
                 "[html,body{height:100%}]", "[html,body{min-height:100%}]", "[html{height:100%}body{min-height:100%}]", "[html{max-height:100%}]",
                 "[html,body,.a{height:100%}].a{overflow:auto}", "html,body{[height:100%;]overflow:hidden}.a{[height:100%;]overflow:auto}",
                 "[html,body{height:100%}].a{[height:calc(100% - 60px);]overflow:hidden}",
@@ -252,7 +253,6 @@ public sealed class EndlessWindowTests
     [InlineData(".o{position:fixed;inset:0;overflow:auto}.w{display:flex;align-items:flex-end;min-height:100vh}.d{background:#fff}", "Text<div class=o><div class=w><div class=d>Dialog</div></div></div>")]
     [InlineData(".s{height:100vh}.c{margin-top:-100vh}", "<div class=s>Text behind</div><div class=c>LINES</div>")]
     [InlineData(".s{height:50vh}.c{position:relative;top:-10vh}", "<div class=s>Hero</div><div class=c>Card</div>")]
-    [InlineData(".a{writing-mode:vertical-rl;height:100vh}", "<div class=a>縦書き</div>Text")]
     [InlineData("textarea{height:50vh}", "<textarea>One\nTwo</textarea>")]
     public void Nothing_Is_Lost(string css, string body)
     {
