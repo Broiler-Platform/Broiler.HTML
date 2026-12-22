@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Numerics;
 using Broiler.Graphics.Adapters;
 using Broiler.Graphics.Color;
 using Broiler.HTML.Orchestration.IR;
@@ -485,6 +486,11 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
     /// </remarks>
     public override void SaveTransformLayer(float[] matrix, float originX, float originY)
     {
+        PushClipInside(
+            Matrix3x2.CreateTranslation(-originX, -originY)
+            * (matrix is { Length: >= 6 } ? new Matrix3x2(matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]) : Matrix3x2.Identity)
+            * Matrix3x2.CreateTranslation(originX, originY));
+
         bool canUseCanvas = _rasterCanvas is not null && _activeCompatLayerDepth == 0;
 
         // Cheapest first: a matrix the canvas's point mapping expresses needs no offscreen at all,
@@ -511,6 +517,9 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
 
     public override void RestoreTransformLayer()
     {
+        if (_transformWarpStack.Count > 0)
+            _clipStack.Pop();
+
         bool usedRaster = _rasterLayerStack.Count > 0 && _rasterLayerStack.Pop();
         bool usedWarp = _transformWarpStack.Count > 0 && _transformWarpStack.Pop();
         if (usedRaster)
@@ -534,9 +543,37 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
         // backend) this is a no-op; the document-root viewport zoom targets the Broiler raster path.
         _rasterCanvas?.Save();
         _rasterCanvas?.Scale(scale);
+        PushClipInside(Matrix3x2.CreateScale(scale));
     }
 
-    public override void PopViewportScale() => _rasterCanvas?.Restore();
+    public override void PopViewportScale()
+    {
+        _clipStack.Pop();
+        _rasterCanvas?.Restore();
+    }
+
+    /// <summary>
+    /// Restates the clip for what is drawn through <paramref name="transform"/>: whoever asks for it
+    /// (<see cref="BGraphics.GetClip"/>) compares it with boxes in the coordinates they draw in. Taken for one of
+    /// those, the clip of the page cut off what a transform moves or shrinks into view.
+    /// </summary>
+    /// <remarks>
+    /// It is the box around all that can show, and a pixel more, as resampling reaches that far; the canvas decides
+    /// what does. A transform that flattens its content shows none of it, and has no way back.
+    /// </remarks>
+    private void PushClipInside(Matrix3x2 transform)
+    {
+        var clip = GetClip();
+        if (Matrix3x2.Invert(transform, out var inverse))
+        {
+            Vector2 a = Vector2.Transform(new(clip.Left, clip.Top), inverse), b = Vector2.Transform(new(clip.Right, clip.Top), inverse);
+            Vector2 c = Vector2.Transform(new(clip.Right, clip.Bottom), inverse), d = Vector2.Transform(new(clip.Left, clip.Bottom), inverse);
+            Vector2 min = Vector2.Min(Vector2.Min(a, b), Vector2.Min(c, d)), max = Vector2.Max(Vector2.Max(a, b), Vector2.Max(c, d));
+            clip = RectangleF.Inflate(RectangleF.FromLTRB(min.X, min.Y, max.X, max.Y), 1f, 1f);
+        }
+
+        _clipStack.Push(clip);
+    }
 
     public override BImage? CreateLinearGradientTile(int width, int height, BColor[] colors, float[] positions, float angle)
     {

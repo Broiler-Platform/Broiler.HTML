@@ -806,18 +806,16 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
             return;
 
-        // The tile phase runs along the element's own axes. A mirrored axis reverses the offset from
-        // the tile origin, which mirrors both the tiling order and the tile's own content — reading
-        // the source at the local coordinate does both. The source column depends on x alone, so it
-        // is worked out once for all rows.
-        bool flipX = FlipX;
-        bool flipY = FlipY;
+        // The tile phase runs along the element's own axes and in its own pixels. A mirrored axis
+        // reverses the offset from the tile origin, which mirrors both the tiling order and the tile's
+        // own content — reading the source at the local coordinate does both. The source column depends
+        // on x alone, so it is worked out once for all rows.
         var srcColumns = new int[maxX - minX + 1];
         for (int x = minX; x <= maxX; x++)
         {
-            float phaseX = x + 0.5f - translatedOrigin.X;
+            float phaseX = (x + 0.5f - translatedOrigin.X) / _scaleX;
             srcColumns[x - minX] = Math.Clamp(
-                (int)Math.Floor(srcRect.Left + PositiveModulo(flipX ? -phaseX : phaseX, srcRect.Width)),
+                (int)Math.Floor(srcRect.Left + PositiveModulo(phaseX, srcRect.Width)),
                 0,
                 source.Width - 1);
         }
@@ -826,9 +824,9 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         {
             for (int y = fromY; y <= toY; y++)
             {
-                float phaseY = y + 0.5f - translatedOrigin.Y;
+                float phaseY = (y + 0.5f - translatedOrigin.Y) / _scaleY;
                 int srcY = Math.Clamp(
-                    (int)Math.Floor(srcRect.Top + PositiveModulo(flipY ? -phaseY : phaseY, srcRect.Height)),
+                    (int)Math.Floor(srcRect.Top + PositiveModulo(phaseY, srcRect.Height)),
                     0,
                     source.Height - 1);
 
