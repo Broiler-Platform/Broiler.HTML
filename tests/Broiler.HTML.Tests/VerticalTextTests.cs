@@ -130,7 +130,9 @@ public sealed class VerticalTextTests : IDisposable
     [InlineData("LLLLLL", "", 1, 45, "LL", 10, 50)]
     [InlineData("中LLL中", "", 45, 85, "LL", 50, 90)]
     [InlineData("LLLLLL", "writing-mode:sideways-lr", 119, 75, "LL", 90, 130)]
+    [InlineData("LLLLLL", "writing-mode:sideways-lr;height:140px;text-indent:20px", 125, 75, "LL", 90, 130)]
     [InlineData("LLLLLL", "", 1, 108, "LLLLL", 10, 110)]
+    [InlineData("LLLLLL", "height:140px", 1, 125, "LLLLLL", 10, 130)]
     [InlineData("LLL", "text-orientation:upright", 22, 62, "L", 50, 90)]
     [InlineData("LLLL", "", 9, 13, "L", 10, 30)]
     public void A_Selection_Follows_The_Line(string text, string style, float from, float to, string expected, float top, float bottom)
