@@ -266,7 +266,8 @@ internal sealed class TrueTypeTextShaper : ITextShaper
             {
                 int cp = UnicodeCodepointReader.ReadCodePoint(text, i, out int nextIndex);
 
-                double advance = ttf.GetAdvanceWidth(ttf.GetGlyphIndex(cp)) * scale;
+                int glyph = ttf.GetGlyphIndex(cp);
+                double advance = glyph > 0 ? ttf.GetAdvanceWidth(glyph) * scale : MissingCharacters.Measure(ttf, text![i..nextIndex], scale);
                 if (width + advance > maxWidth)
                     break;
                 width += advance;
@@ -378,9 +379,9 @@ internal sealed class TrueTypeTextShaper : ITextShaper
         // Complex scripts (Arabic/Persian), right-to-left text, or requested
         // OpenType features (font-feature-settings) need GSUB shaping before
         // they can be drawn glyph-by-glyph.
-        if (ComplexTextShaper.RequiresShaping(text, features))
+        if (Shape(ttf, text, features) is { } run)
         {
-            foreach (var shaped in ComplexTextShaper.Shape(ttf, text, features))
+            foreach (var shaped in run)
             {
                 // GPOS offsets shift the glyph relative to the pen without
                 // changing the advance (font units are y-up, canvas is y-down).
@@ -393,14 +394,29 @@ internal sealed class TrueTypeTextShaper : ITextShaper
             return;
         }
 
+        if (ComplexTextShaper.RequiresShaping(text))
+        {
+            MissingCharacters.TryDraw(canvas, ttf, text, scale, penX, baselineY, color, glyphRotationDeg, pivotX, pivotY);
+            return;
+        }
+
         for (int i = 0; i < text.Length;)
         {
             int cp = UnicodeCodepointReader.ReadCodePoint(text, i, out int nextIndex);
 
             int glyph = ttf.GetGlyphIndex(cp);
-            DrawGlyphOutline(canvas, ttf, glyph, scale, penX, baselineY, color,
-                rotate ? glyphRotationDeg : 0f, pivotX, pivotY);
-            penX += ttf.GetAdvanceWidth(glyph) * scale;
+            string? missing = glyph == 0 ? text[i..nextIndex] : null;
+            float advance = missing is null ? ttf.GetAdvanceWidth(glyph) * scale : MissingCharacters.Measure(ttf, missing, scale);
+
+            // What no font has is the box this one has for it, unless it takes no space or is one.
+            if (missing is null || (!MissingCharacters.TryDraw(canvas, ttf, missing, scale, penX, baselineY, color, glyphRotationDeg, pivotX, pivotY)
+                && advance > 0f && !string.IsNullOrWhiteSpace(missing)))
+            {
+                DrawGlyphOutline(canvas, ttf, glyph, scale, penX, baselineY, color,
+                    rotate ? glyphRotationDeg : 0f, pivotX, pivotY);
+            }
+
+            penX += advance;
             i = nextIndex;
         }
     }
@@ -451,21 +467,38 @@ internal sealed class TrueTypeTextShaper : ITextShaper
     {
         float width = 0f;
 
-        if (ComplexTextShaper.RequiresShaping(text, features))
+        if (Shape(ttf, text, features) is { } run)
         {
-            foreach (var shaped in ComplexTextShaper.Shape(ttf, text, features))
+            foreach (var shaped in run)
                 width += shaped.Advance * scale;
             return width;
         }
+
+        if (ComplexTextShaper.RequiresShaping(text))
+            return MissingCharacters.Measure(ttf, text, scale);
 
         for (int i = 0; i < text.Length;)
         {
             int cp = UnicodeCodepointReader.ReadCodePoint(text, i, out int nextIndex);
 
-            width += ttf.GetAdvanceWidth(ttf.GetGlyphIndex(cp)) * scale;
+            int glyph = ttf.GetGlyphIndex(cp);
+            width += glyph > 0 ? ttf.GetAdvanceWidth(glyph) * scale : MissingCharacters.Measure(ttf, text[i..nextIndex], scale);
             i = nextIndex;
         }
         return width;
+    }
+
+    /// <summary>
+    /// The run as the font shapes it. Null when there is nothing to shape, or when the font lacks characters that others
+    /// have: right-to-left text is then shaped across fonts, and other text goes without the features it asks for.
+    /// </summary>
+    private static List<ShapedGlyph>? Shape(TrueTypeFont ttf, string text, string? features)
+    {
+        if (!ComplexTextShaper.RequiresShaping(text, features))
+            return null;
+
+        List<ShapedGlyph> run = ComplexTextShaper.Shape(ttf, text, features);
+        return run.TrueForAll(static shaped => shaped.Glyph > 0) || !MissingCharacters.AreFound(ttf, text) ? run : null;
     }
 
     private static bool TryGetFont(FontAdapter font, [NotNullWhen(true)] out TrueTypeFont? ttf, out float scale)

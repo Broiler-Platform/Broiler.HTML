@@ -41,6 +41,8 @@ These APIs are the current foundation for public-suite integration and regressio
 
 Use this assembly when you need deterministic image output, fixture generation, or compliance-image comparisons.
 
+A character that the font of a text lacks is taken from an installed font that has it, so such text depends on the machine. For the same image everywhere, set `BSystemFontFiles.ReplaceMissingCharacters` of Broiler.Graphics to `false` before the first page is rendered. The font's own box is drawn then.
+
 ### Visual comparison
 
 `Broiler.HTML.Image.PixelDiffRunner.Compare(...)` performs per-pixel comparison of rendered output against a baseline image and returns a `PixelDiffResult`.

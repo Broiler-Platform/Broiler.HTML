@@ -147,7 +147,11 @@ public sealed class WebFontDrawingTests
     /// descender -200, and one glyph, "X", a full-em square from the descender to the ascender with
     /// a full-em advance. No machine has it installed, and no installed "X" fills its em box.
     /// </summary>
-    private static byte[] SquareGlyphFont()
+    /// <param name="box">
+    /// Whether it has a box for the characters it lacks, half an em wide and high, as most fonts do. The space for
+    /// them is a full em in any case.
+    /// </param>
+    internal static byte[] SquareGlyphFont(bool box = false)
     {
         var tables = new List<(string Tag, byte[] Data)>();
 
@@ -186,22 +190,13 @@ public sealed class WebFontDrawingTests
         BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(22), 1);
         tables.Add(("cmap", cmap));
 
-        // Glyph 1: one clockwise contour (0,-200) (0,800) (1000,800) (1000,-200), on-curve points,
-        // 16-bit coordinate deltas.
-        byte[] glyf = new byte[36];
-        BinaryPrimitives.WriteInt16BigEndian(glyf.AsSpan(0), 1);
-        BinaryPrimitives.WriteInt16BigEndian(glyf.AsSpan(4), -200);
-        BinaryPrimitives.WriteInt16BigEndian(glyf.AsSpan(6), 1000);
-        BinaryPrimitives.WriteInt16BigEndian(glyf.AsSpan(8), 800);
-        BinaryPrimitives.WriteUInt16BigEndian(glyf.AsSpan(10), 3);
-        for (int i = 0; i < 4; i++)
-            glyf[14 + i] = 0x01;
-        short[] deltas = [0, 0, 1000, 0, -200, 1000, 0, -1000];
-        for (int i = 0; i < deltas.Length; i++)
-            BinaryPrimitives.WriteInt16BigEndian(glyf.AsSpan(18 + (i * 2)), deltas[i]);
+        // Glyph 0 is empty, or the box; glyph 1 is the square.
+        byte[] missing = box ? Rectangle(500, 0, 500) : [];
+        byte[] glyf = [.. missing, .. Rectangle(1000, -200, 800)];
         tables.Add(("glyf", glyf));
 
         byte[] loca = new byte[6];
+        BinaryPrimitives.WriteUInt16BigEndian(loca.AsSpan(2), (ushort)(missing.Length / 2));
         BinaryPrimitives.WriteUInt16BigEndian(loca.AsSpan(4), (ushort)(glyf.Length / 2));
         tables.Add(("loca", loca));
 
@@ -227,5 +222,22 @@ public sealed class WebFontDrawingTests
         }
 
         return sfnt;
+    }
+
+    /// <summary>A glyph with one clockwise contour: on-curve points, 16-bit coordinate deltas.</summary>
+    private static byte[] Rectangle(short width, short bottom, short top)
+    {
+        byte[] glyph = new byte[36];
+        BinaryPrimitives.WriteInt16BigEndian(glyph.AsSpan(0), 1);
+        BinaryPrimitives.WriteInt16BigEndian(glyph.AsSpan(4), bottom);
+        BinaryPrimitives.WriteInt16BigEndian(glyph.AsSpan(6), width);
+        BinaryPrimitives.WriteInt16BigEndian(glyph.AsSpan(8), top);
+        BinaryPrimitives.WriteUInt16BigEndian(glyph.AsSpan(10), 3);
+        for (int i = 0; i < 4; i++)
+            glyph[14 + i] = 0x01;
+        short[] deltas = [0, 0, width, 0, bottom, (short)(top - bottom), 0, (short)(bottom - top)];
+        for (int i = 0; i < deltas.Length; i++)
+            BinaryPrimitives.WriteInt16BigEndian(glyph.AsSpan(18 + (i * 2)), deltas[i]);
+        return glyph;
     }
 }
