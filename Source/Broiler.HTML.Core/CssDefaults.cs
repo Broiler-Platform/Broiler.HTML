@@ -105,7 +105,8 @@ internal static class CssDefaults
         small, sub, sup { font-size: .83em }
         sub             { vertical-align: sub }
         sup             { vertical-align: super }
-        table           { border-spacing: 2px; }
+        /* Both are inherited, and a table does not take them from the table it is in. */
+        table           { border-collapse: separate; border-spacing: 2px; }
         thead, tbody,
         tfoot, tr       { vertical-align: middle }
         td, th          { vertical-align: inherit; padding: 1px }
