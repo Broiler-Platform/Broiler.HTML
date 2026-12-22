@@ -182,13 +182,60 @@ internal sealed class DomUtils
 
                 // add word spacing to word width so sentence won't have hols in it when moving the mouse
                 var rect = word.Rectangle;
-                rect.Width += (float)word.OwnerBox.ActualWordSpacing;
+                if (word.Vertical is null)
+                    rect.Width += (float)word.OwnerBox.ActualWordSpacing;
+                else
+                    rect.Height += (float)word.OwnerBox.ActualWordSpacing;
+
                 if (rect.Contains(location))
                     return word;
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The word closest to a point between or beside vertical lines: on the line closest to it, the last word that starts
+    /// above the point, or the first one. Null where the text is not vertical.
+    /// </summary>
+    public static CssRect? GetNearestVerticalWord(CssBox box, PointF location)
+    {
+        foreach (CssBox child in box.Boxes)
+        {
+            if (GetNearestVerticalWord(child, location) is { } inner)
+                return inner;
+        }
+
+        if (!CssBoxProperties.IsVerticalWritingMode(box.WritingMode) || !box.Bounds.Contains(location))
+            return null;
+
+        CssRect? nearest = null;
+        double distance = double.MaxValue;
+        Search(box);
+        return nearest;
+
+        void Search(CssBox within)
+        {
+            foreach (CssLineBox line in within.LineBoxes)
+            {
+                foreach (CssRect word in line.Words)
+                {
+                    if (word.Vertical is null)
+                        continue;
+
+                    double toLine = Math.Max(0, Math.Max(word.Left - location.X, location.X - word.Right));
+                    if (toLine < distance || (toLine == distance && word.OffsetOf(location) >= 0))
+                    {
+                        nearest = word;
+                        distance = toLine;
+                    }
+                }
+            }
+
+            foreach (CssBox child in within.Boxes)
+                Search(child);
+        }
     }
 
     public static CssLineBox GetCssLineBoxByWord(CssRect word)

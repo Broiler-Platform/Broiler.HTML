@@ -125,6 +125,48 @@ public sealed class VerticalTextTests : IDisposable
         Assert.InRange(line.Start.X, 5, 10);
     }
 
+    [Theory]
+    [InlineData("中中中中中", "", 1, 140, "中中中", 10, 130)]
+    [InlineData("LLLLLL", "", 1, 45, "LL", 10, 50)]
+    [InlineData("中LLL中", "", 45, 85, "LL", 50, 90)]
+    [InlineData("LLLLLL", "writing-mode:sideways-lr", 119, 75, "LL", 90, 130)]
+    [InlineData("LLLLLL", "", 1, 110, "LLLLLL", 10, 130)]
+    [InlineData("LLLL", "", 19, 23, "L", 10, 30)]
+    public void A_Selection_Follows_The_Line(string text, string style, float from, float to, string expected, float top, float bottom)
+    {
+        RectangleF place = Open(text, style);
+        Select(new PointF(place.Left + 20, place.Top + from), new PointF(place.Left + 20, place.Top + to));
+
+        Assert.Equal(expected, _container.GetSelectedText());
+        RectangleF[] highlights = [.. _container.CreateDisplayList().Items.OfType<FillRectItem>().Where(static item => item.Color.A == 0x69).Select(static item => item.Bounds)];
+        Assert.Equal(RectangleF.FromLTRB(10, top, 50, bottom), highlights.Aggregate(RectangleF.Union));
+    }
+
+    /// <summary>Between two lines, the closer one counts. The first is on the right, 40px from the second.</summary>
+    [Theory]
+    [InlineData("中中中L中中", "line-height:2", 100, 95, "中中")]
+    [InlineData("中中中L中中", "line-height:2", 100, 65, "中中中L中")]
+    [InlineData("<p>中中中</p><p>L中中</p>", "width:160px", 120, 115, "中中")]
+    [InlineData("<p>中中中</p><p>L中中</p>", "width:160px", 120, 85, "中中中L中")]
+    public void A_Selection_Goes_On_Beside_The_Characters(string text, string style, float firstLine, float x, string expected)
+    {
+        RectangleF place = Open(text, "height:120px;" + style);
+        Assert.Equal(place.Left + firstLine, _container.CreateDisplayList().Items.OfType<DrawTextItem>().First().Bounds.Left);
+        Select(new PointF(place.Left + firstLine + 20, place.Top + 1), new PointF(place.Left + x, place.Top + 85));
+
+        Assert.Equal(expected, _container.GetSelectedText()?.ReplaceLineEndings(""));
+    }
+
+    /// <summary>A pointer that only trembles does not select.</summary>
+    [Fact]
+    public void A_Few_Pixels_Across_The_Line_Are_No_Selection()
+    {
+        RectangleF place = Open("LLLL");
+        Select(new PointF(place.Left + 20, place.Top + 19), new PointF(place.Left + 24, place.Top + 20));
+
+        Assert.True(string.IsNullOrEmpty(_container.GetSelectedText()));
+    }
+
     /// <summary>Words fell apart when the page was laid out again, as when its window is resized.</summary>
     [Fact]
     public void A_Second_Layout_Changes_Nothing()
@@ -151,6 +193,13 @@ public sealed class VerticalTextTests : IDisposable
             </style></head><body><div id="text" style="writing-mode:vertical-rl;{{style}}">{{text}}</div></body></html>
             """, _server.Url("/page")));
         return _container.GetElementRectangle("text") ?? throw new InvalidOperationException("The text has no place.");
+    }
+
+    private void Select(PointF from, PointF to)
+    {
+        _container.HandleMouseDown(from);
+        _container.HandleMouseMove(to, leftButton: true);
+        _container.HandleMouseUp(to);
     }
 
     private Func<int, int, BColor> PaintWindow()

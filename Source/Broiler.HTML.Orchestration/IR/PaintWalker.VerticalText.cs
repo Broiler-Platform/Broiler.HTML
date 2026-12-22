@@ -7,7 +7,7 @@ using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Orchestration.IR;
 
-// What is drawn beside the characters of a vertical line.
+// What is drawn beside or behind the characters of a vertical line.
 internal static partial class PaintWalker
 {
     /// <summary>
@@ -47,5 +47,13 @@ internal static partial class PaintWalker
             EmitStroke(items, new RectangleF(left, rect.Y, thickness, rect.Height), new PointF(middle, rect.Y), new PointF(middle, rect.Bottom),
                 thickness, color, style.TextDecorationStyle is "dotted" or "dashed" ? style.TextDecorationStyle : "solid", background);
         }
+    }
+
+    /// <summary>What is selected of a word in a vertical line.</summary>
+    private static RectangleF VerticalSelection(InlineFragment word)
+    {
+        float start = word.SelectedStartOffset > FullSelectionOffset ? (float)word.SelectedStartOffset : 0f;
+        float end = word.SelectedEndOffset > FullSelectionOffset ? (float)word.SelectedEndOffset : word.Height;
+        return new RectangleF(word.X, word.GlyphRotationDeg < 0f ? word.Y + word.Height - end : word.Y + start, word.Width, end - start);
     }
 }
