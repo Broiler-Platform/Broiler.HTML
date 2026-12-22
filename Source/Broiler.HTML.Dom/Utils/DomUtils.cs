@@ -70,40 +70,6 @@ internal sealed class DomUtils
             GetAllLinkBoxes(childBox, linkBoxes);
     }
 
-    public static CssBox? GetLinkBox(CssBox? box, PointF location)
-    {
-        if (box == null)
-            return null;
-
-        if (box.IsClickable && box.Visibility == CssConstants.Visible)
-        {
-            // A link laid out as a block (display: block, flex, grid...) has no line rectangles of its
-            // own, and IsInBox looks only at line rectangles, so such a link answered on its words and
-            // nowhere else: a menu item whose link fills its padding could be clicked on its text only.
-            // A browser takes the whole border box, as it does for any box's own area.
-            if (IsInBox(box, location) || (box.Rectangles.Count == 0 && box.Bounds.Contains(location)))
-                return box;
-        }
-
-        // A box bounds what it holds only when it clips it: an absolutely positioned link stands where its
-        // containing block puts it, and one placed 40px down beside a paragraph whose margin collapsed
-        // through the body lay below the body's box -- the search, which went into a box only for a point
-        // inside it, never reached it, and a click on it followed nothing. A box whose overflow is not
-        // visible hides what lies outside it, which a click there must not find.
-        if (box.ClientRectangle.IsEmpty || box.ClientRectangle.Contains(location) ||
-            string.IsNullOrEmpty(box.Overflow) || box.Overflow == CssConstants.Visible)
-        {
-            foreach (var childBox in box.Boxes)
-            {
-                var foundBox = GetLinkBox(childBox, location);
-                if (foundBox != null)
-                    return foundBox;
-            }
-        }
-
-        return null;
-    }
-
     /// <summary>
     /// The first box in tree order whose element's <c>id</c> is exactly <paramref name="id"/>. IDs
     /// match case-sensitively (DOM §4.9, HTML §3.2.6): <c>id="Box"</c> is not <c>id="box"</c>.

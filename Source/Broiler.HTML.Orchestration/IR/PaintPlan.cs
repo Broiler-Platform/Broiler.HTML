@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
 using System.Linq;
 using Broiler.CSS;
@@ -17,15 +18,16 @@ namespace Broiler.HTML.Orchestration.IR;
 /// It is drawn up when a page has been laid out, from the boxes and their fragments side by side. The fragments alone do
 /// not say whether a <c>z-index</c> is <c>auto</c>, or to which box on a line a word belongs.
 /// </remarks>
-internal sealed class PaintPlan
+internal sealed partial class PaintPlan
 {
     private readonly HashSet<Fragment> _fragments = [];
     private readonly Dictionary<CssBox, Layer> _layers = [];
+    private readonly Dictionary<CssBox, Clip> _clips = [];
     private readonly Dictionary<Fragment, IReadOnlyList<LineFragment>> _lines = [];
     private List<Layer> _topLayer = [];
 
-    private PaintPlan(Fragment root) =>
-        Root = new Layer(root, level: 0, clip: null, contentClip: null) { IsStackingContext = true };
+    private PaintPlan(CssBox box, Fragment root) =>
+        Root = new Layer(box, root, level: 0, clip: null, contentClip: null) { IsStackingContext = true };
 
     /// <summary>The page itself, which is a stacking context.</summary>
     public Layer Root { get; }
@@ -49,7 +51,7 @@ internal sealed class PaintPlan
     /// </summary>
     public static PaintPlan Of(CssBox root, Fragment tree)
     {
-        var plan = new PaintPlan(tree);
+        var plan = new PaintPlan(root, tree);
         plan.AddInside(root, tree, plan.Root, Surroundings.Viewport);
 
         // In print, fixed boxes appear on every page. After the fragments of the root's boxes come those for the second
@@ -67,6 +69,17 @@ internal sealed class PaintPlan
 
         static IEnumerable<CssBox> FixedBoxesIn(CssBox box) => box.Boxes.SelectMany(static child =>
             child.Position != "fixed" ? FixedBoxesIn(child) : child.Display != "none" && HasFragment(child) ? [child] : []);
+    }
+
+    /// <summary>
+    /// Lets go of the boxes, once they have been disposed of. The page can still be painted, but it has no links any more.
+    /// </summary>
+    public void ReleaseBoxes()
+    {
+        _layers.Clear();
+        _clips.Clear();
+        foreach (var layer in _topLayer.Prepend(Root))
+            layer.ReleaseBoxes();
     }
 
     /// <summary>The children of a box, each with its fragment.</summary>
@@ -105,7 +118,7 @@ internal sealed class PaintPlan
 
         // A box is clipped by those that contain it, and not by one between it and its containing block (CSS 2.1 §11.1.1).
         var clip = box.Position switch { "fixed" => around.Fixed, "absolute" => around.Absolute, _ => around.Flow };
-        var contentClip = PaintWalker.ClipsOverflow(fragment) ? new Clip(fragment, clip) : clip;
+        var contentClip = PaintWalker.ClipsOverflow(fragment) ? _clips[box] = new Clip(fragment, clip) : clip;
         bool isPositioned = box.Position is "relative" or "absolute" or "fixed" or "sticky";
         bool holdsFixed = HoldsFixedBoxes(box), hasClipPath = IsSet(fragment.Style.ClipPath);
         int? level = LevelOf(box, isPositioned);
@@ -114,7 +127,7 @@ internal sealed class PaintPlan
         Layer? layer = null;
         if (stacks || isPositioned)
         {
-            layer = new Layer(fragment, level ?? 0, clip, contentClip)
+            layer = new Layer(box, fragment, level ?? 0, clip, contentClip)
             {
                 IsStackingContext = stacks,
                 IsFixed = isInTopLayer || (box.Position == "fixed" && around.ScrollsWithPage),
@@ -279,6 +292,10 @@ internal sealed class PaintPlan
 
         public Clip? Outer { get; } = outer;
 
+        /// <summary>Whether what is at a point can be seen, as far as this clip and those around it go.</summary>
+        public bool Shows(PointF point) =>
+            PaintWalker.OverflowClipRect(Box, Box.Style).Contains(point) && Outer?.Shows(point) != false;
+
         /// <summary>The innermost clip that two contents share.</summary>
         public static Clip? Common(Clip? one, Clip? other)
         {
@@ -298,9 +315,11 @@ internal sealed class PaintPlan
     /// <param name="level">Its <c>z-index</c>, which is 0 for <c>auto</c>.</param>
     /// <param name="clip">What clips the box itself.</param>
     /// <param name="contentClip">What clips the content in its flow: the box as well, if it clips what overflows it.</param>
-    internal sealed class Layer(Fragment fragment, int level, Clip? clip, Clip? contentClip)
+    internal sealed class Layer(CssBox box, Fragment fragment, int level, Clip? clip, Clip? contentClip)
     {
         private List<Layer>? _layers;
+
+        public CssBox? Box { get; private set; } = box;
 
         public Fragment Fragment { get; } = fragment;
 
@@ -329,6 +348,13 @@ internal sealed class PaintPlan
         public IReadOnlyList<Layer> Layers => _layers ?? [];
 
         public void Add(Layer layer) => (_layers ??= []).Add(layer);
+
+        public void ReleaseBoxes()
+        {
+            Box = null;
+            foreach (var layer in Layers)
+                layer.ReleaseBoxes();
+        }
 
         /// <summary>To be called when all layers have been added.</summary>
         public void Complete()

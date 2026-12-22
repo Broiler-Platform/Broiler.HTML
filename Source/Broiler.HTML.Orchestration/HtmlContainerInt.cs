@@ -1285,6 +1285,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         Root.Dispose();
         Root = null;
+        _paintPlan?.ReleaseBoxes();
 
         _selectionHandler?.Dispose();
         _selectionHandler = null;
@@ -1360,7 +1361,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     public HtmlLinkClickedEventArgs? GetLinkTargetAt(PointF location)
     {
-        var link = DomUtils.GetLinkBox(Root, OffsetByScroll(location));
+        var link = GetLinkBoxAt(OffsetByScroll(location));
         if (link?.HtmlTag?.Attributes is not { } attributes || !attributes.TryGetValue("href", out string? href))
             return null;
 
@@ -1374,9 +1375,13 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         }
     }
 
+    /// <summary>The link that shows at a point of the page.</summary>
+    internal CssBox? GetLinkBoxAt(PointF onPage) =>
+        _paintPlan?.LinkAt(onPage, inViewport: new PointF(onPage.X + ScrollOffset.X, onPage.Y + ScrollOffset.Y));
+
     public string? GetLinkAt(PointF location)
     {
-        var link = DomUtils.GetLinkBox(Root, OffsetByScroll(location));
+        var link = GetLinkBoxAt(OffsetByScroll(location));
         return link?.HrefLink;
     }
 
@@ -1773,7 +1778,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
             if (activateLink && !ignore && e.LeftButton && IsMouseInContainer(location))
             {
                 var loc = OffsetByScroll(location);
-                var link = DomUtils.GetLinkBox(Root, loc);
+                var link = GetLinkBoxAt(loc);
                 if (link != null)
                     HandleLinkClicked(parent, location, link);
             }

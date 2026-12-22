@@ -50,7 +50,7 @@ internal static partial class PaintWalker
     /// effect on scroll containers (<c>overflow: hidden/scroll/auto</c>), whose
     /// margin stays 0.
     /// </summary>
-    private static RectangleF OverflowClipRect(Fragment fragment, ComputedStyle style)
+    internal static RectangleF OverflowClipRect(Fragment fragment, ComputedStyle style)
     {
         var bounds = fragment.Bounds;
         var border = fragment.Border;
