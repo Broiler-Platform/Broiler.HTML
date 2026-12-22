@@ -6,12 +6,13 @@ namespace Broiler.HTML.Tests;
 
 /// <summary>
 /// Where a background lies in a box that is not simply one rectangle where layout put it: an inline box broken
-/// over several lines, and a box that a transform moves or scales.
+/// over several lines, and a box that a transform moves or scales. And in one that ends between two pixels.
 /// </summary>
 /// <remarks>
 /// A broken inline box started its background afresh on every line. A background that repeats, which is what
 /// they do by default, kept its own size in a scaled box, so a gradient ended early and began again. What a
 /// transform or the zoom of the page brought into view from beyond the page's edge had no picture or gradient.
+/// Gradients were cut to whole pixels, so that in a box 90.8 pixels tall the last line showed how they begin.
 /// </remarks>
 public sealed class BackgroundPlacementTests
 {
@@ -129,6 +130,54 @@ public sealed class BackgroundPlacementTests
         Assert.True(covered > 3000, "Hardly anything has come into view.");
 
         string Box(string background) => $"<div style=\"{around}\"><div style=\"height:80px;margin-top:20px;{box};background:{background}\"></div></div>";
+    }
+
+    /// <summary>A gradient lasts until the end of its box, and no pixel of it shows the beginning of the next tile.</summary>
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(10.25f)]
+    [InlineData(10.5f)]
+    [InlineData(10.75f)]
+    public void It_Ends_With_Its_Box(float at)
+    {
+        foreach (float more in new[] { 0f, 0.2f, 0.4f, 0.5f, 0.6f, 0.8f })
+        {
+            foreach (string border in new[] { "", "box-sizing:border-box;border:1px solid lime;" })
+            {
+                using var image = Paint(
+                    "<div style=\"height:120px;background:lime\"></div>" +
+                    FormattableString.Invariant($"<div style=\"position:absolute;left:{at}px;top:{at}px;width:{200 + more}px;height:{90 + more}px;") +
+                    $"{border}background:linear-gradient(white,black)\"></div>");
+                var greys = Enumerable.Range(0, Height).Select(y => image.GetPixel(100, y)).Where(colour => colour.R == colour.B && colour.R == colour.G).Select(colour => (int)colour.R).ToList();
+
+                Assert.InRange(greys.Count, 87, 91);
+                Assert.True(greys.SequenceEqual(greys.OrderDescending()), $"{more}, {border}: {string.Join(' ', greys)}");
+                Assert.InRange(greys[^1], 0, 4);
+            }
+        }
+    }
+
+    /// <summary>Tiles of any size stay where they belong, and do not drift apart by the fraction of a pixel each has.</summary>
+    [Theory]
+    [InlineData(10.4f)]
+    [InlineData(10.9f)]
+    [InlineData(33.3f)]
+    public void Each_Tile_Begins_Where_The_Last_One_Ends(float size)
+    {
+        using var columns = Paint(FormattableString.Invariant($"<div style=\"height:60px;background:linear-gradient(90deg,red 50%,blue 50%) 0 0 / {size}px 20px\"></div>"));
+        using var rows = Paint(FormattableString.Invariant($"<div style=\"height:120px;background:linear-gradient(red 50%,blue 50%) 0 0 / 20px {size}px\"></div>"));
+
+        for (int i = 0; i < Width; i++)
+        {
+            float into = (i + 0.5f) % size;
+            if (Math.Min(Math.Abs(into - (size / 2f)), Math.Min(into, size - into)) < 0.51f)
+                continue; // On a border between two colours.
+
+            var expected = into < size / 2f ? new BColor(255, 0, 0) : new BColor(0, 0, 255);
+            Assert.Equal(expected, columns.GetPixel(i, 30));
+            if (i < Height)
+                Assert.Equal(expected, rows.GetPixel(30, i));
+        }
     }
 
     /// <summary>What comes after a moved box is where it always was.</summary>

@@ -33,9 +33,9 @@ public sealed class WindowTextTests
     [InlineData("<div style=\"{0};opacity:.5\">Hello</div>")]
     [InlineData("<div style=\"{0};height:9000px;margin-top:-4500px;padding-top:4510px\">Hello</div>")]
     [InlineData("<div><span style=\"{0};padding:0 10px\">one</span></div>")]
-    [InlineData("<div style=\"width:100px\"><span style=\"{0}\">one two</span></div>", 4)] // boxes between pixels, 3 levels to each
-    public void Filled_Letters_Look_As_In_An_Image(string page, int tolerance = 2) => WindowPaint.AssertLikeAnImage(
-        $"<div style=\"{Letters}\">{string.Format(page, $"{Rainbow};{Clip}")}</div>", tolerance);
+    [InlineData("<div style=\"width:100px\"><span style=\"{0}\">one two</span></div>")]
+    public void Filled_Letters_Look_As_In_An_Image(string page) => WindowPaint.AssertLikeAnImage(
+        $"<div style=\"{Letters}\">{string.Format(page, $"{Rainbow};{Clip}")}</div>", tolerance: 2);
 
     [Theory]
     [InlineData("background:radial-gradient(circle at 60px 20px,gold,#246 70px)")]

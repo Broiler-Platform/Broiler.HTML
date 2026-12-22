@@ -799,75 +799,49 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
 
     private static void RenderDrawTiledGradient(BGraphics g, DrawTiledGradientItem item, GradientTileCache gradients)
     {
-        int tileW = (int)Math.Max(1, item.TileWidth);
-        int tileH = (int)Math.Max(1, item.TileHeight);
-        var fill = item.FillRect;
-        var origin = item.TileOrigin;
-
         if (item.Stops is not { Count: > 0 } stops)
-        {
             return; // No stops to render.
-        }
 
-        var tileImage = gradients.Get(item, tileW, tileH, () => CreateGradientTile(g, item, stops, tileW, tileH), out bool isKept);
-        if (tileImage == null)
+        // Along an axis on which it does not repeat, a gradient fills no more than its tile.
+        var fill = item.FillRect;
+        var tile = new RectangleF(item.TileOrigin, new SizeF(Math.Max(1f, item.TileWidth), Math.Max(1f, item.TileHeight)));
+        if (item.Repeat is "no-repeat" or "repeat-y")
+            fill.Intersect(tile with { Y = fill.Y, Height = fill.Height });
+        if (item.Repeat is "no-repeat" or "repeat-x")
+            fill.Intersect(tile with { X = fill.X, Width = fill.Width });
+
+        // The image has whole pixels, but the next tile begins where this one really ends. Tiles cut to whole pixels
+        // drift apart from the boxes they belong to, and one that fills a box leaves a line of the next at its edge.
+        var image = gradients.Get(item, tile.Size, () => CreateGradientTile(g, item, stops, tile.Size), out bool isKept);
+        if (image == null)
             return;
 
-        using var ownTile = isKept ? null : tileImage;
-        var srcRect = new RectangleF(0, 0, tileW, tileH);
-
-        // Clip to the element's fill area.
-        var clip = fill;
-        clip.Intersect(g.GetClip());
-        g.PushClip(clip);
-
-        switch (item.Repeat)
-        {
-            case "no-repeat":
-                g.DrawImage(tileImage, new RectangleF(origin.X, origin.Y, tileW, tileH), srcRect);
-                break;
-            case "repeat-x":
-            {
-                float ox = origin.X;
-                while (ox > fill.X) ox -= tileW;
-                using var brush = g.GetTextureBrush(tileImage, srcRect, new PointF(ox, origin.Y));
-                g.DrawRectangle(brush, fill.X, origin.Y, fill.Width, tileH);
-                break;
-            }
-            case "repeat-y":
-            {
-                float oy = origin.Y;
-                while (oy > fill.Y) oy -= tileH;
-                using var brush = g.GetTextureBrush(tileImage, srcRect, new PointF(origin.X, oy));
-                g.DrawRectangle(brush, origin.X, fill.Y, tileW, fill.Height);
-                break;
-            }
-            default: // "repeat"
-            {
-                float ox = origin.X;
-                while (ox > fill.X) ox -= tileW;
-                float oy = origin.Y;
-                while (oy > fill.Y) oy -= tileH;
-                using var brush = g.GetTextureBrush(tileImage, srcRect, new PointF(ox, oy));
-                g.DrawRectangle(brush, fill.X, fill.Y, fill.Width, fill.Height);
-                break;
-            }
-        }
-
+        using var ownImage = isKept ? null : image;
+        g.PushClip(RectangleF.Intersect(fill, g.GetClip()));
+        using (var brush = g.GetTextureBrush(image, new RectangleF(PointF.Empty, tile.Size), tile.Location))
+            g.DrawRectangle(brush, fill.X, fill.Y, fill.Width, fill.Height);
         g.PopClip();
     }
 
-    private static BImage? CreateGradientTile(BGraphics g, DrawTiledGradientItem item, IReadOnlyList<GradientStop> stops, int width, int height)
+    /// <summary>
+    /// The image of a gradient's tile: as many whole pixels as it touches, each in the colour the gradient has there.
+    /// </summary>
+    private static BImage? CreateGradientTile(BGraphics g, DrawTiledGradientItem item, IReadOnlyList<GradientStop> stops, SizeF tile)
     {
+        var (width, height) = GradientTileCache.PixelsOf(tile);
         var (colors, positions) = ExpandGradientStops(stops, item.InterpolationSpace);
+        float centerX = item.CenterX * tile.Width / width;
+        float centerY = item.CenterY * tile.Height / height;
         if (stops is RadialGradientStops { Radii: var radii } && g is IRadialGradientSurface surface)
-            return surface.CreateRadialGradientTile(width, height, colors, positions, item.CenterX, item.CenterY, radii);
+            return surface.CreateRadialGradientTile(width, height, colors, positions, centerX, centerY, radii);
+        if (item.IsConic)
+            return g.CreateConicGradientTile(width, height, colors, positions, centerX, centerY, item.FromAngle);
+        if (item.IsRadial)
+            return g.CreateRadialGradientTile(width, height, colors, positions, centerX, centerY);
 
-        return item.IsConic
-            ? g.CreateConicGradientTile(width, height, colors, positions, item.CenterX, item.CenterY, item.FromAngle)
-            : item.IsRadial
-                ? g.CreateRadialGradientTile(width, height, colors, positions, item.CenterX, item.CenterY)
-                : g.CreateLinearGradientTile(width, height, colors, positions, item.Angle);
+        if (tile.Width != width || tile.Height != height)
+            positions = PaintWalker.MoveToLineOf(new RectangleF(0f, 0f, width, height), new RectangleF(PointF.Empty, tile), positions, item.Angle);
+        return g.CreateLinearGradientTile(width, height, colors, positions, item.Angle);
     }
 
     /// <summary>

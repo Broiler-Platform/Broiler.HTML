@@ -273,6 +273,22 @@ internal static partial class PaintWalker
     }
 
     /// <summary>
+    /// Measures the positions of a linear gradient's stops on the line it has in <paramref name="area"/> instead of
+    /// the one in its <paramref name="tile"/>, so that the colours stay where they are.
+    /// </summary>
+    internal static float[] MoveToLineOf(RectangleF area, RectangleF tile, float[] positions, float angle)
+    {
+        var (sin, cos) = Math.SinCos(angle * Math.PI / 180d);
+        double line = LinearGradientLineLength(angle, tile.Size);
+        double lineInArea = LinearGradientLineLength(angle, area.Size);
+        double x = area.X + (area.Width / 2d) - tile.X - (tile.Width / 2d);
+        double y = area.Y + (area.Height / 2d) - tile.Y - (tile.Height / 2d);
+        double middle = 0.5 + (((x * sin) - (y * cos)) / line);
+
+        return [.. positions.Select(position => (float)(0.5 + ((position - middle) * line / lineInArea)))];
+    }
+
+    /// <summary>
     /// Parses a CSS gradient direction keyword (e.g. "to bottom", "to top right")
     /// into degrees (CSS convention: 0=top, 90=right, 180=bottom, 270=left).
     /// </summary>

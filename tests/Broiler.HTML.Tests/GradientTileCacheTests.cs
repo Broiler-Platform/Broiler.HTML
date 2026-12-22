@@ -20,8 +20,8 @@ public sealed class GradientTileCacheTests
         using var cache = new GradientTileCache();
         int made = 0;
 
-        var first = cache.Get(Gradient(radial: true, radii: new SizeF(9, 9)), 30, 20, Create, out bool firstIsKept);
-        var second = cache.Get(Gradient(radial: true, radii: new SizeF(9, 9)), 30, 20, Create, out bool secondIsKept);
+        var first = cache.Get(Gradient(radial: true, radii: new SizeF(9, 9)), new SizeF(30, 20), Create, out bool firstIsKept);
+        var second = cache.Get(Gradient(radial: true, radii: new SizeF(9, 9)), new SizeF(30, 20), Create, out bool secondIsKept);
 
         Assert.Same(first, second);
         Assert.True(firstIsKept && secondIsKept);
@@ -54,9 +54,10 @@ public sealed class GradientTileCacheTests
             Gradient(radial: true, radii: new SizeF(10, 20)),
         ];
 
-        var images = items.Select(item => cache.Get(item, 30, 20, Image, out _)).ToList();
-        images.Add(cache.Get(Gradient(), 31, 20, Image, out _));
-        images.Add(cache.Get(Gradient(), 30, 21, Image, out _));
+        var images = items.Select(item => cache.Get(item, new SizeF(30, 20), Image, out _)).ToList();
+        images.Add(cache.Get(Gradient(), new SizeF(31, 20), Image, out _));
+        images.Add(cache.Get(Gradient(), new SizeF(30, 21), Image, out _));
+        images.Add(cache.Get(Gradient(), new SizeF(30, 20.5f), Image, out _));
 
         Assert.Equal(images.Count, images.Distinct(ReferenceEqualityComparer.Instance).Count());
     }
@@ -68,9 +69,9 @@ public sealed class GradientTileCacheTests
         using var cache = new GradientTileCache();
         int height = (int)(GradientTileCache.MaxPixels / 1000) + 1;
 
-        var first = cache.Get(Gradient(), 1000, height, Image, out bool firstIsKept);
-        var second = cache.Get(Gradient(), 1000, height, Image, out bool secondIsKept);
-        cache.Get(Gradient(), 30, 20, Image, out bool smallIsKept);
+        var first = cache.Get(Gradient(), new SizeF(1000, height), Image, out bool firstIsKept);
+        var second = cache.Get(Gradient(), new SizeF(1000, height), Image, out bool secondIsKept);
+        cache.Get(Gradient(), new SizeF(30, 20), Image, out bool smallIsKept);
 
         Assert.NotSame(first, second);
         Assert.False(firstIsKept || secondIsKept);

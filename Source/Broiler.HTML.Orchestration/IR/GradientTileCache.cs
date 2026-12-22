@@ -2,6 +2,7 @@ using Broiler.Graphics.Adapters;
 using Broiler.Layout.IR;
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 
 namespace Broiler.HTML.Orchestration.IR;
 
@@ -22,17 +23,21 @@ internal sealed class GradientTileCache : IDisposable
     private readonly Dictionary<Key, Lazy<BImage?>> _images = [];
     private long _pixels;
 
+    /// <summary>The whole pixels that a tile touches.</summary>
+    public static (int Width, int Height) PixelsOf(SizeF tile) => ((int)MathF.Ceiling(tile.Width), (int)MathF.Ceiling(tile.Height));
+
     /// <summary>
-    /// The image of <paramref name="item"/>'s gradient at this size, made by <paramref name="create"/>
+    /// The image of <paramref name="item"/>'s gradient on a tile of this size, made by <paramref name="create"/>
     /// unless an equal one is kept.
     /// </summary>
     /// <param name="isKept">
     /// Whether the cache owns the image. When it does not, there was no room left for it and the caller
     /// disposes it.
     /// </param>
-    public BImage? Get(DrawTiledGradientItem item, int width, int height, Func<BImage?> create, out bool isKept)
+    public BImage? Get(DrawTiledGradientItem item, SizeF tile, Func<BImage?> create, out bool isKept)
     {
-        var key = new Key(item, width, height);
+        var key = new Key(item, tile);
+        var (width, height) = PixelsOf(tile);
         long pixels = (long)width * height;
         Lazy<BImage?>? image;
         lock (_images)
@@ -59,18 +64,17 @@ internal sealed class GradientTileCache : IDisposable
     }
 
     /// <summary>A gradient and a size, equal to another when they give the same pixels.</summary>
-    private readonly struct Key(DrawTiledGradientItem item, int width, int height) : IEquatable<Key>
+    private readonly struct Key(DrawTiledGradientItem item, SizeF tile) : IEquatable<Key>
     {
         private readonly DrawTiledGradientItem _item = item;
-        private readonly int _width = width;
-        private readonly int _height = height;
+        private readonly SizeF _tile = tile;
 
         private IReadOnlyList<GradientStop> Stops => _item.Stops ?? [];
 
         public bool Equals(Key other)
         {
             var (one, two) = (_item, other._item);
-            if (_width != other._width || _height != other._height
+            if (_tile != other._tile
                 || one.IsConic != two.IsConic || one.IsRadial != two.IsRadial
                 || one.Angle != two.Angle || one.FromAngle != two.FromAngle
                 || one.CenterX != two.CenterX || one.CenterY != two.CenterY
@@ -95,8 +99,7 @@ internal sealed class GradientTileCache : IDisposable
         public override int GetHashCode()
         {
             var hash = new HashCode();
-            hash.Add(_width);
-            hash.Add(_height);
+            hash.Add(_tile);
             hash.Add(_item.Angle);
             foreach (var stop in Stops)
                 hash.Add(stop.Color);

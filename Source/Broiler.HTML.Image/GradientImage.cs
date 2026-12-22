@@ -148,7 +148,7 @@ internal static class GradientImage
         new PointF(
             (tile.X + (gradient.CenterX * tile.Width) - area.X) / area.Width,
             (tile.Y + (gradient.CenterY * tile.Height) - area.Y) / area.Height),
-        IsLinear(gradient) ? MoveToLineOf(area, tile, positions, gradient.Angle) : positions);
+        IsLinear(gradient) ? PaintWalker.MoveToLineOf(area, tile, positions, gradient.Angle) : positions);
 
     private static bool IsLinear(DrawTiledGradientItem gradient) => !gradient.IsRadial && !gradient.IsConic;
 
@@ -212,21 +212,5 @@ internal static class GradientImage
             double onBlack = ((to * other.A) - (from * one.A)) / 255d;
             return Math.Max(Math.Abs(onBlack), Math.Abs(onBlack - (other.A - one.A)));
         }
-    }
-
-    /// <summary>
-    /// Measures the positions of a linear gradient's stops on the line it has in <paramref name="area"/> instead of
-    /// the one in its <paramref name="tile"/>.
-    /// </summary>
-    private static float[] MoveToLineOf(RectangleF area, RectangleF tile, float[] positions, float angle)
-    {
-        var (sin, cos) = Math.SinCos(angle * Math.PI / 180d);
-        double line = PaintWalker.LinearGradientLineLength(angle, tile.Size);
-        double lineInArea = PaintWalker.LinearGradientLineLength(angle, area.Size);
-        double x = area.X + (area.Width / 2d) - tile.X - (tile.Width / 2d);
-        double y = area.Y + (area.Height / 2d) - tile.Y - (tile.Height / 2d);
-        double middle = 0.5 + (((x * sin) - (y * cos)) / line);
-
-        return [.. positions.Select(position => (float)(0.5 + ((position - middle) * line / lineInArea)))];
     }
 }
