@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using System.Linq;
 using Broiler.CSS;
 using Broiler.Graphics.Color;
 using Broiler.Layout.IR;
@@ -197,7 +198,7 @@ internal static partial class PaintWalker
     /// <summary>
     /// Builds the clip for a fragment's <c>clip-path</c>, or returns <c>false</c> when it is
     /// <c>none</c> or uses a basic shape the rasterizer does not model. <c>inset()</c> becomes a
-    /// rectangular clip, <c>polygon()</c> a polygon clip, and <c>circle()</c>/<c>ellipse()</c> an
+    /// rectangular clip, with round corners if it has any, <c>polygon()</c> a polygon clip, and <c>circle()</c>/<c>ellipse()</c> an
     /// elliptical one. <c>url(#id)</c> resolves against the document's <c>&lt;clipPath&gt;</c>
     /// definitions. The rest (<c>path()</c>, <c>shape()</c>) are still unhandled, and leaving those
     /// unclipped is the safer failure — a wrong clip erases content the page meant to show.
@@ -236,38 +237,19 @@ internal static partial class PaintWalker
         if (!clipPath.StartsWith("inset(", StringComparison.OrdinalIgnoreCase))
             return false;
 
-        var insetArgs = clipPath[6..^1];
-        int roundIndex = insetArgs.IndexOf(" round ", StringComparison.OrdinalIgnoreCase);
-        if (roundIndex >= 0)
-            insetArgs = insetArgs[..roundIndex];
-
-        var parts = insetArgs.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0 || parts.Length > 4)
+        var parts = SplitOnTopLevelSpaces(clipPath[6..^1]);
+        int round = parts.FindIndex(static part => part.Equals("round", StringComparison.OrdinalIgnoreCase));
+        string? radii = round >= 0 ? string.Join(' ', parts.Skip(round + 1)) : null;
+        if (round >= 0)
+            parts.RemoveRange(round, parts.Count - round);
+        if (parts.Count is 0 or > 4 || !parts.TrueForAll(IsClipPathLength))
             return false;
 
         float emSize = GetPositionEmSize(fragment.Style);
         float top = ParseInsetClipPathValue(parts[0], bounds.Height, emSize);
-        float right = parts.Length switch
-        {
-            1 => top,
-            2 => ParseInsetClipPathValue(parts[1], bounds.Width, emSize),
-            3 => ParseInsetClipPathValue(parts[1], bounds.Width, emSize),
-            _ => ParseInsetClipPathValue(parts[1], bounds.Width, emSize),
-        };
-        float bottom = parts.Length switch
-        {
-            1 => top,
-            2 => top,
-            3 => ParseInsetClipPathValue(parts[2], bounds.Height, emSize),
-            _ => ParseInsetClipPathValue(parts[2], bounds.Height, emSize),
-        };
-        float left = parts.Length switch
-        {
-            1 => right,
-            2 => right,
-            3 => right,
-            _ => ParseInsetClipPathValue(parts[3], bounds.Width, emSize),
-        };
+        float right = ParseInsetClipPathValue(parts.Count > 1 ? parts[1] : parts[0], bounds.Width, emSize);
+        float bottom = parts.Count > 2 ? ParseInsetClipPathValue(parts[2], bounds.Height, emSize) : top;
+        float left = parts.Count > 3 ? ParseInsetClipPathValue(parts[3], bounds.Width, emSize) : right;
 
         var clipRect = new RectangleF(
             bounds.X + left,
@@ -279,8 +261,36 @@ internal static partial class PaintWalker
         // it, both say the element is not to be seen. Emitting it lets the backend clip to it;
         // dropping it painted the element in full.
 
-        clipItem = new ClipItem { Bounds = bounds, ClipRect = clipRect };
+        if ((radii is null ? new RoundBox(clipRect) : RoundedBy(radii, clipRect, bounds.Size, emSize)) is not { } shape)
+            return false;
+
+        clipItem = shape.ToClip(bounds);
         return true;
+    }
+
+    /// <summary>
+    /// A box with the round corners of a <c>border-radius</c>: up to four radii across, clockwise from the top left, and
+    /// after a slash those down. Percentages go by <paramref name="basis"/>. There is none for a value that is not valid.
+    /// </summary>
+    private static RoundBox? RoundedBy(string radii, RectangleF box, SizeF basis, float emSize)
+    {
+        var axes = CssSyntax.SplitTopLevel(radii, '/').Select(SplitOnTopLevelSpaces).ToList();
+        if (axes.Count > 2 || !axes.TrueForAll(values => values.Count is > 0 and <= 4 && values.TrueForAll(IsClipPathLength)))
+            return null;
+
+        var across = Corners(axes[0], basis.Width);
+        var down = Corners(axes[^1], basis.Height);
+        return across.Concat(down).Any(static radius => radius < 0f)
+            ? null
+            : new RoundBox(box, Corner(0), Corner(1), Corner(2), Corner(3)).Fit();
+
+        float[] Corners(List<string> values, float side)
+        {
+            var sizes = values.ConvertAll(value => ParseInsetClipPathValue(value, side, emSize));
+            return [sizes[0], sizes[sizes.Count > 1 ? 1 : 0], sizes[sizes.Count > 2 ? 2 : 0], sizes[sizes.Count > 3 ? 3 : sizes.Count > 1 ? 1 : 0]];
+        }
+
+        SizeF Corner(int index) => new(across[index], down[index]);
     }
 
     /// <summary>
@@ -739,6 +749,10 @@ internal static partial class PaintWalker
         coordinate = origin + ParseInsetClipPathValue(token, extent, emSize);
         return true;
     }
+
+    /// <summary>Whether <see cref="ParseInsetClipPathValue"/> can read a value.</summary>
+    private static bool IsClipPathLength(string value) =>
+        CssLengthParser.IsValidLength(value) || float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
 
     private static float ParseInsetClipPathValue(string value, float referenceLength, float emSize)
     {

@@ -100,6 +100,7 @@ public sealed class TurnedContentTests
     [InlineData("transform:rotate(10deg);transform-origin:right bottom")]
     [InlineData("transform:translate(-50%,25%)")]
     [InlineData("clip-path:circle(40%)")]
+    [InlineData("clip-path:inset(20% 10% round 9px)")]
     [InlineData("clip-path:polygon(50% 0,100% 100%,0 100%)")]
     public void A_Picture_Has_The_Middle_Of_Its_Box(string style)
     {

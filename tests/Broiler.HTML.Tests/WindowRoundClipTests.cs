@@ -52,6 +52,7 @@ public sealed class WindowRoundClipTests
         $"<div style=\"{Card};left:30.4px;top:20.7px\"><img src=\"{Red}\" style=\"display:block;width:120px;height:48px\"></div>",
         $"<div style=\"{Card};left:-9px;top:-5px\"><img src=\"{Red}\" style=\"display:block;width:120px;height:48px\"></div>",
         $"<div style=\"{Place};background:#26a;clip-path:circle(20px at 30px 25px)\"></div>",
+        $"<div style=\"{Place};clip-path:inset(4px 9px round 14px)\"><div style=\"height:25px;background:#26a\"></div><div style=\"height:25px;background:#c33\"></div></div>",
     ]);
 
     [Theory]

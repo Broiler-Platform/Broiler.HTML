@@ -125,6 +125,28 @@ public sealed class RoundClipTests
         $"<div style=\"position:absolute;left:20px;top:10px;width:140px;height:70px;border-radius:{outer};background:{AlsoRed}\"></div>",
         $"<div style=\"{Place};border-radius:{radius};overflow:clip;overflow-clip-margin:10px\"><div style=\"position:absolute;inset:-20px;background:{AlsoRed}\"></div></div>");
 
+    /// <summary>A shape for <c>clip-path</c> has the corners that the word <c>round</c> gives it.</summary>
+    [Theory]
+    [InlineData("inset(0 round 12px)", 0, 0, 0, 0, "12px")]
+    [InlineData("inset(5px 20px round 8px)", 5, 20, 5, 20, "8px")]
+    [InlineData("INSET(1px 2px 3px 4px ROUND 20px 0)", 1, 2, 3, 4, "20px 0")]
+    [InlineData("inset(5px round 2px 8px 16px 30px)", 5, 5, 5, 5, "2px 8px 16px 30px")]
+    [InlineData("inset(0 round 10px 20px 30px/4px 8px)", 0, 0, 0, 0, "10px 20px 30px/4px 8px")]
+    [InlineData("inset(0 round 999px)", 0, 0, 0, 0, "999px")]
+    [InlineData("inset(0 round 50%)", 0, 0, 0, 0, "50%")]
+    [InlineData("inset(calc(2px + 3px) round calc(1px + 7px))", 5, 5, 5, 5, "8px")]
+    [InlineData("inset(10% round 10%)", 5, 12, 5, 12, "12px/5px")]
+    [InlineData("inset(5px)", 5, 5, 5, 5, "0")]
+    [InlineData("inset(5px round)", 0, 0, 0, 0, "0")]
+    [InlineData("inset(round 5px)", 0, 0, 0, 0, "0")]
+    [InlineData("inset(5px round -5px)", 0, 0, 0, 0, "0")]
+    [InlineData("inset(5px round 5px/6px/7px)", 0, 0, 0, 0, "0")]
+    [InlineData("inset(5px round 1px 1px 1px 1px 1px)", 0, 0, 0, 0, "0")]
+    [InlineData("inset(5px rounded 5px)", 0, 0, 0, 0, "0")]
+    public void An_Inset_Shape_Has_Them(string shape, int top, int right, int bottom, int left, string radius) => RoundCornerTests.AssertSame(
+        $"<div style=\"position:absolute;left:{30 + left}px;top:{20 + top}px;width:{120 - left - right}px;height:{50 - top - bottom}px;border-radius:{radius};background:{AlsoRed}\"></div>",
+        $"<div style=\"{Place};background:{AlsoRed};clip-path:{shape}\"></div>");
+
     /// <summary>A link is where it shows. In a corner that is cut away it does not, be it that of the link or of a box around it.</summary>
     [Theory]
     [InlineData(32, 22, false)]
