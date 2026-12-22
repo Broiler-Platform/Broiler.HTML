@@ -1,4 +1,6 @@
 using System.Drawing;
+using Broiler.Graphics.Color;
+using Broiler.HTML.Image;
 using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Tests;
@@ -10,6 +12,20 @@ namespace Broiler.HTML.Tests;
 public sealed class OverflowTests
 {
     private const int Width = 200, Height = 100;
+
+    private static readonly BColor Red = BColor.FromArgb(255, 204, 51, 51);
+
+    /// <summary>The rectangle that has this colour, which must fill it.</summary>
+    private static Rectangle PlaceOf(BColor colour, BBitmap picture)
+    {
+        var points = (from y in Enumerable.Range(0, picture.Height) from x in Enumerable.Range(0, picture.Width) where picture.GetPixel(x, y) == colour select new Point(x, y)).ToList();
+        if (points.Count == 0)
+            return Rectangle.Empty;
+
+        var place = Rectangle.FromLTRB(points.Min(static p => p.X), points.Min(static p => p.Y), points.Max(static p => p.X) + 1, points.Max(static p => p.Y) + 1);
+        Assert.Equal(place.Width * place.Height, points.Count);
+        return place;
+    }
 
     private static RectangleF PlaceIn(string body, string id)
     {
@@ -95,6 +111,36 @@ public sealed class OverflowTests
         container.MaxSize = window;
         Assert.Empty(TestContent.Render(container, "<!DOCTYPE html><body style=\"margin:0\">" + body.Replace("TALL", Tall).Replace("WIDE", Wide), "https://example.test/"));
         return container.ActualSize;
+    }
+
+    /// <summary>
+    /// Many pages are a frame as high as the window, in which one box scrolls. In a window that can only scroll the page,
+    /// what is in there can still be read.
+    /// </summary>
+    [Theory]
+    [InlineData("<div style=\"height:100vh;overflow:auto\">TALL</div>", 600)]
+    [InlineData("<div style=\"display:flex;flex-direction:column;height:100vh\"><div style=\"height:20px\"></div><div style=\"flex:1;overflow:auto\">TALL</div></div>", 620)]
+    [InlineData("<div style=\"height:90px;overflow:auto\">TALL</div>", 90)]
+    [InlineData("<div style=\"height:100vh;overflow:hidden\">TALL</div>", 100)]
+    public void A_Box_That_Ends_With_The_Window_Goes_On(string body, float height)
+    {
+        body = body.Replace("TALL", Tall, StringComparison.Ordinal);
+
+        Assert.Equal(height, SizeOf(body, new SizeF(Width, Height)).Height);
+        using var scrolled = TestContent.Paint(body, Width, Height, scroll: 300);
+        Assert.Equal(height > Height ? new Rectangle(0, 0, 50, Height) : Rectangle.Empty, PlaceOf(Red, scrolled));
+    }
+
+    /// <summary>The same if the page is not drawn at the corner of the window.</summary>
+    [Fact]
+    public void It_Ends_With_The_Window_Where_The_Page_Lies()
+    {
+        using var container = TestContent.Container();
+        container.MaxSize = new SizeF(Width, Height);
+        container.Location = new PointF(10, 25);
+        Assert.Empty(TestContent.Render(container, $"<!DOCTYPE html><body style=\"margin:0\"><div style=\"height:100vh;overflow:auto\">{Tall}</div>", "https://example.test/"));
+
+        Assert.Equal(new SizeF(Width, 600), container.ActualSize);
     }
 
     /// <summary>

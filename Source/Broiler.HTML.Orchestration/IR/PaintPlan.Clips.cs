@@ -72,6 +72,11 @@ internal sealed partial class PaintPlan
         if (!hasWidth)
             rect = rect with { X = -Far, Width = 2 * Far };
 
+        // Many pages are a frame as high as the window, in which a box scrolls. Where that ends with the window, nobody can
+        // see whether it clips. So it does not, and one who can only scroll the page gets to the rest of it.
+        if (style.Overflow is "auto" or "scroll" && _windowEnd is { } end && Math.Abs(rect.Bottom - end) < 0.5f)
+            rect.Height = Far;
+
         return rect;
     }
 
