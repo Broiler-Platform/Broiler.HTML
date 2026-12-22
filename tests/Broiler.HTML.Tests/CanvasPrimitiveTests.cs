@@ -54,6 +54,47 @@ public sealed class CanvasPrimitiveTests
         Assert.Equal(BColor.Black, bitmap.GetPixel(5, 4));
     }
 
+    /// <summary>
+    /// A translucent fill takes rows in runs of the same colour. It gives each pixel what it gets by itself, whatever lies
+    /// beside it, also in a layer that is transparent in places.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(77)]
+    [InlineData(128)]
+    [InlineData(254)]
+    [InlineData(255)]
+    public void A_Fill_Gives_Each_Pixel_What_It_Gets_By_Itself(byte alpha)
+    {
+        using var expected = Backdrop();
+        using var actual = Backdrop();
+        using var byPixel = new BCanvas(expected);
+        using var byRow = new BCanvas(actual);
+
+        // Under a clip that leaves something out every pixel is looked at.
+        byPixel.PushClipExclude(new RectangleF(-5, -5, 1, 1));
+        byPixel.FillRect(new RectangleF(1, 0, 8, Size), new BColor(200, 90, 10, alpha));
+        byRow.FillRect(new RectangleF(1, 0, 8, Size), new BColor(200, 90, 10, alpha));
+
+        for (int y = 0; y < Size; y++)
+        {
+            for (int x = 0; x < Size; x++)
+                Assert.Equal(expected.GetPixel(x, y), actual.GetPixel(x, y));
+        }
+
+        static BBitmap Backdrop()
+        {
+            var bitmap = new BBitmap(Size, Size);
+            for (int y = 0; y < Size; y++)
+            {
+                for (int x = 0; x < Size; x++)
+                    bitmap.SetPixel(x, y, new BColor((byte)(x / (y + 1) * 60), (byte)(y * 20), (byte)(x == y ? 250 : 40), (byte)(x > 7 ? 0 : y % 3 == 0 ? 130 : 255)));
+            }
+
+            return bitmap;
+        }
+    }
+
     /// <summary>Each mode mixes (200, 100, 50) into (100, 150, 250) by its formula in Compositing and Blending 1.</summary>
     [Theory]
     [InlineData("multiply", 78, 59, 49)]

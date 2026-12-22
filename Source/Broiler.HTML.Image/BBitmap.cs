@@ -71,8 +71,14 @@ public sealed class BBitmap : IDisposable
     /// both included. Only while <see cref="SupportsConcurrentPixelWrites"/>: it does not mirror into the
     /// compat surface as <see cref="SetPixel"/> does.
     /// </summary>
-    internal void FillRow(int y, int fromX, int toX, BColor color) =>
-        Fill(_pixels.AsSpan(GetPixelIndex(fromX, y), (toX - fromX + 1) * 4), color);
+    internal void FillRow(int y, int fromX, int toX, BColor color) => Fill(MemoryMarshal.AsBytes(GetRow(y, fromX, toX)), color);
+
+    /// <summary>
+    /// The pixels from column <paramref name="fromX"/> to column <paramref name="toX"/> of a row, to be written only while
+    /// <see cref="SupportsConcurrentPixelWrites"/>, like <see cref="FillRow"/>.
+    /// </summary>
+    internal Span<uint> GetRow(int y, int fromX, int toX) =>
+        MemoryMarshal.Cast<byte, uint>(_pixels.AsSpan(GetPixelIndex(fromX, y), (toX - fromX + 1) * 4));
 
     /// <summary>
     /// Makes a box of pixels transparent again, as they are in a new bitmap. Only while

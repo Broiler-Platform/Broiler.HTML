@@ -310,14 +310,14 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
         if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
             return;
 
-        bool fillsRows = allVisible && color.A == 255 && target.SupportsConcurrentPixelWrites;
+        bool fillsRows = allVisible && target.SupportsConcurrentPixelWrites;
         ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
         {
             for (int y = fromY; y <= toY; y++)
             {
                 if (fillsRows)
                 {
-                    target.FillRow(y, minX, maxX, color);
+                    BlendRow(target, y, minX, maxX, color);
                     continue;
                 }
 
@@ -1593,6 +1593,33 @@ internal sealed class BCanvas(BBitmap bitmap) : IDisposable
 
         // An opaque source hides whatever is under it.
         bitmap.SetPixel(x, y, source.A == 255 ? source : CompositeSourceOver(source, bitmap.GetPixel(x, y)));
+    }
+
+    /// <summary>
+    /// Composites a colour over a row, from column <paramref name="fromX"/> to column <paramref name="toX"/>, both included.
+    /// Pixels next to each other that are the same come out the same, and most of a page has one colour. Only while
+    /// <see cref="BBitmap.SupportsConcurrentPixelWrites"/>.
+    /// </summary>
+    private static void BlendRow(BBitmap bitmap, int y, int fromX, int toX, BColor source)
+    {
+        if (source.A == 255)
+            bitmap.FillRow(y, fromX, toX, source);
+        if (source.A is 0 or 255)
+            return;
+
+        var rest = bitmap.GetRow(y, fromX, toX);
+        while (!rest.IsEmpty)
+        {
+            uint below = rest[0];
+            int same = 1;
+            if (rest.Length > 1 && rest[1] == below)
+                same = rest.IndexOfAnyExcept(below) is >= 0 and var end ? end : rest.Length;
+
+            BlendPixel(bitmap, toX + 1 - rest.Length, y, source);
+            if (same > 1)
+                rest[1..same].Fill(rest[0]);
+            rest = rest[same..];
+        }
     }
 
     private static void BlendPixel(BBitmap bitmap, int x, int y, BColor source, PixelBlend blendMode)
