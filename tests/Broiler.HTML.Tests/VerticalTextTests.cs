@@ -130,8 +130,9 @@ public sealed class VerticalTextTests : IDisposable
     [InlineData("LLLLLL", "", 1, 45, "LL", 10, 50)]
     [InlineData("中LLL中", "", 45, 85, "LL", 50, 90)]
     [InlineData("LLLLLL", "writing-mode:sideways-lr", 119, 75, "LL", 90, 130)]
-    [InlineData("LLLLLL", "", 1, 110, "LLLLLL", 10, 130)]
-    [InlineData("LLLL", "", 19, 23, "L", 10, 30)]
+    [InlineData("LLLLLL", "", 1, 108, "LLLLL", 10, 110)]
+    [InlineData("LLL", "text-orientation:upright", 22, 62, "L", 50, 90)]
+    [InlineData("LLLL", "", 9, 13, "L", 10, 30)]
     public void A_Selection_Follows_The_Line(string text, string style, float from, float to, string expected, float top, float bottom)
     {
         RectangleF place = Open(text, style);
@@ -152,7 +153,7 @@ public sealed class VerticalTextTests : IDisposable
     {
         RectangleF place = Open(text, "height:120px;" + style);
         Assert.Equal(place.Left + firstLine, _container.CreateDisplayList().Items.OfType<DrawTextItem>().First().Bounds.Left);
-        Select(new PointF(place.Left + firstLine + 20, place.Top + 1), new PointF(place.Left + x, place.Top + 85));
+        Select(new PointF(place.Left + firstLine + 20, place.Top + 1), new PointF(place.Left + x, place.Top + 75));
 
         Assert.Equal(expected, _container.GetSelectedText()?.ReplaceLineEndings(""));
     }
