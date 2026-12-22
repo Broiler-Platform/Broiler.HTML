@@ -1003,7 +1003,7 @@ internal sealed class LayoutTreeBuilder
                     if (tag.Name.Equals(HtmlConstants.Hr, StringComparison.OrdinalIgnoreCase))
                         box.Height = TranslateLength(value);
                     else if (tag.Name.Equals(HtmlConstants.Font, StringComparison.OrdinalIgnoreCase))
-                        box.FontSize = value;
+                        box.FontSize = TranslateFontSize(value) ?? box.FontSize;
                     else if (tag.Name.Equals(HtmlConstants.Input, StringComparison.OrdinalIgnoreCase))
                     {
                         // HTML5 §4.10.5.3.7: The size attribute on <input>
@@ -1132,6 +1132,43 @@ internal sealed class LayoutTreeBuilder
         tagName.Equals(HtmlConstants.Iframe, StringComparison.OrdinalIgnoreCase) ||
         tagName.Equals("object", StringComparison.OrdinalIgnoreCase) ||
         tagName.Equals("embed", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The font sizes that <c>&lt;font size="1"&gt;</c> to <c>&lt;font size="7"&gt;</c> stand for.
+    /// </summary>
+    /// <remarks>
+    /// The HTML Standard names the keywords <c>x-small</c> to <c>xxx-large</c>. These are the sizes browsers give
+    /// them, as Broiler.Layout has others for all but <c>medium</c>, and none for <c>xxx-large</c>.
+    /// </remarks>
+    private static readonly string[] LegacyFontSizes = ["10px", "13px", CssConstants.Medium, "18px", "24px", "32px", "48px"];
+
+    /// <summary>
+    /// The font size a <c>&lt;font&gt;</c> gets from its <c>size</c> attribute, by the HTML Standard's rules for
+    /// parsing a legacy font size (§15.3.4), or null when the attribute says none and the size is inherited.
+    /// </summary>
+    /// <remarks>
+    /// The number is not a length. It was taken for one, so <c>size="2"</c> was text of 2px, and <c>size="-1"</c>
+    /// none at all. With a sign it counts from 3, whatever the size of the text around it.
+    /// </remarks>
+    private static string? TranslateFontSize(string value)
+    {
+        var text = value.AsSpan().TrimStart(" \t\n\f\r");
+        var sign = text.StartsWith("+") ? 1 : text.StartsWith("-") ? -1 : 0;
+        if (sign != 0)
+            text = text[1..];
+
+        // Whatever follows the digits does not count: size="2px" is size="2".
+        var end = text.IndexOfAnyExceptInRange('0', '9');
+        var digits = end < 0 ? text : text[..end];
+        if (digits.IsEmpty)
+            return null;
+
+        // Any number from 10 on is past the last size, with a sign as without one.
+        var number = int.TryParse(digits, System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var parsed) ? Math.Min(parsed, 10) : 10;
+        var size = sign == 0 ? number : 3 + (sign * number);
+        return LegacyFontSizes[Math.Clamp(size, 1, LegacyFontSizes.Length) - 1];
+    }
 
     private static string TranslateLength(string htmlLength)
     {
