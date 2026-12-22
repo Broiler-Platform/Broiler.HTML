@@ -49,14 +49,32 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
     /// </summary>
     public static void FindAll(CssBox root, Fragment tree)
     {
-        if (tree.Style.Display is "table" or "inline-table")
-            FindIn(root, tree);
+        FindBelow(root, tree);
 
-        int next = 0;
-        foreach (var box in root.Boxes)
+        // In print, fixed boxes appear on every page. After the fragments of the root's boxes come those for the second
+        // and all further pages, first of one such box, then of the next.
+        var repeated = tree.Children.Skip(root.Boxes.Count(HasFragment)).ToList();
+        if (repeated.Count > 0 && FixedBoxesIn(root).ToList() is { Count: > 0 } boxes)
         {
-            if (HasFragment(box) && next < tree.Children.Count)
-                FindAll(box, tree.Children[next++]);
+            for (int i = 0; i < repeated.Count; i++)
+                FindBelow(boxes[(int)((long)i * boxes.Count / repeated.Count)], repeated[i]);
+        }
+
+        static IEnumerable<CssBox> FixedBoxesIn(CssBox box) => box.Boxes.SelectMany(static child =>
+            child.Position != "fixed" ? FixedBoxesIn(child) : child.Display != "none" && HasFragment(child) ? [child] : []);
+    }
+
+    private static void FindBelow(CssBox box, Fragment fragment)
+    {
+        if (fragment.Style.Display is "table" or "inline-table")
+            FindIn(box, fragment);
+
+        // As ChildrenOf, but without allocating anything for each box on the page.
+        int next = 0;
+        foreach (var child in box.Boxes)
+        {
+            if (HasFragment(child) && next < fragment.Children.Count)
+                FindBelow(child, fragment.Children[next++]);
         }
     }
 
@@ -245,7 +263,7 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
             parts[i] = RectangleF.FromLTRB(MathF.Round(part.Left), MathF.Round(part.Top), MathF.Round(part.Right), MathF.Round(part.Bottom));
         }
 
-        Found.Add(fragment, new TableTrack(box, parts));
+        Found.AddOrUpdate(fragment, new TableTrack(box, parts));
 
         static bool ShareASide(RectangleF one, RectangleF other) =>
             (Meet(one.Top, other.Top) && Meet(one.Bottom, other.Bottom) && (Meet(one.Right, other.Left) || Meet(one.Left, other.Right)))

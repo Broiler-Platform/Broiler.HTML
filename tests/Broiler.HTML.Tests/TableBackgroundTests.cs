@@ -1,6 +1,7 @@
 using System.Drawing;
 using Broiler.Graphics.Color;
 using Broiler.HTML.Image;
+using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Tests;
 
@@ -171,6 +172,32 @@ public sealed class TableBackgroundTests
     {
         using var expected = Paint($"<div style=\"margin-top:20px;width:80px;height:20px;background:#fc0;{effect}\"></div>");
         using var actual = Paint(Table($".b{{background:#fc0;{effect}}}", "<tr><td></td><td></td></tr><tr class=b><td></td><td></td></tr><tr><td></td><td></td></tr>"));
+
+        AssertSame(expected, actual);
+    }
+
+    /// <summary>In print, a fixed box appears on every page, and with it the table it holds.</summary>
+    [Fact]
+    public void They_Show_On_Every_Page()
+    {
+        using var container = new HtmlContainer { MaxSize = new SizeF(Width, 0), PageSize = new SizeF(Width, 50) };
+        container.SetHtmlWithStyleSet("<!DOCTYPE html><body style=\"margin:0\"><p style=\"position:fixed;left:200px\">.</p>" +
+            $"<div style=\"position:fixed;left:0;top:0\">{Table("tr{background:#fc0}", "<tr><td></td></tr>")}</div><p style=\"margin:0;height:150px\"></p>");
+        container.PerformLayout();
+
+        var rows = container.CreateDisplayList().Items.OfType<FillRectItem>().Select(item => item.Bounds).OrderBy(row => row.Top);
+
+        Assert.Equal([new RectangleF(0, 0, 40, 20), new RectangleF(0, 50, 40, 20), new RectangleF(0, 100, 40, 20)], rows);
+    }
+
+    /// <summary>A box in front that is not shown at all, for want of the box it is anchored to, does not mix up the tables.</summary>
+    [Fact]
+    public void A_Box_Without_Its_Anchor_Is_Passed_Over()
+    {
+        const string Hidden = "<div style=\"position:absolute;position-anchor:--none;position-visibility:anchors-valid\">.</div>";
+        const string Rows = "<tr class=b><td class=c></td><td class=c></td></tr><tr><td></td><td></td></tr>";
+        using var expected = Paint(Hidden + Table(".c{background:#fc0}", Rows));
+        using var actual = Paint(Hidden + Table(".b{background:#fc0}", Rows));
 
         AssertSame(expected, actual);
     }
