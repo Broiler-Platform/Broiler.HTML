@@ -517,5 +517,20 @@ internal static partial class PaintWalker
         public float CenterX { get; set; } = 0.5f;
         public float CenterY { get; set; } = 0.5f;
         public float FromAngle { get; set; }
+
+        /// <summary>
+        /// Lays the gradient out on a <paramref name="larger"/> tile. On the one it had, its colours stay where they
+        /// are.
+        /// </summary>
+        public void MoveTo(RectangleF larger, RectangleF tile)
+        {
+            CenterX = (tile.X + (CenterX * tile.Width) - larger.X) / larger.Width;
+            CenterY = (tile.Y + (CenterY * tile.Height) - larger.Y) / larger.Height;
+            if (!IsRadial && !IsConic)
+            {
+                var positions = MoveToLineOf(larger, tile, [.. Stops.Select(static stop => stop.Position)], Angle);
+                Stops = [.. Stops.Zip(positions, static (stop, position) => new GradientStop { Color = stop.Color, Position = position })];
+            }
+        }
     }
 }

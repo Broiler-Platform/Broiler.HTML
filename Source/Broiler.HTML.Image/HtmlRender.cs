@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using Broiler.HTML.Image.Adapters;
@@ -139,6 +140,19 @@ public static class HtmlRender
 
         pixelBuffer = null;
         return false;
+    }
+
+    /// <summary>
+    /// The parts of a gradient background to paint as images of their own, for which
+    /// <see cref="CreatePixelBuffer(DrawTiledGradientItem, RectangleF, out RectangleF)"/> takes the least time. Where
+    /// there are several, they meet edge to edge, and are to be drawn without smoothing so that no seam shows.
+    /// </summary>
+    /// <param name="shown">The part of the gradient that shows, in the coordinates of the display list.</param>
+    public static IReadOnlyList<RectangleF> GetImageParts(DrawTiledGradientItem gradient, RectangleF shown)
+    {
+        ArgumentNullException.ThrowIfNull(gradient);
+
+        return GradientImage.PartsOf(gradient, shown);
     }
 
     /// <summary>
