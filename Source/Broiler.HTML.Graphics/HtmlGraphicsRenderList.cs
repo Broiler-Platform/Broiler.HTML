@@ -138,6 +138,9 @@ public static partial class HtmlGraphicsRenderListBuilder
                 case RoundPartItem part:
                     DrawRoundPart(list, renderer, images, imageCache, part, visible, opacity);
                     break;
+                case CornerItem corner:
+                    DrawCorner(list, renderer, images, corner, visible, opacity);
+                    break;
                 case ClipItem clipItem:
                     bool clips = IsDrawable(clipItem.ClipRect);
                     clipStack.Push((clips, visible));
@@ -230,27 +233,8 @@ public static partial class HtmlGraphicsRenderListBuilder
     /// The box around all that <paramref name="matrix"/> maps into <paramref name="shown"/>. It is empty for a
     /// matrix that flattens its content, of which nothing shows.
     /// </summary>
-    private static RectangleF BeforeTransform(BMatrix3x2 matrix, RectangleF shown)
-    {
-        double determinant = (matrix.M11 * matrix.M22) - (matrix.M12 * matrix.M21);
-        if (determinant == 0 || !double.IsFinite(determinant))
-            return RectangleF.Empty;
-
-        ReadOnlySpan<PointF> corners =
-            [new(shown.Left, shown.Top), new(shown.Right, shown.Top), new(shown.Right, shown.Bottom), new(shown.Left, shown.Bottom)];
-        double left = double.PositiveInfinity, top = double.PositiveInfinity;
-        double right = double.NegativeInfinity, bottom = double.NegativeInfinity;
-        foreach (var corner in corners)
-        {
-            double dx = corner.X - matrix.M31, dy = corner.Y - matrix.M32;
-            double x = ((dx * matrix.M22) - (dy * matrix.M21)) / determinant;
-            double y = ((dy * matrix.M11) - (dx * matrix.M12)) / determinant;
-            (left, right) = (Math.Min(left, x), Math.Max(right, x));
-            (top, bottom) = (Math.Min(top, y), Math.Max(bottom, y));
-        }
-
-        return RectangleF.FromLTRB((float)left, (float)top, (float)right, (float)bottom);
-    }
+    private static RectangleF BeforeTransform(BMatrix3x2 matrix, RectangleF shown) =>
+        Inverse(matrix) is { } back ? BoxAround(back, shown) : RectangleF.Empty;
 
     private static void FillRect(BRenderList list, RectangleF rect, BColor color, double opacity)
     {

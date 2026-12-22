@@ -28,24 +28,26 @@ public static partial class HtmlGraphicsRenderListBuilder
     }
 
     /// <summary>
-    /// The items of a page in the form in which they are drawn: some together, and without those that a clip hides that has no
-    /// room.
+    /// The items of a page in the form in which they are drawn: some together, some divided, and without those that a clip
+    /// hides that has no room.
     /// </summary>
-    private sealed class Arrangement(IReadOnlyList<DisplayItem> items, IBroilerRenderer renderer)
+    private sealed partial class Arrangement(IReadOnlyList<DisplayItem> items, IBroilerRenderer renderer)
     {
-        private readonly List<DisplayItem> _arranged = new(items.Count);
+        private readonly List<DisplayItem> _arranged = new(items.Count + (items.Count / 8));
 
         /// <summary>The clips and transforms around the item at hand, from the outside in.</summary>
         private readonly List<Surrounding> _around = [];
 
         /// <param name="Item">The clip or transform.</param>
+        /// <param name="Round">The shape of a clip with round corners.</param>
+        /// <param name="IsInRound">Whether this or one around it is such a clip.</param>
         /// <param name="ToPage">The way from the coordinates in it to those of the page.</param>
         /// <param name="DrawsImages">
         /// Whether images and boxes with round corners can be drawn in it. The software renderer neither turns nor mirrors them.
         /// </param>
-        private sealed record Surrounding(DisplayItem? Item, BMatrix3x2 ToPage, bool DrawsImages)
+        private sealed record Surrounding(DisplayItem? Item, RoundBox? Round, bool IsInRound, BMatrix3x2 ToPage, bool DrawsImages)
         {
-            public static readonly Surrounding Page = new(null, BMatrix3x2.Identity, true);
+            public static readonly Surrounding Page = new(null, null, false, BMatrix3x2.Identity, true);
         }
 
         public static IReadOnlyList<DisplayItem> Of(IReadOnlyList<DisplayItem> items, IBroilerRenderer renderer) =>
@@ -65,22 +67,28 @@ public static partial class HtmlGraphicsRenderListBuilder
                             depth += items[++index] is ClipItem ? 1 : items[index] is RestoreItem ? -1 : 0;
                         break;
                     case ClipItem clip when around.DrawsImages && FindRoundPart(items, index) is { } part:
-                        _arranged.Add(new RoundPartItem { Bounds = clip.ClipRect, Clip = clip, Items = part, Grid = new PixelGrid(around.ToPage) });
+                        AddDivided(new RoundPartItem { Bounds = clip.ClipRect, Clip = clip, Items = part, Grid = new PixelGrid(around.ToPage) }, index, part.Count + 2);
                         index += part.Count + 1;
                         break;
                     case BlendModeItem when FindBlendedBackground(items, index) is { } background:
-                        _arranged.Add(new BlendedBackgroundItem { Bounds = BoundsOf(background), Items = background });
+                        AddDivided(new BlendedBackgroundItem { Bounds = BoundsOf(background), Items = background }, index, background.Items.Count + 2);
                         index += background.Items.Count + 1;
                         break;
+                    case ClipItem clip when around.DrawsImages && IsRoundClip(clip):
+                        // The straight edges lie where the pixels of the images are.
+                        var shape = RoundBox.Of(clip) with { Rect = ToPixels(clip.ClipRect, ImageScale(renderer)) };
+                        _around.Add(around with { Item = shape.ToClip(), Round = shape, IsInRound = true });
+                        _arranged.Add(new ClipItem { Bounds = shape.Rect, ClipRect = shape.Rect });
+                        break;
                     case ClipItem:
-                        _around.Add(around with { Item = item });
+                        _around.Add(around with { Item = item, Round = null });
                         _arranged.Add(item);
                         break;
                     case TransformItem transform:
                         var matrix = ToMatrix(transform);
                         _around.Add(around with
                         {
-                            Item = item, ToPage = matrix * around.ToPage,
+                            Item = item, Round = null, ToPage = matrix * around.ToPage,
                             DrawsImages = around.DrawsImages && (renderer is not BImageRenderer || IsUpright(matrix)),
                         });
                         _arranged.Add(item);
@@ -89,6 +97,10 @@ public static partial class HtmlGraphicsRenderListBuilder
                         if (_around.Count > 0)
                             _around.RemoveAt(_around.Count - 1);
                         _arranged.Add(item);
+                        break;
+                    case FillRectItem or DrawBorderItem or DrawTextItem or DrawImageItem or DrawTiledImageItem or DrawTiledGradientItem
+                        or DrawLineItem or DrawSvgRectItem or DrawSvgLineItem or DrawSvgTextItem or DrawSvgEllipseItem:
+                        AddDivided(item, index, 1);
                         break;
                     default:
                         _arranged.Add(item);

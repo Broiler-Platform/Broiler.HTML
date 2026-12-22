@@ -91,6 +91,19 @@ internal readonly record struct RoundBox(RectangleF Rect, SizeF TopLeft = defaul
         SizeF More(SizeF corner) => keepsSquare && !IsCorner(corner) ? default : new(Math.Max(0f, corner.Width + by), Math.Max(0f, corner.Height + by));
     }
 
+    /// <summary>The same box with only those corners round that a rectangle reaches into, beyond where they are cut away.</summary>
+    public RoundBox WithCornersReachedBy(RectangleF rect)
+    {
+        var part = RectangleF.Intersect(Rect, rect);
+        if (part is not { Width: > 0f, Height: > 0f })
+            return new RoundBox(Rect);
+
+        float left = part.Left - Rect.Left, top = part.Top - Rect.Top, right = Rect.Right - part.Right, bottom = Rect.Bottom - part.Bottom;
+        return new(Rect, Reached(TopLeft, left, top), Reached(TopRight, right, top), Reached(BottomRight, right, bottom), Reached(BottomLeft, left, bottom));
+
+        static SizeF Reached(SizeF radii, float fromSide, float fromEnd) => IsCutAway(radii, fromSide, fromEnd) ? radii : default;
+    }
+
     public RoundBox Offset(float x, float y) => this with { Rect = new RectangleF(Rect.X + x, Rect.Y + y, Rect.Width, Rect.Height) };
 
     /// <summary>

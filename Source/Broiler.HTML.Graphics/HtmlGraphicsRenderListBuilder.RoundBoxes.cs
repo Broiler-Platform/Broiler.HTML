@@ -146,6 +146,12 @@ public static partial class HtmlGraphicsRenderListBuilder
         /// <summary>Whether the box is turned or mirrored. It has no such places then.</summary>
         public bool IsTurned => !IsUpright(toPage);
 
+        /// <summary>How long a distance down in the box is on the page.</summary>
+        public double OnPage(float distance) => distance * toPage.M22;
+
+        /// <summary>How long a distance down on the page is in the box.</summary>
+        public float InBox(double distance) => (float)(distance / toPage.M22);
+
         public float NextAcross(float x) => Place(x, toPage.M11, toPage.M31, 1);
 
         public float LastAcross(float x) => Place(x, toPage.M11, toPage.M31, -1);
@@ -344,7 +350,13 @@ public static partial class HtmlGraphicsRenderListBuilder
         }
 
         // Edges lie where the pixels of the images are.
-        RectangleF ToPixels(RectangleF exact) => RectangleF.FromLTRB(ToPixel(exact.Left), ToPixel(exact.Top), ToPixel(exact.Right), ToPixel(exact.Bottom));
+        RectangleF ToPixels(RectangleF exact) => HtmlGraphicsRenderListBuilder.ToPixels(exact, scale);
+    }
+
+    /// <summary>A box with its edges between the pixels of an image that has <paramref name="scale"/> of them for one of the page.</summary>
+    private static RectangleF ToPixels(RectangleF exact, int scale)
+    {
+        return RectangleF.FromLTRB(ToPixel(exact.Left), ToPixel(exact.Top), ToPixel(exact.Right), ToPixel(exact.Bottom));
 
         float ToPixel(float position) => MathF.Floor((position * scale) + 0.5f) / scale;
     }

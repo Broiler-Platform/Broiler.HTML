@@ -80,11 +80,8 @@ internal static partial class PaintWalker
         {
             foreach (var inline in line.Inlines)
             {
-                if (string.IsNullOrEmpty(inline.Text))
-                    continue;
-
-                // Skip line-break placeholders (CssRect uses "\n" for <br> elements)
-                if (inline.Text == "\n")
+                // Blanks show nothing: those of a line break or of preformatted text, and the one that stands for a picture.
+                if (string.IsNullOrWhiteSpace(inline.Text))
                     continue;
 
                 // A line holds the words of every box on it, hidden ones among visible ones.

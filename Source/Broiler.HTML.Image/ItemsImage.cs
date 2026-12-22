@@ -71,7 +71,11 @@ internal static class ItemsImage
     private static RectangleF WholePixels(RectangleF shown) => RectangleF.FromLTRB(
         MathF.Floor(shown.Left), MathF.Floor(shown.Top), MathF.Ceiling(shown.Right), MathF.Ceiling(shown.Bottom));
 
-    /// <summary>A small part of a long box would otherwise cost what the gradient of the whole box does.</summary>
-    private static IEnumerable<DisplayItem> CutTo(RectangleF area, IEnumerable<DisplayItem> items) =>
-        items.SelectMany<DisplayItem, DisplayItem>(item => item is DrawTiledGradientItem gradient ? GradientImage.CutTo(area, gradient) : [item]);
+    /// <summary>
+    /// A small part of a long box would otherwise cost what the gradient of the whole box does. In a box with a transform,
+    /// the part lies elsewhere.
+    /// </summary>
+    private static IEnumerable<DisplayItem> CutTo(RectangleF area, IReadOnlyList<DisplayItem> items) => items.Any(static item => item is TransformItem)
+        ? items
+        : items.SelectMany<DisplayItem, DisplayItem>(item => item is DrawTiledGradientItem gradient ? GradientImage.CutTo(area, gradient) : [item]);
 }
