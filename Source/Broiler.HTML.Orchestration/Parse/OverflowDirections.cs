@@ -86,6 +86,9 @@ internal static class OverflowDirections
             ClippedOneWay.AddOrUpdate(box, x == Clip ? Across : Down);
         }
 
+        if (scrolls && ContainerOf(box)?.Display is "flex" or "inline-flex" or "grid" or "inline-grid")
+            LetShrink(box);
+
         string ValueOf(string direction, Index which)
         {
             var values = PaintWalker.SplitOnTopLevelSpaces((style.GetValueOrDefault(direction) ?? both)?.ToLowerInvariant() ?? "");
@@ -140,6 +143,18 @@ internal static class OverflowDirections
             parent = parent.ParentBox;
 
         return parent;
+    }
+
+    /// <summary>
+    /// Lets an item of a flex box or a grid get smaller than its content, as one that scrolls may unless it has a minimum
+    /// size (CSS Flexbox 1 §4.5, CSS Grid 1 §6.6). Layout knows that only for the height in a column.
+    /// </summary>
+    private static void LetShrink(CssBox item)
+    {
+        CssUtils.SetPropertyValue(item, "min-width", OrNothing(item.MinWidth));
+        CssUtils.SetPropertyValue(item, "min-height", OrNothing(item.MinHeight));
+
+        static string OrNothing(string? size) => size is null or "" or "0" or "auto" ? "0px" : size;
     }
 
     private static List<CssRule>? Expand(IReadOnlyList<CssRule> rules)

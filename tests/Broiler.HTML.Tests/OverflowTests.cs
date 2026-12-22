@@ -22,7 +22,6 @@ public sealed class OverflowTests
 
     /// <summary>A box of 60 by 30 pixels whose content sticks out of it by 10, 20 and 30 pixels at its sides.</summary>
     private const string Content = "<div style=\"position:relative;left:-10px;top:-10px;width:90px;height:70px;background:#c33\"></div>";
-
     private const string Box = "margin:20px 0 0 30px;width:60px;height:30px;background:#ddd";
 
     private static readonly BColor Red = BColor.FromArgb(255, 204, 51, 51);
@@ -261,6 +260,37 @@ public sealed class OverflowTests
 
         static IEnumerable<Fragment> AllIn(Fragment fragment) => fragment.Children.SelectMany(AllIn).Prepend(fragment);
     }
+
+    /// <summary>An item that scrolls gets as narrow as its flex box wants, unless it has a minimum width.</summary>
+    [Theory]
+    [InlineData("overflow:hidden", 140)]
+    [InlineData("overflow-x:auto", 140)]
+    [InlineData("overflow-y:auto", 140)]
+    [InlineData("overflow-x:auto;min-width:auto", 140)]
+    [InlineData("overflow-x:auto;min-width:170px", 170)]
+    [InlineData("overflow-x:auto;min-inline-size:170px", 170)]
+    [InlineData("overflow-x:clip", 300)]
+    [InlineData("", 300)]
+    [InlineData("overflow-x:auto", 140, "inline-flex")]
+    [InlineData("overflow-x:auto", 140, "flex", "contents")]
+    public void A_Pane_Is_Narrower_Than_Its_Content(string declarations, float width, string display = "flex", string? around = null)
+    {
+        string pane = $"<div id=\"a\" style=\"flex:1;{declarations}\"><div style=\"width:300px;height:20px\"></div></div>";
+        string body = $"<div style=\"display:{display};width:{Width}px\">"
+            + (around is null ? pane : $"<div style=\"display:{around}\">{pane}</div>")
+            + "<div style=\"flex:none;width:60px\"></div></div>";
+
+        Assert.Equal(width, PlaceIn(body, "a").Width);
+    }
+
+    /// <summary>A picture that is cut to a square in a gallery.</summary>
+    [Theory]
+    [InlineData("overflow:hidden", 80)]
+    [InlineData("overflow:hidden;min-height:90px", 90)]
+    [InlineData("overflow:clip", 120)]
+    public void A_Square_In_A_Grid_Is_Lower_Than_Its_Content(string declarations, float height) =>
+        Assert.Equal(height, PlaceIn(
+            $"<div style=\"display:grid;grid-template-columns:80px 80px;align-items:start\"><div id=\"a\" style=\"aspect-ratio:1;{declarations}\"><div style=\"height:120px\"></div></div></div>", "a").Height);
 
     private const string Tall = "<div style=\"width:50px;height:600px;background:#c33\"></div>", Wide = "<div style=\"width:600px;height:20px;background:#c33\"></div>";
 
