@@ -122,6 +122,86 @@ public sealed class LinkAtPointTests
     }
 
     /// <summary>
+    /// A link in a box that a transform has moved, as scripts do with menus, is where it shows, and not where the box was
+    /// before. What clips it from outside the box stays in its place.
+    /// </summary>
+    [Theory]
+    [InlineData("translate(0, 40px)", "", 20, 50, "/first")]
+    [InlineData("translate(0, 40px)", "", 20, 90, "/second")]
+    [InlineData("translate(0, 40px)", "", 20, 10, null)]
+    [InlineData("translateY(100%)", "", 20, 90, "/first")]
+    [InlineData("scale(2)", "transform-origin: 0 0", 150, 70, "/first")]
+    [InlineData("rotate(90deg)", "transform-origin: 40px 40px", 60, 20, "/first")]
+    [InlineData("scale(0)", "", 40, 40, null)]
+    [InlineData("translate(0, 40px)", "overflow: hidden; height: 60px", 20, 90, "/second")]
+    [InlineData("translate(0, 40px)", "overflow: hidden; height: 60px", 20, 105, null)]
+    [InlineData("translate(0, 40px) translate(100px, 0)", "position: fixed", 120, 50, "/first")]
+    public void The_Link_Of_A_Moved_Box_Is_Found_Where_It_Shows(string transform, string style, float x, float y, string? link)
+    {
+        const string Entry = "display: block; height: 40px";
+        string menu = $"<div style=\"position: absolute; left: 0; top: 0; width: 80px; transform: {transform}; {style}\">"
+            + $"<a href=\"/first\" style=\"{Entry}\">x</a><a href=\"/second\" style=\"{Entry}\">x</a></div>";
+
+        Assert.Equal(link, LinkAt(menu, x, y));
+        Assert.Equal(link, LinkAt($"<div style=\"overflow: hidden; position: relative; height: 200px\">{menu}</div>", x, y));
+        if (!style.Contains("fixed"))
+            Assert.Null(LinkAt($"<div style=\"overflow: hidden; position: relative; height: 5px\">{menu}</div>", x, y));
+    }
+
+    /// <summary>What a box inside is moved by comes on top, and what clips it there is moved with it.</summary>
+    [Fact]
+    public void A_Link_In_Several_Moved_Boxes_Is_Found()
+    {
+        const string Body = "<div style=\"overflow: hidden; height: 100px\"><div style=\"transform: translate(200px, 0)\"><div style=\"overflow: hidden; width: 100px; height: 60px\">"
+            + "<a href=\"/menu\" style=\"display: block; width: 80px; height: 40px; transform: translate(50px, 30px)\">x</a></div></div></div>";
+
+        Assert.Equal("/menu", LinkAt(Body, 255, 35));
+        Assert.Equal("/menu", LinkAt(Body, 295, 55));
+        Assert.Null(LinkAt(Body, 305, 55));
+        Assert.Null(LinkAt(Body, 295, 65));
+        Assert.Null(LinkAt(Body, 245, 35));
+        Assert.Null(LinkAt(Body, 20, 20));
+    }
+
+    /// <summary>What clips a box from outside is not moved with it, whether that hides a link or shows it.</summary>
+    [Theory]
+    [InlineData("top: 150px; transform: translate(0, -100px)", "/menu")]
+    [InlineData("top: 0; transform: translate(0, 150px)", null)]
+    public void What_Clips_A_Moved_Box_Stays_In_Place(string place, string? link)
+    {
+        const string Link = "<a href=\"/menu\" style=\"STYLE display: block; height: 40px\">x</a>";
+        foreach (string style in new[] { "", "position: relative;" })
+        {
+            string body = $"<div style=\"position: relative; overflow: hidden; height: 100px\"><div style=\"position: absolute; left: 0; width: 80px; overflow: hidden; {place}\">{Link.Replace("STYLE", style)}</div></div>";
+
+            Assert.Equal(link, LinkAt(body, 20, link is null ? 170 : 70));
+        }
+    }
+
+    /// <summary>A fixed menu may hang down farther than the page goes, and its links can still be clicked.</summary>
+    [Fact]
+    public void A_Link_Below_The_End_Of_The_Page_Can_Be_Clicked()
+    {
+        using var container = new HtmlContainer { AvoidAsyncImagesLoading = true, AvoidImagesLateLoading = true, MaxSize = new SizeF(800, 600) };
+        container.SetHtmlWithStyleSet("<!DOCTYPE html><html><body style=\"margin: 0\">x<a href=\"/menu\" style=\"position: fixed; left: 0; top: 200px; width: 80px; height: 40px\">x</a></body></html>", null, PageUrl);
+        container.PerformLayout();
+
+        var clicked = new List<string>();
+        container.LinkClicked += (_, e) =>
+        {
+            e.Handled = true;
+            clicked.Add(e.Link);
+        };
+        container.HandleMouseDown(new PointF(20, 220));
+        container.HandleMouseUp(new PointF(20, 220));
+        container.HandleMouseDown(new PointF(20, 120));
+        container.HandleMouseUp(new PointF(20, 120));
+
+        Assert.True(container.ActualSize.Height < 200);
+        Assert.Equal(["https://example.test/menu"], clicked);
+    }
+
+    /// <summary>
     /// A page that has been replaced has no links, and the memory for its boxes can be used again, though it is still
     /// painted until the next page has been laid out.
     /// </summary>

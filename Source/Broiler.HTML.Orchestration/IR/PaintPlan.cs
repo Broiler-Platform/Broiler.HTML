@@ -292,10 +292,6 @@ internal sealed partial class PaintPlan
 
         public Clip? Outer { get; } = outer;
 
-        /// <summary>Whether what is at a point can be seen, as far as this clip and those around it go.</summary>
-        public bool Shows(PointF point) =>
-            PaintWalker.OverflowClipRect(Box, Box.Style).Contains(point) && Outer?.Shows(point) != false;
-
         /// <summary>The innermost clip that two contents share.</summary>
         public static Clip? Common(Clip? one, Clip? other)
         {

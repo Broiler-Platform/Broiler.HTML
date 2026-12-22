@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Linq;
+using System.Numerics;
 using Broiler.CSS;
 using Broiler.Layout.Engine;
 
@@ -18,30 +19,40 @@ internal sealed partial class PaintPlan
     {
         foreach (var layer in TopLayer.Reverse())
         {
-            if (In(layer, onPage) is { } link)
+            if (In(layer, new Place(onPage)) is { } link)
                 return link;
         }
 
-        return In(Root, onPage);
+        return In(Root, new Place(onPage));
 
-        CssBox? In(Layer layer, PointF point)
+        CssBox? In(Layer layer, Place at)
         {
             if (layer.IsFixed)
-                point = inViewport;
+                at = new Place(inViewport);
+
+            bool isShown = at.IsShownIn(layer.Clip);
+            if (!layer.Transform.IsIdentity)
+            {
+                // It clips all that is in it, and with a scale of 0 there is nothing to see.
+                if (!isShown || !Matrix3x2.Invert(layer.Transform, out var back))
+                    return null;
+
+                at = new Place((PointF)Vector2.Transform(at.Point.ToVector2(), back), Outside: layer.Clip);
+            }
 
             int next = layer.Layers.Count - 1;
             for (; next >= 0 && layer.Layers[next].Level >= 0; next--)
             {
-                if (In(layer.Layers[next], point) is { } above)
+                if (In(layer.Layers[next], at) is { } above)
                     return above;
             }
 
-            if (layer.Clip?.Shows(point) != false && layer.Box is { } box && LinkOf(box, point) is { } link)
+            if (isShown && layer.Box is { } box && LinkOf(box, at) is { } link)
                 return link;
 
             for (; next >= 0; next--)
             {
-                if (In(layer.Layers[next], point) is { } below)
+                if (In(layer.Layers[next], at) is { } below)
                     return below;
             }
 
@@ -49,34 +60,54 @@ internal sealed partial class PaintPlan
         }
     }
 
-    /// <summary>The link at a point of a box that is painted by itself. It may be around the box, wherever that is placed.</summary>
-    private CssBox? LinkOf(CssBox box, PointF point)
+    /// <summary>A point as seen from inside the transforms around it, in the coordinates that layout uses there.</summary>
+    /// <param name="Outside">
+    /// The innermost clip around the last of these transforms. It and those around it lie in other coordinates, and the
+    /// point is known to be in them.
+    /// </param>
+    private readonly record struct Place(PointF Point, Clip? Outside = null)
     {
-        if (LinkIn(box, point) is { } link)
+        /// <summary>Whether what is in a clip can be seen here.</summary>
+        public bool IsShownIn(Clip? clip)
+        {
+            for (; clip is not null && clip != Outside; clip = clip.Outer)
+            {
+                if (!PaintWalker.OverflowClipRect(clip.Box, clip.Box.Style).Contains(Point))
+                    return false;
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>The link at a point of a box that is painted by itself. It may be around the box, wherever that is placed.</summary>
+    private CssBox? LinkOf(CssBox box, Place at)
+    {
+        if (LinkIn(box, at) is { } link)
             return link;
 
         var around = box.ParentBox;
         while (around is { IsClickable: false })
             around = around.ParentBox;
 
-        return around is not null && ShowsAt(box, point) ? around : null;
+        return around is not null && ShowsAt(box, at) ? around : null;
     }
 
     /// <summary>
     /// The box itself, if it is a link, or one in it that shows at a point. Where several do, the last in tree order lies
     /// on top.
     /// </summary>
-    private CssBox? LinkIn(CssBox box, PointF point)
+    private CssBox? LinkIn(CssBox box, Place at)
     {
-        if (box.IsClickable && ShowsAt(box, point))
+        if (box.IsClickable && ShowsAt(box, at))
             return box;
 
-        if (HidesContentAt(box, point))
+        if (HidesContentAt(box, at))
             return null;
 
         for (int i = box.Boxes.Count - 1; i >= 0; i--)
         {
-            if (!_layers.ContainsKey(box.Boxes[i]) && LinkIn(box.Boxes[i], point) is { } link)
+            if (!_layers.ContainsKey(box.Boxes[i]) && LinkIn(box.Boxes[i], at) is { } link)
                 return link;
         }
 
@@ -84,18 +115,18 @@ internal sealed partial class PaintPlan
     }
 
     /// <summary>Whether a box shows at a point, by itself or with what is painted with it.</summary>
-    private bool ShowsAt(CssBox box, PointF point)
+    private bool ShowsAt(CssBox box, Place at)
     {
         // A box laid out as a block (display: block, flex, grid...) has no line rectangles of its own. Its whole border
         // box counts, as in browsers: a link that fills a menu item can be clicked beside its text as well.
         if (box.Visibility == CssConstants.Visible
-            && (box.Rectangles.Count == 0 ? box.Bounds.Contains(point) : box.Rectangles.Values.Any(part => part.Contains(point))))
+            && (box.Rectangles.Count == 0 ? box.Bounds.Contains(at.Point) : box.Rectangles.Values.Any(part => part.Contains(at.Point))))
         {
             return true;
         }
 
-        return !HidesContentAt(box, point) && box.Boxes.Exists(child => !_layers.ContainsKey(child) && ShowsAt(child, point));
+        return !HidesContentAt(box, at) && box.Boxes.Exists(child => !_layers.ContainsKey(child) && ShowsAt(child, at));
     }
 
-    private bool HidesContentAt(CssBox box, PointF point) => _clips.TryGetValue(box, out var clip) && !clip.Shows(point);
+    private bool HidesContentAt(CssBox box, Place at) => _clips.TryGetValue(box, out var clip) && !at.IsShownIn(clip);
 }

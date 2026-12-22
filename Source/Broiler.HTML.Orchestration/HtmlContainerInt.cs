@@ -2214,12 +2214,14 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     private PointF OffsetByScroll(PointF location) => new(location.X - ScrollOffset.X, location.Y - ScrollOffset.Y);
 
+    /// <summary>Whether the mouse is on the page, or on a link below its end: a fixed menu may be longer than the page.</summary>
     private bool IsMouseInContainer(PointF location)
     {
-        return location.X >= Location.X
-            && location.X <= Location.X + ActualSize.Width
-            && location.Y >= Location.Y + ScrollOffset.Y
-            && location.Y <= Location.Y + ScrollOffset.Y + ActualSize.Height;
+        return (location.X >= Location.X
+                && location.X <= Location.X + ActualSize.Width
+                && location.Y >= Location.Y + ScrollOffset.Y
+                && location.Y <= Location.Y + ScrollOffset.Y + ActualSize.Height)
+            || GetLinkBoxAt(OffsetByScroll(location)) is not null;
     }
 
     private void Dispose(bool all)
