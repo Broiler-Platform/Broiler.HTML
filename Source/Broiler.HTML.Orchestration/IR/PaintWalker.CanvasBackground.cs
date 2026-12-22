@@ -203,7 +203,7 @@ internal static partial class PaintWalker
             : body;
     }
 
-    private static bool HasBackground(Fragment fragment) =>
+    internal static bool HasBackground(Fragment fragment) =>
         fragment.Style.ActualBackgroundColor.A > 0 || HasBackgroundImage(fragment.Style);
 
     // CSS Color Adjust §2.3: the UA-defined dark canvas backdrop colour that

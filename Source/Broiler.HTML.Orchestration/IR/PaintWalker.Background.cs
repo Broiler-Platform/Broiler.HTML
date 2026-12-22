@@ -291,11 +291,7 @@ internal static partial class PaintWalker
         if (effectiveBackgroundClip.Equals("text", StringComparison.OrdinalIgnoreCase) != throughText)
             return;
 
-        // Determine the set of rectangles to paint: per-line rects for inline elements,
-        // or the single fragment bounds for block elements.
-        var rects = GetPaintRects(fragment);
-
-        foreach (var rect in rects)
+        foreach (var (rect, _) in GetPaintParts(fragment))
         {
             if (rect.Width <= 0 || rect.Height <= 0)
                 continue;

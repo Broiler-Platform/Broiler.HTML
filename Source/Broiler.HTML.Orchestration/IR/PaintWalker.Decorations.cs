@@ -66,8 +66,7 @@ internal static partial class PaintWalker
         EmitBoxShadow(fragment, items, inset: false);
 
         bool bgClippedRounded = false;
-        bool hasCornerRadius = style.ActualCornerNw > 0 || style.ActualCornerNe > 0
-            || style.ActualCornerSe > 0 || style.ActualCornerSw > 0;
+        bool hasCornerRadius = HasCornerRadius(fragment);
         if (hasCornerRadius)
         {
             items.Add(new ClipItem
@@ -117,8 +116,7 @@ internal static partial class PaintWalker
         if (layers.Count == 0)
             return;
 
-        bool hasCornerRadius = style.ActualCornerNw > 0 || style.ActualCornerNe > 0
-            || style.ActualCornerSe > 0 || style.ActualCornerSw > 0;
+        bool hasCornerRadius = HasCornerRadius(fragment);
 
         foreach (var rect in GetPaintRects(fragment))
         {

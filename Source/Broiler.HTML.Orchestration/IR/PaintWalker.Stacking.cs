@@ -261,8 +261,7 @@ internal static partial class PaintWalker
             // background clip, so emit it before either is pushed.
             EmitBoxShadow(fragment, items, inset: false);
 
-            bool hasCornerRadius = style.ActualCornerNw > 0 || style.ActualCornerNe > 0
-                || style.ActualCornerSe > 0 || style.ActualCornerSw > 0;
+            bool hasCornerRadius = HasCornerRadius(fragment);
             if (hasCornerRadius)
             {
                 items.Add(new ClipItem
@@ -691,8 +690,7 @@ internal static partial class PaintWalker
         // are part of the element's own rendering and are NOT clipped by
         // the element's overflow.  Emit them before the overflow clip.
         // CSS Backgrounds Level 3 §3.3: rounded border-radius clips backgrounds and borders.
-        bool hasCornerRadius = style.ActualCornerNw > 0 || style.ActualCornerNe > 0
-            || style.ActualCornerSe > 0 || style.ActualCornerSw > 0;
+        bool hasCornerRadius = HasCornerRadius(fragment);
         if (hasCornerRadius)
         {
             items.Add(new ClipItem
@@ -865,41 +863,27 @@ internal static partial class PaintWalker
     /// </summary>
     private static void PaintTableChildren(Fragment table, List<DisplayItem> items, Fragment? propagatedFrom, RectangleF viewport = default, TextBackground? textBackground = null)
     {
-        // Collect column/column-group fragments whose backgrounds will be
-        // emitted early (layers 2–3) so PaintFragment can skip them later.
-        HashSet<Fragment>? earlyBgFragments = null;
-
-        // Layer 2–3: Paint column-group and column backgrounds first
+        // Layers 2–3: column groups and columns, which have nothing else to paint.
         foreach (var child in table.Children)
         {
-            if (child.Style.Display == "table-column-group")
+            if (!IsColumnOrGroup(child))
+                continue;
+
+            EmitBackground(child, items, viewport);
+            foreach (var column in child.Children)
             {
-                EmitBackgroundColor(child, items);
-                earlyBgFragments ??= new HashSet<Fragment>(ReferenceEqualityComparer.Instance);
-                earlyBgFragments.Add(child);
-                foreach (var col in child.Children)
-                {
-                    if (col.Style.Display == "table-column")
-                    {
-                        EmitBackgroundColor(col, items);
-                        earlyBgFragments.Add(col);
-                    }
-                }
-            }
-            else if (child.Style.Display == "table-column")
-            {
-                EmitBackgroundColor(child, items);
-                earlyBgFragments ??= new HashSet<Fragment>(ReferenceEqualityComparer.Instance);
-                earlyBgFragments.Add(child);
+                if (IsColumnOrGroup(column))
+                    EmitBackground(column, items, viewport);
             }
         }
 
-        // Layers 4–6: Paint all children in tree order.  Column/column-group
-        // fragments whose backgrounds were already emitted above are passed
-        // through so PaintFragment skips their EmitBackground call.
+        // Layers 4–6: Paint all other children in tree order.
         List<Fragment>? positioned = null;
         foreach (var child in table.Children)
         {
+            if (IsColumnOrGroup(child))
+                continue;
+
             if (child.CreatesStackingContext)
             {
                 positioned ??= [];
@@ -907,8 +891,7 @@ internal static partial class PaintWalker
             }
             else
             {
-                var skipBg = propagatedFrom ?? (earlyBgFragments != null && earlyBgFragments.Contains(child) ? child : null);
-                PaintFragment(child, items, skipBg, viewport, textBackground: textBackground);
+                PaintFragment(child, items, propagatedFrom, viewport, textBackground: textBackground);
             }
         }
 
@@ -916,11 +899,10 @@ internal static partial class PaintWalker
         {
             SortByStackLevel(positioned);
             foreach (var child in positioned)
-            {
-                var skipBg = propagatedFrom ?? (earlyBgFragments != null && earlyBgFragments.Contains(child) ? child : null);
-                PaintFragment(child, items, skipBg, viewport, textBackground: textBackground);
-            }
+                PaintFragment(child, items, propagatedFrom, viewport, textBackground: textBackground);
         }
+
+        static bool IsColumnOrGroup(Fragment child) => child.Style.Display is "table-column" or "table-column-group";
     }
 
     /// <summary>

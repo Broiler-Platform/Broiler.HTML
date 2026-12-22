@@ -31,10 +31,18 @@ internal static partial class PaintWalker
     /// <summary>
     /// The rectangles to paint a fragment's background in, each with the one the background is placed in. The two
     /// differ for an inline box broken over several lines, whose background runs on from line to line as though
-    /// its parts lay side by side on one (CSS Fragmentation 3, <c>box-decoration-break: slice</c>).
+    /// its parts lay side by side on one (CSS Fragmentation 3, <c>box-decoration-break: slice</c>), and for the rows
+    /// and columns of a table, whose background shows behind their cells (<see cref="TableTrack"/>).
     /// </summary>
     private static IEnumerable<(RectangleF Part, RectangleF Unbroken)> GetPaintParts(Fragment fragment)
     {
+        if (TableTrack.Of(fragment) is { } track)
+        {
+            foreach (var part in track.Parts)
+                yield return (part, track.Box);
+            yield break;
+        }
+
         var parts = GetPaintRects(fragment);
         float width = 0f;
         foreach (var part in parts)
@@ -795,6 +803,14 @@ internal static partial class PaintWalker
         return 0;
     }
 
+    /// <summary>Whether a box has round corners. Rows and columns do not (CSS Backgrounds 3, "Effect on Tables").</summary>
+    private static bool HasCornerRadius(Fragment fragment)
+    {
+        var style = fragment.Style;
+        return (style.ActualCornerNw > 0 || style.ActualCornerNe > 0 || style.ActualCornerSe > 0 || style.ActualCornerSw > 0)
+            && !TableTrack.IsOne(fragment);
+    }
+
     private static bool TryCreateRoundedBackgroundClipItem(RectangleF borderBoxRect, Fragment fragment, string backgroundClip, out ClipItem clipItem)
     {
         clipItem = null!;
@@ -803,12 +819,10 @@ internal static partial class PaintWalker
             && !string.Equals(backgroundClip, "content-box", StringComparison.OrdinalIgnoreCase))
             return false;
 
-        var style = fragment.Style;
-        bool hasCornerRadius = style.ActualCornerNw > 0 || style.ActualCornerNe > 0
-            || style.ActualCornerSe > 0 || style.ActualCornerSw > 0;
-        if (!hasCornerRadius)
+        if (!HasCornerRadius(fragment))
             return false;
 
+        var style = fragment.Style;
         var clipRect = GetBackgroundClipRect(borderBoxRect, fragment, backgroundClip);
         if (clipRect.Width <= 0 || clipRect.Height <= 0)
             return false;
