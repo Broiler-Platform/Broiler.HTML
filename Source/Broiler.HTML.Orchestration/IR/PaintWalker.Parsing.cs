@@ -283,7 +283,7 @@ internal static partial class PaintWalker
     /// Splits a string on spaces that lie outside any parentheses, so that
     /// colour functions like <c>rgb(0 0 0 / 50%)</c> stay intact.
     /// </summary>
-    private static List<string> SplitOnTopLevelSpaces(string value)
+    internal static List<string> SplitOnTopLevelSpaces(string value)
     {
         var parts = new List<string>();
         var sb = new System.Text.StringBuilder();

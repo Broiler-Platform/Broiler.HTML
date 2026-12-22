@@ -687,6 +687,8 @@ internal sealed class LayoutTreeBuilder
                 CssUtils.SetPropertyValue(pseudoBox, prop.Key, value);
         }
 
+        IndividualTransforms.Apply(pseudoBox, properties);
+
         // A floated pseudo-element is block-level, as a floated element is (CSS2.1 §9.7); left
         // inline, a floated ::after with text laid out no content and painted nothing.
         BlockifyFloat(pseudoBox);
