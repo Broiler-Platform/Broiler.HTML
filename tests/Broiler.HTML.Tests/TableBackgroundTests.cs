@@ -221,6 +221,23 @@ public sealed class TableBackgroundTests
         AssertSame(expected, plain);
     }
 
+    /// <summary>
+    /// Layout may put cells of its own into a row, to keep the place of one from further up or of one that is not
+    /// shown. They get no background and count for no column.
+    /// </summary>
+    [Theory]
+    [InlineData("<tr><td rowspan=2></td><td></td></tr><tr class=b><td class=c></td></tr>")]
+    [InlineData("<col><col class=b><tr><td rowspan=2></td><td class=c></td></tr><tr><td class=c></td></tr>")]
+    [InlineData("<tr class=b><td class=c></td><td style=\"display:none\"></td><td class=c></td></tr><tr><td></td><td></td><td></td></tr>")]
+    [InlineData("<col><col class=b><tr><td></td><td style=\"display:none\"></td><td class=c></td></tr>")]
+    public void The_Cells_That_Layout_Adds_Do_Not_Count(string rows)
+    {
+        using var expected = Paint($"<div style=\"float:left\">{Table("table{border-collapse:collapse} .c{background:#fc0}", rows)}</div>");
+        using var actual = Paint($"<div style=\"float:left\">{Table("table{border-collapse:collapse} .b{background:#fc0}", rows)}</div>");
+
+        AssertSame(expected, actual);
+    }
+
     /// <summary>In print, a fixed box appears on every page, and with it the table it holds.</summary>
     [Fact]
     public void They_Show_On_Every_Page()

@@ -152,7 +152,7 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
             int column = 0;
             foreach (var (box, cell) in ChildrenOf(rowBox, row))
             {
-                if (cell.Style.Display != "table-cell")
+                if (cell.Style.Display != "table-cell" || IsPlaceholder(box))
                     continue;
 
                 while (column < taken.Count && taken[column] > 0)
@@ -176,6 +176,13 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
 
         return cells;
     }
+
+    /// <summary>
+    /// Whether layout made a cell for something that is not shown: a cell with <c>display: none</c>, or what it puts
+    /// into a row to keep the place of a cell from further up. The table has no cell there.
+    /// </summary>
+    private static bool IsPlaceholder(CssBox cell) =>
+        cell.HtmlTag is null && cell.Boxes.TrueForAll(static child => child.Display == "none");
 
     private static void AddRows(List<Cell> cells, RectangleF grid)
     {
