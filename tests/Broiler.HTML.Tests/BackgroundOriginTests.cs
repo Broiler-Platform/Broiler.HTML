@@ -232,6 +232,19 @@ public sealed class BackgroundOriginTests
     }
 
     /// <summary>
+    /// Layout does not count a floated <c>&lt;body&gt;</c> into the height of the root element. It is not to lose its
+    /// background over that.
+    /// </summary>
+    [Fact]
+    public void That_Of_A_Floated_Body_Stays()
+    {
+        const string gradient = "linear-gradient(red,blue)";
+        using var actual = PaintPage($"<html><body style=\"float:left;margin:0;width:100%;height:50px;background:{gradient}\"></body></html>");
+
+        AssertTiled(gradient, new Rectangle(0, 0, Width, 50), actual, new Rectangle(0, 0, Width, Height));
+    }
+
+    /// <summary>
     /// A hidden border has no width, whatever is declared for it, so that the padding box begins where the border box
     /// does. A picture was placed as if it had one.
     /// </summary>

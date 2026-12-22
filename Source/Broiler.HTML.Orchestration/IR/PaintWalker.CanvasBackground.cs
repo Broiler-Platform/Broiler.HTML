@@ -144,10 +144,15 @@ internal static partial class PaintWalker
             items.Add(new FillRectItem { Bounds = viewport, Color = color });
         }
 
+        // Layout may leave a floated <body> out of the root element's height, so that no area would be left for its
+        // images. They stay in its own box.
+        bool isLeftOut = source.Style.Float is "left" or "right" && source.Bounds.Bottom > rootElement.Bounds.Bottom;
+        var box = isLeftOut ? source : rootElement;
+
         float emSize = GetPositionEmSize(source.Style);
         foreach (var layer in layers)
         {
-            var area = GetBackgroundPositioningAreaRect(rootElement.Bounds, rootElement, layer.Origin);
+            var area = GetBackgroundPositioningAreaRect(box.Bounds, box, layer.Origin);
             EmitBackgroundLayer(layer, viewport, FixedToViewport(layer, area, viewport), emSize, items);
         }
 
