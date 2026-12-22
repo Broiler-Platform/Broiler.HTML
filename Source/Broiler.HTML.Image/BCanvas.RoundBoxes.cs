@@ -55,7 +55,7 @@ internal sealed partial class BCanvas
 
         var colors = new RingColors(ToPixels(new RoundBox(border.Outer)).Rect, ToPixels(new RoundBox(border.Inner)).Rect, border, FlipX, FlipY);
         var middle = outside.Inset((hole.Left - box.Left) / 2, (hole.Top - box.Top) / 2, (box.Right - hole.Right) / 2, (box.Bottom - hole.Bottom) / 2);
-        var pattern = dashes is { } style ? new DashedOutline(middle, style.Width * MathF.Sqrt(MathF.Abs(_scaleX * _scaleY)), style.IsDotted) : null;
+        var pattern = dashes is { } style ? new DashedOutline(middle, style.Width, style.IsDotted, MathF.Sqrt(MathF.Abs(_scaleX * _scaleY))) : null;
 
         // Most borders lie in a clip of their own shape. What it takes from a pixel at the edge is not to be taken twice.
         bool isEdgeClipped = _clipOperations.Contains(ClipOperation.Include(outside));

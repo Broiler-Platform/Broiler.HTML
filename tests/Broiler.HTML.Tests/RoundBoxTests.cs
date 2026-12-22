@@ -174,6 +174,21 @@ public sealed class RoundBoxTests
         Assert.True(dashes.CoverageAt(10 + radius - (gap / 2), 10 + (radius == 0 ? gap / 2 : 0)) < 0.6f, "Nothing is left between the last and the first.");
     }
 
+    /// <summary>In an image with twice the pixels of the page the dashes are twice as large, and not those of a wider line.</summary>
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    [InlineData(6, true)]
+    public void Dashes_Go_By_The_Width_On_The_Page(float line, bool isDotted)
+    {
+        var box = Box(80, 50, 15);
+        var large = new RoundBox(new RectangleF(box.Rect.X * 2, box.Rect.Y * 2, 160, 100), new SizeF(30, 30), new SizeF(30, 30), new SizeF(30, 30), new SizeF(30, 30));
+        var (dashes, largeDashes) = (new DashedOutline(box, line, isDotted), new DashedOutline(large, line, isDotted, scale: 2));
+
+        Assert.All(Along(box), point => Assert.Equal(dashes.CoverageAt(point.X, point.Y), largeDashes.CoverageAt(point.X * 2, point.Y * 2), 0.26f));
+    }
+
     /// <summary>
     /// The dots of a wide border are round, and the first has its middle where the top side starts, also if that is a
     /// square corner.

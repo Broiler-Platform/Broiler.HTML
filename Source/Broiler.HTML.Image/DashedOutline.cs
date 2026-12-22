@@ -20,8 +20,9 @@ internal sealed class DashedOutline
     private readonly float _dash, _period, _dotRadius;
 
     /// <param name="middle">The line in the middle of the border.</param>
-    /// <param name="width">The width of the border.</param>
-    public DashedOutline(RoundBox middle, float width, bool isDotted)
+    /// <param name="width">The width of the border on the page. Thin ones have longer dashes, and dots with corners.</param>
+    /// <param name="scale">How many pixels one of the page has.</param>
+    public DashedOutline(RoundBox middle, float width, bool isDotted, float scale = 1f)
     {
         var rect = middle.Rect;
         AddCorner(new PointF(rect.Right, rect.Top), middle.TopRight, turn: 0);
@@ -33,13 +34,13 @@ internal sealed class DashedOutline
             _line[i] = (_line[i].Point, _line[i - 1].Along + Distance(_line[i - 1].Point, _line[i].Point));
 
         bool isRound = isDotted && width > 3f;
-        float dash = isDotted ? width : width >= 3f ? width * 2f : width * 3f;
-        float gap = isDotted || width >= 3f ? width : width * 2f;
+        float dash = scale * (isDotted ? width : width >= 3f ? width * 2f : width * 3f);
+        float gap = scale * (isDotted || width >= 3f ? width : width * 2f);
         float length = _line[^1].Along, count = MathF.Max(1f, MathF.Floor(length / (dash + gap)));
         float wide = (length / count) - dash, narrow = (length / (count + 1f)) - dash;
         _period = dash + (narrow <= 0f || MathF.Abs(wide - gap) < MathF.Abs(narrow - gap) ? wide : narrow);
         _dash = isRound ? 0f : dash;
-        _dotRadius = isRound ? width / 2f : 0f;
+        _dotRadius = isRound ? width * scale / 2f : 0f;
 
         // A quarter of an ellipse, from the end of one side to the start of the next.
         void AddCorner(PointF corner, SizeF radii, int turn)
