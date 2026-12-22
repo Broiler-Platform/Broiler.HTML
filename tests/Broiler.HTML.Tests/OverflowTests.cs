@@ -2,6 +2,8 @@ using System.Drawing;
 using Broiler.CSS;
 using Broiler.Dom.Html;
 using Broiler.Graphics.Color;
+using Broiler.Graphics.Rendering;
+using Broiler.Graphics.RenderList;
 using Broiler.HTML.Core;
 using Broiler.HTML.Image;
 using Broiler.Layout.IR;
@@ -394,6 +396,32 @@ public sealed class OverflowTests
 
         Assert.Equal("https://example.test/x", container.GetLinkAt(new PointF(20, 20)));
         Assert.Equal(link, container.GetLinkAt(new PointF(20, 50)));
+    }
+
+    /// <summary>
+    /// What is in a box without any room does not show, as in a closed menu, and what comes after it does. The window showed all
+    /// of it.
+    /// </summary>
+    [Theory]
+    [InlineData("height:0")]
+    [InlineData("width:0;height:9px")]
+    [InlineData("height:0;border-radius:9px")]
+    [InlineData("height:0;overflow-y:clip;overflow-x:visible")]
+    [InlineData("height:0;border-bottom:3px solid #26a")]
+    public void A_Closed_Box_Shows_Nothing(string style)
+    {
+        const string Content = "<div style=\"height:40px;background:#c33\">Text<div style=\"height:20px;border-radius:9px;overflow:hidden;opacity:.5\"><div style=\"height:20px;background:#393\"></div></div><div style=\"position:relative;height:9px;background:#fd6\"></div></div>";
+        string page = $"<div style=\"padding:20px\"><div style=\"overflow:hidden;{style}\">CONTENT</div><p style=\"margin:0;height:20px;background:#26a\">After</p></div>";
+        foreach (Func<IBroilerRenderer> renderer in new Func<IBroilerRenderer>[] { static () => new BImageRenderer(), static () => new SmoothingRenderer() })
+        {
+            using var window = new WindowPaint(page.Replace("CONTENT", Content), renderer());
+            using var empty = new WindowPaint(page.Replace("CONTENT", ""), renderer());
+
+            Assert.Equal(Drawn(empty), Drawn(window));
+            Assert.Equal("After", Assert.Single(window.Texts).Text.Text);
+        }
+
+        static IEnumerable<BRenderCommand> Drawn(WindowPaint window) => window.List.RenderList.Commands.Where(static command => command is BRenderCommand.FillRect or BRenderCommand.FillRoundedRect or BRenderCommand.DrawImage);
     }
 
     /// <summary>

@@ -22,8 +22,8 @@ public static partial class HtmlGraphicsRenderListBuilder
     /// </summary>
     private static List<DisplayItem>? FindRoundPart(IReadOnlyList<DisplayItem> items, int start)
     {
-        bool isRound = IsRound(items[start]);
-        if (!isRound && (start + 1 >= items.Count || !IsRound(items[start + 1])))
+        bool isRound = IsRoundClip(items[start]);
+        if (!isRound && (start + 1 >= items.Count || !IsRoundClip(items[start + 1])))
             return null;
 
         for (int index = start, depth = 0; index < items.Count; index++)
@@ -46,13 +46,12 @@ public static partial class HtmlGraphicsRenderListBuilder
         }
 
         return null;
-
-        static bool IsRound(DisplayItem item) => item is ClipItem { Polygon: null } clip && RoundBox.Of(clip).IsRound;
     }
 
     private static void DrawRoundPart(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
-        Dictionary<object, BImageHandle> imageCache, ClipItem clip, List<DisplayItem> part, RectangleF? visible, double opacity)
+        Dictionary<object, BImageHandle> imageCache, RoundPartItem item, RectangleF? visible, double opacity)
     {
+        var (clip, part) = (item.Clip, item.Items);
         var box = RoundBox.Of(clip);
         RectangleF shown = VisiblePart(box.Rect, visible);
         if (!IsDrawable(shown) || opacity <= 0)

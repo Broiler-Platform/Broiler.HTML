@@ -59,17 +59,15 @@ public static partial class HtmlGraphicsRenderListBuilder
         ArgumentNullException.ThrowIfNull(renderer);
         ArgumentNullException.ThrowIfNull(displayList);
 
-        var list = new BRenderList(displayList.Items.Count + 2);
+        var items = Arrangement.Of(displayList.Items, renderer);
+        var list = new BRenderList(items.Count + 2);
         var images = new List<BImageHandle>();
         var imageCache = new Dictionary<object, BImageHandle>();
         var opacityStack = new Stack<double>();
         var clipStack = new Stack<(bool IsPushed, RectangleF? Visible)>();
-        var transformStack = new Stack<(RectangleF? Visible, bool DrawsRoundBoxes)>();
+        var transformStack = new Stack<RectangleF?>();
         var unsupported = new SortedSet<string>(StringComparer.Ordinal);
         double opacity = 1.0;
-
-        // The software renderer neither turns nor mirrors boxes with round corners or images.
-        bool drawsRoundBoxes = true;
 
         // The box, in the coordinates of the item at hand, outside of which nothing shows; none without a clip.
         RectangleF? visible = IsDrawable(clip) ? clip : null;
@@ -77,9 +75,8 @@ public static partial class HtmlGraphicsRenderListBuilder
         if (IsDrawable(clip))
             list.PushClip(ToRect(clip));
 
-        for (int index = 0; index < displayList.Items.Count; index++)
+        foreach (var item in items)
         {
-            var item = displayList.Items[index];
             switch (item)
             {
                 case FillRectItem fill:
@@ -138,9 +135,8 @@ public static partial class HtmlGraphicsRenderListBuilder
                         opacity,
                         baseline: null);
                     break;
-                case ClipItem clipItem when drawsRoundBoxes && FindRoundPart(displayList.Items, index) is { } part:
-                    DrawRoundPart(list, renderer, images, imageCache, clipItem, part, visible, opacity);
-                    index += part.Count + 1;
+                case RoundPartItem part:
+                    DrawRoundPart(list, renderer, images, imageCache, part, visible, opacity);
                     break;
                 case ClipItem clipItem:
                     bool clips = IsDrawable(clipItem.ClipRect);
@@ -162,9 +158,8 @@ public static partial class HtmlGraphicsRenderListBuilder
                 case TransformItem transform:
                     var matrix = ToMatrix(transform);
                     list.PushTransform(matrix);
-                    transformStack.Push((visible, drawsRoundBoxes));
+                    transformStack.Push(visible);
                     visible = visible is { } shown ? BeforeTransform(matrix, shown) : null;
-                    drawsRoundBoxes &= renderer is not BImageRenderer || matrix is { M11: > 0, M12: 0, M21: 0, M22: > 0 };
                     break;
                 case RestoreTransformItem:
                     // Like an unmatched RestoreItem, an unmatched restore is dropped: BRenderList
@@ -172,7 +167,7 @@ public static partial class HtmlGraphicsRenderListBuilder
                     if (transformStack.Count > 0)
                     {
                         list.PopTransform();
-                        (visible, drawsRoundBoxes) = transformStack.Pop();
+                        visible = transformStack.Pop();
                     }
                     break;
                 case OpacityItem opacityItem:
@@ -185,9 +180,9 @@ public static partial class HtmlGraphicsRenderListBuilder
                 case DrawSvgEllipseItem svgEllipse:
                     DrawSvgEllipse(list, svgEllipse, opacity);
                     break;
-                case BlendModeItem when FindBlendedBackground(displayList.Items, index) is { } background:
-                    DrawBlendedBackground(list, renderer, images, background, visible, opacity);
-                    index += background.Items.Count + 1;
+                // As one image of it: the render list cannot blend.
+                case BlendedBackgroundItem background:
+                    DrawAsImage(list, renderer, images, background.Items, VisiblePart(background.Bounds, visible), scale: 1, opacity);
                     break;
                 case BlendModeItem:
                 case RestoreBlendModeItem:
@@ -454,17 +449,12 @@ public static partial class HtmlGraphicsRenderListBuilder
             item is BlendModeItem group && string.Equals(group.Mode, "normal", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>A background whose images blend, as one image of it: <see cref="BRenderList"/> cannot blend.</summary>
-    private static void DrawBlendedBackground(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
-        DisplayList background, RectangleF? visible, double opacity)
-    {
-        var bounds = background.Items
-            .Where(static item => item is FillRectItem or DrawTiledImageItem or DrawTiledGradientItem or DrawBorderItem)
-            .Select(static item => item.Bounds)
-            .DefaultIfEmpty()
-            .Aggregate(RectangleF.Union);
-        DrawAsImage(list, renderer, images, background, VisiblePart(bounds, visible), scale: 1, opacity);
-    }
+    /// <summary>The box around all that is painted.</summary>
+    private static RectangleF BoundsOf(DisplayList items) => items.Items
+        .Where(static item => item is FillRectItem or DrawTiledImageItem or DrawTiledGradientItem or DrawBorderItem)
+        .Select(static item => item.Bounds)
+        .DefaultIfEmpty()
+        .Aggregate(RectangleF.Union);
 
     /// <summary>What <paramref name="items"/> show in <paramref name="shown"/>, as one image.</summary>
     private static void DrawAsImage(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
