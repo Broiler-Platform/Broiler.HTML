@@ -119,7 +119,9 @@ internal static partial class PaintWalker
                     GradientStops = filling,
                     GradientAngle = filling?.Gradient?.Angle ?? 180f,
                     GradientInterpolationSpace = filling?.Gradient?.InterpolationSpace ?? "srgb",
-                    GradientBounds = filling?.Gradient?.FillRect ?? inlineBounds,
+                    GradientBounds = filling?.Gradient is { } gradient
+                        ? new RectangleF(gradient.TileOrigin, new SizeF(gradient.TileWidth, gradient.TileHeight))
+                        : inlineBounds,
                 });
             }
         }

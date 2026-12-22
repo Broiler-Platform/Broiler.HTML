@@ -210,6 +210,20 @@ public sealed class BackgroundOriginTests
             : fragment.Children.Select(FindBroken).FirstOrDefault(static found => found is not null);
     }
 
+    /// <summary>A text through which it shows says where it lies, for who fills a text with one gradient and no more.</summary>
+    [Fact]
+    public void A_Text_Knows_The_Box_As_Well()
+    {
+        foreach (var (origin, area) in Boxes)
+        {
+            using var container = TiledPaint.Lay(
+                Framed($"background:linear-gradient(red,blue);background-origin:{origin};background-clip:text;color:transparent", "Text"), Width, Height);
+
+            var text = Assert.Single(container.CreateDisplayList().Items.OfType<DrawTextItem>());
+            Assert.Equal((RectangleF)area, text.GradientBounds);
+        }
+    }
+
     /// <summary>
     /// The background of the page lies in the root element, and is repeated all over the canvas. One that
     /// <c>&lt;body&gt;</c> has counts as one of the root element (CSS Backgrounds 3 §2.11.2).
