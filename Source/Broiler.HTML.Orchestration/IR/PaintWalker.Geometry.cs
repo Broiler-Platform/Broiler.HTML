@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using Broiler.CSS;
+using Broiler.Graphics.Color;
 using Broiler.Layout.IR;
 
 
@@ -178,6 +179,23 @@ internal static partial class PaintWalker
             HasBorder(style.BorderRightStyle, border.Right) ? border.Right : 0,
             HasBorder(style.BorderBottomStyle, border.Bottom) ? border.Bottom : 0,
             HasBorder(style.BorderLeftStyle, border.Left) ? border.Left : 0);
+    }
+
+    /// <summary>
+    /// Whether a box's borders hide all that is under them. The gaps of a dashed one show it, and so does the one
+    /// that a legend leaves in the border of a fieldset.
+    /// </summary>
+    private static bool HidesWhatIsUnderBorder(Fragment fragment)
+    {
+        var (style, border) = (fragment.Style, fragment.Border);
+        return Hides(style.BorderTopStyle, border.Top, style.ActualBorderTopColor)
+            && Hides(style.BorderRightStyle, border.Right, style.ActualBorderRightColor)
+            && Hides(style.BorderBottomStyle, border.Bottom, style.ActualBorderBottomColor)
+            && Hides(style.BorderLeftStyle, border.Left, style.ActualBorderLeftColor)
+            && GetFieldsetLegendGap(fragment) is null;
+
+        static bool Hides(string? borderStyle, double width, BColor color) =>
+            !HasBorder(borderStyle, width) || (color.A == 255 && borderStyle is not ("dashed" or "dotted" or "double"));
     }
 
     private static RectangleF GetBackgroundPositioningAreaRect(RectangleF borderBoxRect, Fragment fragment, string backgroundOrigin)

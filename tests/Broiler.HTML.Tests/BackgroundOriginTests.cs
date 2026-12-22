@@ -1,6 +1,7 @@
 using System.Drawing;
 using Broiler.Graphics.Color;
 using Broiler.HTML.Image;
+using Broiler.HTML.Orchestration.IR;
 using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Tests;
@@ -210,6 +211,84 @@ public sealed class BackgroundOriginTests
             : fragment.Children.Select(FindBroken).FirstOrDefault(static found => found is not null);
     }
 
+    /// <summary>
+    /// Nothing is seen of what lies under an opaque border. A gradient goes on there, as its next tile would shine
+    /// through along the edge wherever that lies within a pixel. What the border leaves free stays as it is.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Gradients))]
+    public void Under_An_Opaque_Border_It_Goes_On(string gradient)
+    {
+        string box = Framed($"border-color:#888;background-image:{gradient}");
+        using var container = TiledPaint.Lay(box, Width, Height);
+        Assert.Equal((RectangleF)Boxes["border-box"], Tile(container));
+
+        using var opaque = Paint(box);
+        using var clear = Paint(Framed($"background-image:{gradient}"));
+        var free = Boxes["padding-box"];
+        for (int y = free.Top; y < free.Bottom; y++)
+        {
+            for (int x = free.Left; x < free.Right; x++)
+                Assert.True(WindowPaint.Difference(clear.GetPixel(x, y), opaque.GetPixel(x, y)) <= 1, $"({x}, {y}) is {opaque.GetPixel(x, y)} instead of {clear.GetPixel(x, y)}.");
+        }
+    }
+
+    /// <summary>
+    /// On a zoomed page the edge of a border may lie right in the middle of a pixel, which the border then leaves out
+    /// or not. No such pixel shows how the next tile begins: from red to blue none is redder than the one before.
+    /// </summary>
+    [Theory]
+    [InlineData("width:33.33%;height:70.8px;margin:3.4px 0 0 5.6px;border:3px solid lime")]
+    [InlineData("width:85.8px;height:37.6px;margin:1.8px 0 0 0.8px;border:1px solid lime")]
+    [InlineData("width:65.2px;height:42.7px;margin:2.9px 0 0 3.3px;border:2px solid lime")]
+    public void Its_Edge_Never_Shows_The_Next_Tile(string box)
+    {
+        foreach (float zoom in new[] { 0.8f, 1f, 1.1f, 1.25f, 1.5f })
+        {
+            using var across = Paint($"<div style=\"{box};background:linear-gradient(90deg,red,blue)\"></div>", zoom);
+            using var down = Paint($"<div style=\"{box};background:linear-gradient(red,blue)\"></div>", zoom);
+
+            // The border and the page have green in them, the gradient has none.
+            int[] row = [.. Enumerable.Range(0, Width).Select(x => across.GetPixel(x, 20)).Where(static color => color.G == 0).Select(static color => (int)color.R)];
+            int[] column = [.. Enumerable.Range(0, Height).Select(y => down.GetPixel(30, y)).Where(static color => color.G == 0).Select(static color => (int)color.R)];
+            Assert.All([row, column], reds =>
+            {
+                Assert.True(reds.Length > 20, "Hardly any of the gradient shows.");
+                Assert.True(reds.SequenceEqual(reds.OrderDescending()), $"At {zoom}: {string.Join(' ', reds)}");
+            });
+        }
+    }
+
+    /// <summary>It does not where anything of that can be seen, nor where it takes more than one tile to fill the rest.</summary>
+    [Theory]
+    [InlineData("border-color:rgba(136,136,136,.9)", 20, 14, 166, 80)]
+    [InlineData("border-left-color:transparent", 20, 14, 166, 80)]
+    [InlineData("border-style:dashed", 20, 14, 166, 80)]
+    [InlineData("border-top-style:dotted", 20, 14, 166, 80)]
+    [InlineData("border-bottom-style:double", 20, 14, 166, 80)]
+    [InlineData("background-origin:content-box", 37, 23, 144, 68)]
+    [InlineData("background-size:50% 100%", 20, 14, 83, 80)]
+    [InlineData("background-position:10px 0", 30, 14, 166, 80)]
+    [InlineData("background-clip:text;color:transparent", 20, 14, 166, 80)]
+    public void Elsewhere_The_Next_Tile_Begins(string style, float x, float y, float width, float height)
+    {
+        using var container = TiledPaint.Lay(Framed($"border-color:#888;background-image:radial-gradient(gold,#246);{style}", "Text"), Width, Height);
+
+        Assert.Equal(new RectangleF(x, y, width, height), Tile(container));
+    }
+
+    /// <summary>The border of a fieldset has a gap where its legend is.</summary>
+    [Theory]
+    [InlineData("<legend style=\"padding:0;width:50px;height:20px\"></legend>", 10)]
+    [InlineData("", 0)]
+    public void So_It_Does_Behind_A_Legend(string legend, float border)
+    {
+        using var container = TiledPaint.Lay(
+            $"<fieldset style=\"margin:0;padding:0;border:10px solid #888;width:100px;height:60px;background-image:radial-gradient(gold,#246)\">{legend}</fieldset>", Width, Height);
+
+        Assert.Equal((border, 120 - (2 * border)), (Tile(container).X, Tile(container).Width));
+    }
+
     /// <summary>A text through which it shows says where it lies, for who fills a text with one gradient and no more.</summary>
     [Fact]
     public void A_Text_Knows_The_Box_As_Well()
@@ -274,6 +353,15 @@ public sealed class BackgroundOriginTests
         }
     }
 
+    /// <summary>The first tile of the one gradient on a page, be it behind a text or in it.</summary>
+    private static RectangleF Tile(HtmlContainer container)
+    {
+        var items = container.CreateDisplayList().Items;
+        var gradient = items.OfType<DrawTiledGradientItem>().SingleOrDefault()
+            ?? Assert.Single(items.OfType<DrawTextItem>().Select(static text => text.GradientStops).OfType<TextBackground>()).Gradient!;
+        return new RectangleF(gradient.TileOrigin, new SizeF(gradient.TileWidth, gradient.TileHeight));
+    }
+
     private static string Framed(string style, string text = "") => $"<div style=\"position:absolute;left:10px;top:8px;{Frame}{style}\">{text}</div>";
 
     private static string Alone(Rectangle area, string background) =>
@@ -311,11 +399,12 @@ public sealed class BackgroundOriginTests
         }
     }
 
-    private static BBitmap Paint(string body) => PaintPage($"<body style=\"margin:0\">{body}</body>");
+    private static BBitmap Paint(string body, float zoom = 1f) => PaintPage($"<body style=\"margin:0\">{body}</body>", zoom);
 
-    private static BBitmap PaintPage(string page)
+    private static BBitmap PaintPage(string page, float zoom = 1f)
     {
         using var container = TestContent.Container();
+        container.ViewportZoom = zoom;
         container.MaxSize = new SizeF(Width, Height);
         Assert.Empty(TestContent.Render(container, $"<!DOCTYPE html>{page}", "https://example.test/"));
         return Paint(container);
