@@ -22,7 +22,7 @@ namespace Broiler.HTML.Tests;
 /// </remarks>
 public sealed class WindowGradientTests
 {
-    private const int Width = 200, Height = 100;
+    private const int Width = WindowPaint.Width, Height = WindowPaint.Height;
 
     [Theory]
     [InlineData("radial-gradient(gold, #246)")]
@@ -41,7 +41,7 @@ public sealed class WindowGradientTests
     [InlineData("linear-gradient(30deg, white, transparent)", "background-color:#06c")]
     [InlineData("radial-gradient(circle at 25px 25px, #c00 10px, transparent 11px), linear-gradient(#fff, #8cf)", "background-size:50px 50px, 100% 100%")]
     public void A_Gradient_Looks_As_In_An_Image(string gradient, string style = "") =>
-        AssertLikeAnImage($"<div style=\"width:{Width}px;height:{Height}px;background-image:{gradient};{style}\"></div>");
+        WindowPaint.AssertLikeAnImage($"<div style=\"width:{Width}px;height:{Height}px;background-image:{gradient};{style}\"></div>");
 
     /// <summary>
     /// What a page, a clip, a transform or a group's opacity does to a gradient it does to the image. The page
@@ -56,7 +56,7 @@ public sealed class WindowGradientTests
     [InlineData("<body style=\"margin:0\"><div style=\"height:40px;background:radial-gradient(gold,#246);transform:translate(-120px,20px)\"></div><div style=\"position:relative;height:60px;background:radial-gradient(gold,#246)\"></div>")]
     [InlineData("<body style=\"margin:0\"><div style=\"opacity:.5;height:100px;background:radial-gradient(gold,#246)\"></div>")]
     [InlineData("<body style=\"margin:0\"><div style=\"opacity:.5;height:100px;background:linear-gradient(red,blue)\"></div>")]
-    public void It_Follows_Its_Surroundings(string page) => AssertLikeAnImage(page);
+    public void It_Follows_Its_Surroundings(string page) => WindowPaint.AssertLikeAnImage(page);
 
     /// <summary>A part of a long gradient has the colours it has there, though the image holds no more than the part.</summary>
     [Theory]
@@ -70,7 +70,7 @@ public sealed class WindowGradientTests
     [InlineData("linear-gradient(135deg, red, blue)", "background-size:100% 3040px")]
     [InlineData("radial-gradient(circle 60px at bottom, gold, #246)", "background-size:100% 3040px")]
     public void So_Does_A_Part_Of_A_Long_One(string gradient, string style = "") =>
-        AssertLikeAnImage($"<div style=\"height:6000px;margin-top:-3000px;background-image:{gradient};{style}\"></div>");
+        WindowPaint.AssertLikeAnImage($"<div style=\"height:6000px;margin-top:-3000px;background-image:{gradient};{style}\"></div>");
 
     /// <summary>Straight down or across, a gradient has the same colours all along the other axis.</summary>
     [Theory]
@@ -83,7 +83,7 @@ public sealed class WindowGradientTests
     [InlineData("linear-gradient(45deg, red, blue)", 200, 100)]
     public void A_Line_Is_Image_Enough_For_A_Straight_One(string background, int width, int height)
     {
-        using var window = new Window($"<div style=\"height:100px;background:{background}\"></div>");
+        using var window = new WindowPaint($"<div style=\"height:100px;background:{background}\"></div>");
 
         Assert.Equal(new BSize(width, height), Assert.Single(window.Images).Image.PixelSize);
     }
@@ -102,7 +102,7 @@ public sealed class WindowGradientTests
     [InlineData("height:90px;background-size:50px 40px;background-repeat:repeat-y", "", 50, 90)]
     public void The_Image_Holds_Only_What_Shows(string style, string parentStyle, int width, int height)
     {
-        using var window = new Window(
+        using var window = new WindowPaint(
             $"<div style=\"{parentStyle}\"><div style=\"width:200px;transform-origin:0 0;background:radial-gradient(gold,#246);{style}\"></div></div>");
 
         var image = Assert.Single(window.Images);
@@ -113,7 +113,7 @@ public sealed class WindowGradientTests
     [Fact]
     public void A_Box_Between_Pixels_Takes_A_Part_Of_The_Image()
     {
-        using var window = new Window(
+        using var window = new WindowPaint(
             "<div style=\"width:100.5px;height:90px;margin:0 0 0 20.75px;background:linear-gradient(red,blue) 0 0 / 100% 30px repeat-y\"></div>");
         using var picture = window.Paint();
 
@@ -122,7 +122,7 @@ public sealed class WindowGradientTests
         Assert.Equal(new BRect(0.75 / 102, 0, 100.5 / 102, 90), image.Source, (one, other) =>
             Math.Abs(one.X - other.X) + Math.Abs(one.Y - other.Y) + Math.Abs(one.Width - other.Width) + Math.Abs(one.Height - other.Height) < 0.0001);
         Assert.Equal(picture.GetPixel(60, 2), picture.GetPixel(60, 62));
-        Assert.True(Difference(picture.GetPixel(60, 2), new BColor(234, 0, 21)) <= 1);
+        Assert.True(WindowPaint.Difference(picture.GetPixel(60, 2), new BColor(234, 0, 21)) <= 1);
     }
 
     /// <summary>A display list need not say how large a radial gradient is. It is then as large as its tile.</summary>
@@ -154,7 +154,7 @@ public sealed class WindowGradientTests
         using var actual = renderer.RenderToImage(
             renderList.RenderList, BSurfaceDescriptor.Default(new BSize(Width, Height)), new BFrameContext(BColor.White));
 
-        Assert.All([5, 50, 95], y => Assert.True(Difference(expected.GetPixel(20, y), actual.GetPixel(20, y)) <= 1));
+        Assert.All([5, 50, 95], y => Assert.True(WindowPaint.Difference(expected.GetPixel(20, y), actual.GetPixel(20, y)) <= 1));
     }
 
     [Theory]
@@ -163,7 +163,7 @@ public sealed class WindowGradientTests
     [InlineData("transform:scale(0)")]
     public void One_That_Does_Not_Show_Has_None(string style)
     {
-        using var window = new Window($"<div style=\"width:200px;height:50px;background:radial-gradient(gold,#246);{style}\"></div>");
+        using var window = new WindowPaint($"<div style=\"width:200px;height:50px;background:radial-gradient(gold,#246);{style}\"></div>");
 
         Assert.Empty(window.Images);
     }
@@ -189,8 +189,8 @@ public sealed class WindowGradientTests
     {
         string page = $"<div style=\"height:100px;background:{background} #c40\"></div>";
 
-        AssertLikeAnImage(page, tolerance: 2);
-        using var window = new Window(page);
+        WindowPaint.AssertLikeAnImage(page, tolerance: 2);
+        using var window = new WindowPaint(page);
         Assert.Equal((int)Math.Ceiling(100d / step), Assert.Single(window.Images).Image.PixelSize.Height);
     }
 
@@ -222,7 +222,7 @@ public sealed class WindowGradientTests
     [InlineData("radial-gradient(gold, #246)")]
     public void Its_Image_Is_Drawn_Onto_The_Box(string gradient)
     {
-        using var window = new Window($"<div style=\"width:100px;height:40px;margin:30px;transform:rotate(30deg);background:{gradient}\"></div>");
+        using var window = new WindowPaint($"<div style=\"width:100px;height:40px;margin:30px;transform:rotate(30deg);background:{gradient}\"></div>");
 
         Assert.Equal(new BRect(30, 30, 100, 40), Assert.Single(window.Images).Destination);
         Assert.Single(window.List.RenderList.Commands.OfType<BRenderCommand.PushTransform>());
@@ -247,7 +247,7 @@ public sealed class WindowGradientTests
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Direct2D is a part of Windows.");
 
-        using var window = new Window(
+        using var window = new WindowPaint(
             $"<div style=\"width:140px;height:60px;margin:20px 30px;background-image:{gradient};{style}\"></div>", new Direct2DRenderer());
         using var actual = window.Paint(displayScale);
         using var expected = window.PaintAsImage();
@@ -257,7 +257,7 @@ public sealed class WindowGradientTests
         {
             for (int x = 0; x < actual.Width; x++)
             {
-                if (Difference(actual.GetPixel(x, y), expected.GetPixel((int)((x + 0.5) / displayScale), (int)((y + 0.5) / displayScale))) > 6)
+                if (WindowPaint.Difference(actual.GetPixel(x, y), expected.GetPixel((int)((x + 0.5) / displayScale), (int)((y + 0.5) / displayScale))) > 6)
                     off++;
             }
         }
@@ -271,73 +271,11 @@ public sealed class WindowGradientTests
     [Fact]
     public void Its_Image_Is_Released_With_The_List()
     {
-        using var window = new Window("<div style=\"height:100px;background:conic-gradient(red,blue)\"></div>");
+        using var window = new WindowPaint("<div style=\"height:100px;background:conic-gradient(red,blue)\"></div>");
         window.Paint().Dispose();
 
         window.List.Dispose();
 
         Assert.Throws<ArgumentException>(() => window.Paint());
-    }
-
-    private static void AssertLikeAnImage(string page, int tolerance = 1)
-    {
-        using var window = new Window(page);
-        using var actual = window.Paint();
-        using var expected = window.PaintAsImage();
-
-        var colours = new HashSet<BColor>();
-        for (int y = 0; y < Height; y++)
-        {
-            for (int x = 0; x < Width; x++)
-            {
-                BColor one = expected.GetPixel(x, y), other = actual.GetPixel(x, y);
-                colours.Add(one);
-                if (Difference(one, other) > tolerance)
-                    Assert.Fail($"({x}, {y}) is {other} in the window and {one} in an image.");
-            }
-        }
-
-        Assert.True(colours.Count > 1, "The page is one colour, so nothing was compared.");
-    }
-
-    private static int Difference(BColor one, BColor other) =>
-        Math.Max(Math.Abs(one.R - other.R), Math.Max(Math.Abs(one.G - other.G), Math.Abs(one.B - other.B)));
-
-    /// <summary>A page as a window draws it, through the software renderer unless told otherwise.</summary>
-    private sealed class Window : IDisposable
-    {
-        private readonly HtmlContainer _container = TestContent.Container();
-        private readonly IBroilerRenderer _renderer;
-
-        public Window(string page, IBroilerRenderer? renderer = null)
-        {
-            _renderer = renderer ?? new BImageRenderer();
-            _container.MaxSize = new SizeF(Width, Height);
-            string body = page.StartsWith("<body", StringComparison.Ordinal) ? page : $"<body style=\"margin:0\">{page}";
-            Assert.Empty(TestContent.Render(_container, "<!DOCTYPE html>" + body, "https://example.test/"));
-            List = HtmlGraphicsRenderListBuilder.Build(_renderer, _container.CreateDisplayList(), new RectangleF(0, 0, Width, Height));
-        }
-
-        public HtmlGraphicsRenderList List { get; }
-
-        public IEnumerable<BRenderCommand.DrawImage> Images => List.RenderList.Commands.OfType<BRenderCommand.DrawImage>();
-
-        public Broiler.Graphics.Imaging.BBitmap Paint(double displayScale = 1) => _renderer.RenderToImage(
-            List.RenderList, new BSurfaceDescriptor(new BSize(Width, Height), displayScale), new BFrameContext(BColor.White));
-
-        public Broiler.HTML.Image.BBitmap PaintAsImage()
-        {
-            var bitmap = new Broiler.HTML.Image.BBitmap(Width, Height);
-            bitmap.Clear(BColor.White);
-            _container.PerformPaint(bitmap, new RectangleF(0, 0, Width, Height));
-            return bitmap;
-        }
-
-        public void Dispose()
-        {
-            List.Dispose();
-            _container.Dispose();
-            _renderer.Dispose();
-        }
     }
 }

@@ -12,13 +12,14 @@ namespace Broiler.HTML.Image;
 /// Paints a gradient background into an image of its own, for a renderer that draws images but knows no
 /// gradients. The backend that paints pages paints it, so it looks the same in both.
 /// </summary>
+/// <seealso cref="TextImage"/>
 internal static class GradientImage
 {
     /// <summary>
     /// The longest side of an image, but for a pixel or two. A graphics device fails the whole frame over an image
     /// that is too large for it. Every one since Direct3D feature level 10.0 takes 8,192 pixels.
     /// </summary>
-    private const int MaxSide = 8000;
+    internal const int MaxSide = 8000;
 
     /// <summary>
     /// Paints the part of <paramref name="gradient"/> that shows. The image is smaller than that part, and has to
@@ -34,9 +35,7 @@ internal static class GradientImage
         var tile = new RectangleF(gradient.TileOrigin, new SizeF(gradient.TileWidth, gradient.TileHeight));
 
         // One that runs straight down or across has the same colours all along the other axis: one pixel will do.
-        bool isLinear = !gradient.IsRadial && !gradient.IsConic;
-        bool isDown = isLinear && gradient.Angle % 180f == 0f;
-        bool isAcross = isLinear && !isDown && gradient.Angle % 90f == 0f;
+        bool isDown = RunsDown(gradient), isAcross = RunsAcross(gradient);
         if (isDown)
             (tile.X, tile.Width) = (shown.X, shown.Width);
         else if (isAcross)
@@ -49,7 +48,7 @@ internal static class GradientImage
 
         // How many pixels lie between the positions 0 and 1 where they are closest: none in the centre of a conic
         // gradient.
-        float line = isLinear ? PaintWalker.LinearGradientLineLength(gradient.Angle, tile.Size)
+        float line = IsLinear(gradient) ? PaintWalker.LinearGradientLineLength(gradient.Angle, tile.Size)
             : radii is { } r ? Math.Min(r.Width, r.Height)
             : 0f;
         float longest = Math.Max(isDown ? 1f : shown.Width, isAcross ? 1f : shown.Height);
@@ -68,12 +67,7 @@ internal static class GradientImage
 
         var center = new PointF(gradient.CenterX, gradient.CenterY);
         if (isCut)
-        {
-            center = new PointF(
-                (tile.X + (center.X * tile.Width) - area.X) / area.Width, (tile.Y + (center.Y * tile.Height) - area.Y) / area.Height);
-            if (isLinear)
-                positions = MoveToLineOf(area, tile, positions, gradient.Angle);
-        }
+            (center, positions) = Move(gradient, positions, tile, area);
 
         IReadOnlyList<GradientStop> stops = PaintWalker.CutOffAtEnds([.. colors], positions, "srgb");
         if (radii is { } size)
@@ -110,6 +104,58 @@ internal static class GradientImage
         RectangleF Scale(RectangleF part) => new(
             (part.X - area.X) * scale.Width, (part.Y - area.Y) * scale.Height, part.Width * scale.Width, part.Height * scale.Height);
     }
+
+    /// <summary>
+    /// The same gradient on a tile that is no more than <paramref name="area"/>, if one tile holds all of it that
+    /// is to be seen there. The backend computes a tile in full, however little of it shows. It is said to repeat,
+    /// so that a line of pixels does for one that runs straight, and as nothing is smoothed then where it is scaled.
+    /// </summary>
+    public static DrawTiledGradientItem CutTo(RectangleF area, DrawTiledGradientItem gradient)
+    {
+        var shown = RectangleF.Intersect(gradient.FillRect, area);
+        var tile = new RectangleF(gradient.TileOrigin, new SizeF(gradient.TileWidth, gradient.TileHeight));
+        var radii = (gradient.Stops as RadialGradientStops)?.Radii;
+        if (shown.IsEmpty || (gradient.IsRadial && radii is null) || !TryFindTileAround(shown, ref tile, gradient.Repeat))
+            return gradient;
+
+        var (colors, positions) = RGraphicsRasterBackend.ExpandGradientStops(gradient.Stops ?? [], gradient.InterpolationSpace);
+        (var center, positions) = Move(gradient, positions, tile, area);
+        IReadOnlyList<GradientStop> stops = PaintWalker.CutOffAtEnds([.. colors], positions, "srgb");
+        return new DrawTiledGradientItem
+        {
+            Bounds = shown,
+            FillRect = shown,
+            TileOrigin = area.Location,
+            TileWidth = RunsDown(gradient) ? 1f : area.Width,
+            TileHeight = RunsAcross(gradient) ? 1f : area.Height,
+            Repeat = "repeat",
+            Stops = radii is { } size ? new RadialGradientStops(stops, size) : stops,
+            Angle = gradient.Angle,
+            InterpolationSpace = "srgb",
+            IsRadial = gradient.IsRadial,
+            IsConic = gradient.IsConic,
+            CenterX = center.X,
+            CenterY = center.Y,
+            FromAngle = gradient.FromAngle,
+        };
+    }
+
+    /// <summary>
+    /// The centre of a gradient and the positions of its stops on a tile that is <paramref name="area"/> instead
+    /// of <paramref name="tile"/>, so that the colours stay where they are.
+    /// </summary>
+    private static (PointF Center, float[] Positions) Move(DrawTiledGradientItem gradient, float[] positions, RectangleF tile, RectangleF area) => (
+        new PointF(
+            (tile.X + (gradient.CenterX * tile.Width) - area.X) / area.Width,
+            (tile.Y + (gradient.CenterY * tile.Height) - area.Y) / area.Height),
+        IsLinear(gradient) ? MoveToLineOf(area, tile, positions, gradient.Angle) : positions);
+
+    private static bool IsLinear(DrawTiledGradientItem gradient) => !gradient.IsRadial && !gradient.IsConic;
+
+    private static bool RunsDown(DrawTiledGradientItem gradient) => IsLinear(gradient) && gradient.Angle % 180f == 0f;
+
+    private static bool RunsAcross(DrawTiledGradientItem gradient) =>
+        IsLinear(gradient) && !RunsDown(gradient) && gradient.Angle % 90f == 0f;
 
     /// <summary>
     /// Moves <paramref name="tile"/> to the one of its repetitions that holds all of <paramref name="shown"/>, if
@@ -170,7 +216,7 @@ internal static class GradientImage
 
     /// <summary>
     /// Measures the positions of a linear gradient's stops on the line it has in <paramref name="area"/> instead of
-    /// the one in its <paramref name="tile"/>, so that the colours stay where they are.
+    /// the one in its <paramref name="tile"/>.
     /// </summary>
     private static float[] MoveToLineOf(RectangleF area, RectangleF tile, float[] positions, float angle)
     {

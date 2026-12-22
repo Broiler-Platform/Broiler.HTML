@@ -154,6 +154,23 @@ public static class HtmlRender
         return bitmap.ToPixelBuffer();
     }
 
+    /// <summary>
+    /// Paints the letters of a text, filled with the background that shows through them (<c>background-clip: text</c>),
+    /// as an image, for a renderer that fills text with one colour only. A text has one if its
+    /// <see cref="DrawTextItem.GradientStops"/> are set. Its own colour and shadow are left to the renderer.
+    /// </summary>
+    /// <param name="shown">The part of the page that is needed, in the coordinates of the display list.</param>
+    /// <param name="scale">How many pixels of the image, across and down, make one of the page.</param>
+    /// <param name="source">The part of the image to draw there.</param>
+    public static BPixelBuffer CreatePixelBuffer(DrawTextItem text, RectangleF shown, int scale, out RectangleF source)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(scale);
+
+        using var bitmap = TextImage.Paint(text, shown, scale, out source);
+        return bitmap.ToPixelBuffer();
+    }
+
     private static BBitmap RenderToImageCore(string html, int width, int height,
         BColor? backgroundColor,
         HtmlStyleSet? styleSet,

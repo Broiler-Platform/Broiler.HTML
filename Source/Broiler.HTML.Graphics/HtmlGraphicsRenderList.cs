@@ -83,6 +83,8 @@ public static class HtmlGraphicsRenderListBuilder
                     DrawBorder(list, border, opacity);
                     break;
                 case DrawTextItem text:
+                    if (text.GradientStops is not null)
+                        DrawTextBackground(list, renderer, images, text, visible, opacity);
                     DrawText(list, text, opacity, LayoutBaseline(text));
                     break;
                 case DrawImageItem image:
@@ -444,9 +446,33 @@ public static class HtmlGraphicsRenderListBuilder
         FillRect(list, rect, color, opacity);
     }
 
+    /// <summary>
+    /// The background that shows through a text (<c>background-clip: text</c>), as an image of the filled letters:
+    /// <see cref="BRenderList"/> fills text with one colour only.
+    /// </summary>
+    private static void DrawTextBackground(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
+        DrawTextItem item, RectangleF? visible, double opacity)
+    {
+        if (item.FontHandle is not BFont font || opacity <= 0)
+            return;
+
+        // Letters may reach some way out of the box of their word: leaning ones, or those of a script.
+        float reach = (float)font.Height * 0.3f;
+        RectangleF shown = VisiblePart(RectangleF.Inflate(item.Bounds, reach, reach), visible);
+        if (!IsDrawable(shown))
+            return;
+
+        // Twice the pixels keep the letters sharp on a scaled display, and are smoothed away on any other. The
+        // software renderer does not smooth images: it needs the pixels it is to show.
+        int scale = renderer is BImageRenderer ? 1 : 2;
+        BImageHandle image = renderer.CreateImage(Image.HtmlRender.CreatePixelBuffer(item, shown, scale, out RectangleF source));
+        images.Add(image);
+        list.DrawImage(image, ToRect(source), ToRect(shown), opacity);
+    }
+
     private static void DrawText(BRenderList list, DrawTextItem item, double opacity, double? baseline)
     {
-        if (string.IsNullOrEmpty(item.Text) || item.Color.A == 0 || opacity <= 0)
+        if (string.IsNullOrEmpty(item.Text) || opacity <= 0)
             return;
 
         BFontStyle font = ResolveFont(item);
@@ -460,6 +486,9 @@ public static class HtmlGraphicsRenderListBuilder
                 new BTextRun(item.Text, font, ToColor(item.TextShadowColor, opacity)) { Baseline = baseline },
                 new BPoint(item.Origin.X + item.TextShadowOffsetX, item.Origin.Y + item.TextShadowOffsetY));
         }
+
+        if (item.Color.A == 0)
+            return;
 
         list.DrawText(
             new BTextRun(item.Text, font, ToColor(item.Color, opacity)) { Baseline = baseline },
