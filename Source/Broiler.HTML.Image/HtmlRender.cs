@@ -186,16 +186,18 @@ public static class HtmlRender
     }
 
     /// <summary>
-    /// Paints display items as an image, for a renderer that cannot draw what they show together: layers that blend.
-    /// What they leave free is transparent, and nothing below them has a part in the result.
+    /// Paints display items as an image, for a renderer that cannot draw what they show together: layers that blend, or
+    /// that have round corners. What they leave free is transparent, and nothing below them has a part in the result.
     /// </summary>
     /// <param name="shown">The part of the page that is needed, in the coordinates of the display list.</param>
+    /// <param name="scale">How many pixels of the image, across and down, make one of the page.</param>
     /// <param name="source">The part of the image to draw there.</param>
-    public static BPixelBuffer CreatePixelBuffer(DisplayList items, RectangleF shown, out RectangleF source)
+    public static BPixelBuffer CreatePixelBuffer(DisplayList items, RectangleF shown, int scale, out RectangleF source)
     {
         ArgumentNullException.ThrowIfNull(items);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(scale);
 
-        using var bitmap = ItemsImage.Paint(items.Items, shown, scale: 1, out source);
+        using var bitmap = ItemsImage.Paint(items.Items, shown, scale, out source);
         return bitmap.ToPixelBuffer();
     }
 

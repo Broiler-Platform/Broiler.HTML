@@ -9,8 +9,8 @@ namespace Broiler.HTML.Image;
 
 /// <summary>
 /// Paints display items into an image of their own, for a renderer that has no command for what they show: the
-/// letters of a text filled with a background, or a background whose layers blend. The backend that paints pages
-/// paints them, so they look the same in both.
+/// letters of a text filled with a background, a background whose layers blend, or a box with round corners. The
+/// backend that paints pages paints them, so they look the same in both.
 /// </summary>
 /// <seealso cref="GradientImage"/>
 internal static class ItemsImage

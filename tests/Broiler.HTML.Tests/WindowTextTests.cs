@@ -226,31 +226,4 @@ public sealed class WindowTextTests
 
         Assert.True(inside > 50 * displayScale, "There are hardly any letters.");
     }
-
-    /// <summary>Not the software renderer, to the builder. It only takes images.</summary>
-    private sealed class SmoothingRenderer : IBroilerRenderer
-    {
-        private readonly BImageRenderer _renderer = new();
-
-        public List<BSize> Images { get; } = [];
-
-        public Broiler.Graphics.Resources.BImageHandle CreateImage(Broiler.Graphics.Imaging.BPixelBuffer pixels)
-        {
-            Images.Add(new BSize(pixels.Width, pixels.Height));
-            return _renderer.CreateImage(pixels);
-        }
-
-        public void ReleaseImage(Broiler.Graphics.Resources.BImageHandle image) => _renderer.ReleaseImage(image);
-
-        public void Dispose() => _renderer.Dispose();
-
-        public Broiler.Graphics.Resources.BImageHandle CreateImage(ReadOnlySpan<byte> encodedImage) => throw new NotSupportedException();
-
-        public IBroilerSurface CreateSurface(BSurfaceDescriptor descriptor) => throw new NotSupportedException();
-
-        public void Render(IBroilerSurface surface, Broiler.Graphics.RenderList.BRenderList renderList, BFrameContext frameContext) => throw new NotSupportedException();
-
-        public Broiler.Graphics.Imaging.BBitmap RenderToImage(
-            Broiler.Graphics.RenderList.BRenderList renderList, BSurfaceDescriptor descriptor, BFrameContext frameContext) => throw new NotSupportedException();
-    }
 }

@@ -88,7 +88,7 @@ public sealed class WindowLayerTests
         using var container = TiledPaint.Lay(
             $"<div style=\"height:9000px;background:linear-gradient(red,blue),{Photo};background-blend-mode:luminosity,normal\"></div>", 40, 9000);
 
-        var image = HtmlRender.CreatePixelBuffer(container.CreateDisplayList(), new RectangleF(0, 0, 40, 9000), out var source);
+        var image = HtmlRender.CreatePixelBuffer(container.CreateDisplayList(), new RectangleF(0, 0, 40, 9000), 1, out var source);
 
         Assert.InRange(image.Height, 7000, 8000);
         Assert.InRange(image.Width, 35, 36);

@@ -52,7 +52,7 @@ public class HtmlGraphicsRenderList(IBroilerRenderer renderer, BRenderList rende
     }
 }
 
-public static class HtmlGraphicsRenderListBuilder
+public static partial class HtmlGraphicsRenderListBuilder
 {
     public static HtmlGraphicsRenderList Build(IBroilerRenderer renderer, DisplayList displayList, RectangleF clip)
     {
@@ -64,9 +64,12 @@ public static class HtmlGraphicsRenderListBuilder
         var imageCache = new Dictionary<object, BImageHandle>();
         var opacityStack = new Stack<double>();
         var clipStack = new Stack<(bool IsPushed, RectangleF? Visible)>();
-        var transformStack = new Stack<RectangleF?>();
+        var transformStack = new Stack<(RectangleF? Visible, bool DrawsRoundBoxes)>();
         var unsupported = new SortedSet<string>(StringComparer.Ordinal);
         double opacity = 1.0;
+
+        // The software renderer neither turns nor mirrors boxes with round corners or images.
+        bool drawsRoundBoxes = true;
 
         // The box, in the coordinates of the item at hand, outside of which nothing shows; none without a clip.
         RectangleF? visible = IsDrawable(clip) ? clip : null;
@@ -135,6 +138,10 @@ public static class HtmlGraphicsRenderListBuilder
                         opacity,
                         baseline: null);
                     break;
+                case ClipItem clipItem when drawsRoundBoxes && FindRoundPart(displayList.Items, index) is { } part:
+                    DrawRoundPart(list, renderer, images, imageCache, clipItem, part, visible, opacity);
+                    index += part.Count + 1;
+                    break;
                 case ClipItem clipItem:
                     bool clips = IsDrawable(clipItem.ClipRect);
                     clipStack.Push((clips, visible));
@@ -155,8 +162,9 @@ public static class HtmlGraphicsRenderListBuilder
                 case TransformItem transform:
                     var matrix = ToMatrix(transform);
                     list.PushTransform(matrix);
-                    transformStack.Push(visible);
+                    transformStack.Push((visible, drawsRoundBoxes));
                     visible = visible is { } shown ? BeforeTransform(matrix, shown) : null;
+                    drawsRoundBoxes &= renderer is not BImageRenderer || matrix is { M11: > 0, M12: 0, M21: 0, M22: > 0 };
                     break;
                 case RestoreTransformItem:
                     // Like an unmatched RestoreItem, an unmatched restore is dropped: BRenderList
@@ -164,7 +172,7 @@ public static class HtmlGraphicsRenderListBuilder
                     if (transformStack.Count > 0)
                     {
                         list.PopTransform();
-                        visible = transformStack.Pop();
+                        (visible, drawsRoundBoxes) = transformStack.Pop();
                     }
                     break;
                 case OpacityItem opacityItem:
@@ -262,9 +270,6 @@ public static class HtmlGraphicsRenderListBuilder
         RectangleF bounds = item.Bounds;
         BoxEdges widths = item.Widths;
 
-        if (TryDrawRoundedBorder(list, item, opacity))
-            return;
-
         float top = (float)widths.Top, right = (float)widths.Right, bottom = (float)widths.Bottom, left = (float)widths.Left;
         bool topLeft = IsMitred(item.TopColor, item.TopStyle, widths.Top, item.LeftColor, item.LeftStyle, widths.Left, opacity);
         bool topRight = IsMitred(item.TopColor, item.TopStyle, widths.Top, item.RightColor, item.RightStyle, widths.Right, opacity);
@@ -329,74 +334,6 @@ public static class HtmlGraphicsRenderListBuilder
     {
         FillRect(list, corner, verticalColor, opacity);
         list.FillTriangle(ToPoint(outer), ToPoint(alongEdge), ToPoint(inner), ToColor(horizontalColor, opacity));
-    }
-
-    /// <summary>
-    /// Strokes a uniform rounded border in one command, returning false when the border is not the
-    /// uniform kind a single rounded-rect stroke can express.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The four-sided fill below cannot round a corner, so <c>border-radius</c> was ignored
-    /// outright and every rounded box — buttons, cards, pills — came out square. A rounded-rect
-    /// stroke handles the case that covers virtually all of them: one width, one colour, one style,
-    /// and a radius on every corner.
-    /// </para>
-    /// <para>
-    /// Restricted to a single radius because <see cref="BRenderList"/>'s rounded-rect commands take
-    /// one x/y pair for all four corners, and to equal widths because a stroke has one thickness.
-    /// Anything else keeps the square four-sided path, which is wrong in the same way it was before
-    /// rather than newly wrong. The stroke is centred on its path, so the rectangle is inset by
-    /// half the width to sit inside the border box the way CSS puts it.
-    /// </para>
-    /// </remarks>
-    private static bool TryDrawRoundedBorder(BRenderList list, DrawBorderItem item, double opacity)
-    {
-        double radius = item.CornerNw;
-        if (radius <= 0
-            || item.CornerNe != radius || item.CornerSe != radius || item.CornerSw != radius)
-        {
-            return false;
-        }
-
-        BoxEdges widths = item.Widths;
-        double width = widths.Top;
-        if (width <= 0 || widths.Right != width || widths.Bottom != width || widths.Left != width)
-            return false;
-
-        if (item.TopColor != item.RightColor || item.TopColor != item.BottomColor || item.TopColor != item.LeftColor)
-            return false;
-
-        if (!IsBorderStyleVisible(item.TopStyle)
-            || !string.Equals(item.TopStyle, item.RightStyle, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(item.TopStyle, item.BottomStyle, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(item.TopStyle, item.LeftStyle, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        // Dashes around a curve need a path to walk; leave those to the square fallback rather than
-        // drawing a solid ring where the author asked for a dashed one.
-        if (IsDashedStyle(item.TopStyle))
-            return false;
-
-        if (item.TopColor.A == 0 || opacity <= 0)
-            return true;
-
-        double inset = width / 2d;
-        RectangleF bounds = item.Bounds;
-        var stroked = new BRect(
-            bounds.X + inset,
-            bounds.Y + inset,
-            Math.Max(0, bounds.Width - width),
-            Math.Max(0, bounds.Height - width));
-
-        if (stroked.Width <= 0 || stroked.Height <= 0)
-            return true;
-
-        double strokeRadius = Math.Max(0, radius - inset);
-        list.StrokeRoundedRect(stroked, ToColor(item.TopColor, opacity), strokeRadius, strokeRadius, width);
-        return true;
     }
 
     /// <summary>
@@ -469,13 +406,18 @@ public static class HtmlGraphicsRenderListBuilder
         if (!IsDrawable(shown))
             return;
 
-        // Twice the pixels keep the letters sharp on a scaled display, and are smoothed away on any other. The
-        // software renderer does not smooth images: it needs the pixels it is to show.
-        int scale = renderer is BImageRenderer ? 1 : 2;
-        BImageHandle image = renderer.CreateImage(Image.HtmlRender.CreatePixelBuffer(item, shown, scale, out RectangleF source));
+        BPixelBuffer letters = Image.HtmlRender.CreatePixelBuffer(item, shown, ImageScale(renderer), out RectangleF source);
+        BImageHandle image = renderer.CreateImage(letters);
         images.Add(image);
         list.DrawImage(image, ToRect(source), ToRect(shown), opacity);
     }
+
+    /// <summary>
+    /// How many pixels, across and down, an image of something with sharp edges has for one of the page. Two keep it sharp
+    /// on a scaled display, and are smoothed away on any other. The software renderer does not smooth images: it needs the
+    /// pixels it is to show.
+    /// </summary>
+    private static int ImageScale(IBroilerRenderer renderer) => renderer is BImageRenderer ? 1 : 2;
 
     /// <summary>
     /// What is in the group that opens at <paramref name="start"/>, if that is a background whose images blend
@@ -523,11 +465,17 @@ public static class HtmlGraphicsRenderListBuilder
             .Select(static item => item.Bounds)
             .DefaultIfEmpty()
             .Aggregate(RectangleF.Union);
-        RectangleF shown = VisiblePart(bounds, visible);
+        DrawAsImage(list, renderer, images, background, VisiblePart(bounds, visible), scale: 1, opacity);
+    }
+
+    /// <summary>What <paramref name="items"/> show in <paramref name="shown"/>, as one image.</summary>
+    private static void DrawAsImage(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
+        DisplayList items, RectangleF shown, int scale, double opacity)
+    {
         if (!IsDrawable(shown) || opacity <= 0)
             return;
 
-        BImageHandle image = renderer.CreateImage(Image.HtmlRender.CreatePixelBuffer(background, shown, out RectangleF source));
+        BImageHandle image = renderer.CreateImage(Image.HtmlRender.CreatePixelBuffer(items, shown, scale, out RectangleF source));
         images.Add(image);
         list.DrawImage(image, ToRect(source), ToRect(shown), opacity);
     }
