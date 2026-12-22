@@ -10,15 +10,18 @@ namespace Broiler.HTML.Orchestration.IR;
 
 /// <summary>
 /// The boxes of a page that are not painted with their parent but by themselves, in their turn within a stacking
-/// context (CSS 2.1 Appendix E): positioned ones, and those that create a stacking context. It says what clips each.
+/// context (CSS 2.1 Appendix E): positioned ones, and those that create a stacking context. It says what clips each,
+/// and which words are its own.
 /// </summary>
 /// <remarks>
 /// It is drawn up when a page has been laid out, from the boxes and their fragments side by side. The fragments alone do
-/// not say whether a <c>z-index</c> is <c>auto</c>.
+/// not say whether a <c>z-index</c> is <c>auto</c>, or to which box on a line a word belongs.
 /// </remarks>
 internal sealed class PaintPlan
 {
     private readonly HashSet<Fragment> _fragments = [];
+    private readonly Dictionary<CssBox, Layer> _layers = [];
+    private readonly Dictionary<Fragment, IReadOnlyList<LineFragment>> _lines = [];
     private List<Layer> _topLayer = [];
 
     private PaintPlan(Fragment root) =>
@@ -32,6 +35,13 @@ internal sealed class PaintPlan
 
     /// <summary>Whether <paramref name="fragment"/> is painted by itself, and so not with its parent.</summary>
     public bool IsLayer(Fragment fragment) => _fragments.Contains(fragment);
+
+    /// <summary>
+    /// The lines of a box, with the words that it paints. A block paints those of all inline boxes on its lines, but not
+    /// of those that are painted by themselves.
+    /// </summary>
+    public IReadOnlyList<LineFragment> LinesOf(Fragment fragment) =>
+        _lines.TryGetValue(fragment, out var lines) ? lines : fragment.Lines ?? [];
 
     /// <summary>
     /// Draws up the plan for <paramref name="tree"/>, which has just been built from <paramref name="root"/>, and finds
@@ -111,6 +121,7 @@ internal sealed class PaintPlan
                 TextFilledBy = around.TextFilledBy,
             };
             _fragments.Add(fragment);
+            _layers[box] = layer;
             if (isInTopLayer)
                 _topLayer.Add(layer);
             else
@@ -128,7 +139,11 @@ internal sealed class PaintPlan
             ScrollsWithPage: around.ScrollsWithPage && !holdsFixed && layer?.IsFixed != true,
             TextFilledBy: PaintWalker.IsClippedToText(fragment) ? [.. around.TextFilledBy, fragment] : around.TextFilledBy);
 
+        int layersBefore = _fragments.Count;
         AddInside(box, fragment, stacks ? layer! : context, inside);
+        if (_fragments.Count > layersBefore && box.LineBoxes.Count > 0)
+            ShareOutWords(box, fragment);
+
         if (stacks)
             layer!.Complete();
     }
@@ -181,6 +196,68 @@ internal sealed class PaintPlan
 
     private static bool IsSet(string? value, string initial = "none") =>
         !string.IsNullOrEmpty(value) && !value.Equals(initial, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Gives the words on a block's lines that stand in an inline box with a layer of its own to that layer. Painted by
+    /// the block, they would lie under the background of their own box.
+    /// </summary>
+    private void ShareOutWords(CssBox block, Fragment fragment)
+    {
+        if (fragment.Lines is not { } lines || !block.LineBoxes.Exists(line => line.Words.Exists(word => PainterOf(word, block) is not null)))
+            return;
+
+        var shares = new Dictionary<Fragment, List<LineFragment>> { [fragment] = [] };
+        int next = 0;
+        foreach (var line in block.LineBoxes)
+        {
+            // Lines without anything have no fragment (FragmentTreeBuilder).
+            if (next == lines.Count || (line.Rectangles.Count == 0 && line.Words.Count == 0))
+                continue;
+
+            // The words of its fragment are in the same order, but for pictures out of the flow, which come last.
+            var whole = lines[next++];
+            var words = line.Words.OrderBy(word => IsOutOfFlow(word.OwnerBox, block));
+            foreach (var share in whole.Inlines.Zip(words).ToLookup(pair => PainterOf(pair.Second, block) ?? fragment, static pair => pair.First))
+            {
+                if (!shares.TryGetValue(share.Key, out var own))
+                    shares.Add(share.Key, own = []);
+
+                own.Add(new LineFragment
+                {
+                    X = whole.X, Y = whole.Y, Width = whole.Width, Height = whole.Height, Baseline = whole.Baseline, Inlines = [.. share],
+                });
+            }
+        }
+
+        // The marker of a list item comes after its lines.
+        shares[fragment].AddRange(lines.Skip(next));
+        foreach (var (painter, share) in shares)
+            _lines[painter] = share;
+    }
+
+    /// <summary>The innermost box around a word that is painted by itself, if there is one in the <paramref name="block"/>.</summary>
+    private Fragment? PainterOf(CssRect word, CssBox block)
+    {
+        for (var box = word.OwnerBox; box is not null && box != block; box = box.ParentBox)
+        {
+            // Where a word has no colour of its own, all there is to see is the background of a box further out.
+            if (_layers.TryGetValue(box, out var layer))
+                return layer.TextFilledBy.Length > 0 && word.OwnerBox.ActualColor.A == 0 ? null : layer.Fragment;
+        }
+
+        return null;
+    }
+
+    private static bool IsOutOfFlow(CssBox? box, CssBox block)
+    {
+        for (; box is not null && box != block; box = box.ParentBox)
+        {
+            if (box.Position is "absolute" or "fixed")
+                return true;
+        }
+
+        return false;
+    }
 
     /// <summary>What holds inside a box.</summary>
     /// <param name="Flow">What clips the boxes in the flow and those moved within it.</param>

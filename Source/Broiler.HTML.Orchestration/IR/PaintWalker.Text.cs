@@ -34,7 +34,7 @@ internal static partial class PaintWalker
 
     /// <summary>
     /// The inline boxes under <paramref name="parent"/> whose background shows through their text, each before
-    /// those inside it. Their words are in the lines of the block
+    /// those inside it, but for those that are painted by themselves. Their words are in the lines of the block
     /// around them, which do not say whose they are.
     /// </summary>
     private static void CollectTextBackgrounds(
@@ -42,7 +42,7 @@ internal static partial class PaintWalker
     {
         foreach (var child in parent.Children)
         {
-            if (!string.Equals(child.Style.Display, "inline", StringComparison.Ordinal))
+            if (!string.Equals(child.Style.Display, "inline", StringComparison.Ordinal) || page.Plan.IsLayer(child))
                 continue;
 
             var background = TextBackgroundOf(child, outer, page.Viewport);
@@ -67,7 +67,8 @@ internal static partial class PaintWalker
 
     private static void EmitText(Fragment fragment, List<DisplayItem> items, TextBackground? background, Page page)
     {
-        if (fragment.Lines == null || fragment.Lines.Count == 0)
+        var lines = page.Plan.LinesOf(fragment);
+        if (lines.Count == 0)
             return;
 
         var style = fragment.Style;
@@ -75,7 +76,7 @@ internal static partial class PaintWalker
         var boxes = new List<(IReadOnlyList<RectangleF> Rects, TextBackground? Background)>();
         CollectTextBackgrounds(fragment, background, page, boxes);
 
-        foreach (var line in fragment.Lines)
+        foreach (var line in lines)
         {
             foreach (var inline in line.Inlines)
             {
@@ -146,10 +147,10 @@ internal static partial class PaintWalker
     /// </remarks>
     private static void EmitTextDecoration(Fragment fragment, List<DisplayItem> items, TextBackground? background, Page page)
     {
-        if (fragment.Lines == null || fragment.Lines.Count == 0)
+        var lines = page.Plan.LinesOf(fragment);
+        if (lines.Count == 0)
             return;
 
-        var lines = fragment.Lines;
         if (IsVisible(fragment.Style) && DecorationLines(fragment.Style.TextDecoration) != TextDecorationLines.None)
         {
             foreach (var line in lines)
@@ -168,7 +169,7 @@ internal static partial class PaintWalker
     {
         foreach (var child in parent.Children)
         {
-            if (!string.Equals(child.Style.Display, "inline", StringComparison.Ordinal))
+            if (!string.Equals(child.Style.Display, "inline", StringComparison.Ordinal) || page.Plan.IsLayer(child))
                 continue;
 
             var filling = TextBackgroundOf(child, background, page.Viewport);

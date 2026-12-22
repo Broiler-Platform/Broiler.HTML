@@ -20,11 +20,12 @@ internal static partial class PaintWalker
     /// §3.1 — for paint containment (<c>contain: paint</c>, and the composite
     /// keywords <c>strict</c> and <c>content</c> which both include paint
     /// containment), which clips descendants to the box just like
-    /// <c>overflow: clip</c>. The rows and columns of a table clip nothing: neither applies to them.
+    /// <c>overflow: clip</c>. The rows and columns of a table clip nothing, and neither do inline
+    /// boxes of text: it does not apply to them.
     /// </summary>
     internal static bool ClipsOverflow(Fragment fragment)
     {
-        if (TableTrack.IsOne(fragment))
+        if (TableTrack.IsOne(fragment) || IsInlineText(fragment))
             return false;
 
         var style = fragment.Style;
@@ -201,7 +202,7 @@ internal static partial class PaintWalker
         // transform-origin (default: center center).  The transform is
         // applied before opacity/blend-mode layers so that the compositing
         // group is in the transformed coordinate space.
-        bool hasTransform = !isRoot
+        bool hasTransform = !isRoot && !IsInlineText(fragment)
             && !string.IsNullOrEmpty(style.Transform)
             && !style.Transform.Equals("none", StringComparison.OrdinalIgnoreCase);
         if (hasTransform)
@@ -294,7 +295,9 @@ internal static partial class PaintWalker
         if (!ReferenceEquals(fragment, page.PropagatedFrom))
             textBackground = TextBackgroundOf(fragment, textBackground, viewport);
 
-        bool clipPathClipped = TryCreateClipPathItem(fragment, bounds, viewport, out var clipPathItem);
+        // A clip-path goes by the border box, and for a box on several lines by its part on the first.
+        bool clipPathClipped = TryCreateClipPathItem(
+            fragment, fragment.InlineRects is { Count: > 0 } parts ? parts[0] : bounds, viewport, out var clipPathItem);
         if (clipPathClipped)
             items.Add(clipPathItem);
 
@@ -379,7 +382,7 @@ internal static partial class PaintWalker
             EmitInlineLevelBoxDecorations(fragment, items, page);
 
         // Selection highlights (before text so highlight is behind text)
-        EmitSelection(fragment, items);
+        EmitSelection(fragment, items, page);
 
         // Text (inline fragments from line boxes)
         EmitText(fragment, items, textBackground, page);
@@ -434,6 +437,14 @@ internal static partial class PaintWalker
         if (hasTransform)
             items.Add(new RestoreTransformItem { Bounds = bounds });
     }
+
+    /// <summary>
+    /// Whether this is an inline box of text, and not a picture or frame that stands on a line. Neither <c>overflow</c>
+    /// nor <c>transform</c> applies to it (CSS 2.1 §11.1.1, CSS Transforms 1 §2).
+    /// </summary>
+    private static bool IsInlineText(Fragment fragment) =>
+        fragment is { Style.Display: "inline", InlineRects.Count: > 0, ImageHandle: null, EmbeddedDocumentHtml: null }
+        && !string.Equals(fragment.Style.TagName, "img", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether a CSS <c>filter</c> value contains at least one colour-matrix function
     /// this renderer applies (invert/grayscale/brightness/contrast/sepia/saturate/opacity/
@@ -684,7 +695,7 @@ internal static partial class PaintWalker
         // borders paint behind this block's text — emit them first (Step-7 inline
         // paint suppresses re-emission via asInlineContent).
         EmitInlineLevelBoxDecorations(fragment, items, page);
-        EmitSelection(fragment, items);
+        EmitSelection(fragment, items, page);
         EmitText(fragment, items, textBackground, page);
         EmitTextDecoration(fragment, items, textBackground, page);
 

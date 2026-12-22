@@ -552,12 +552,9 @@ internal static partial class PaintWalker
         }
     }
 
-    private static void EmitSelection(Fragment fragment, List<DisplayItem> items)
+    private static void EmitSelection(Fragment fragment, List<DisplayItem> items, Page page)
     {
-        if (fragment.Lines == null || fragment.Lines.Count == 0)
-            return;
-
-        foreach (var line in fragment.Lines)
+        foreach (var line in page.Plan.LinesOf(fragment))
         {
             foreach (var inline in line.Inlines)
             {
