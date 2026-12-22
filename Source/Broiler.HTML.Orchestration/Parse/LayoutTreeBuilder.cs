@@ -326,6 +326,10 @@ internal sealed class LayoutTreeBuilder
     {
         box.InheritStyle();
 
+        // A frame shows another page, and the colour of this one's text is not for it.
+        if (box.IsNestedBrowsingContextRoot)
+            box.Color = "black";
+
         if (box.HtmlTag != null)
         {
             // Presentation attributes are low-priority author hints. Project the shared
