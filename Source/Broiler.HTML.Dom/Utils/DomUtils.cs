@@ -142,8 +142,26 @@ internal sealed class DomUtils
         return line;
     }
 
-    /// <summary>The word painted at <paramref name="location"/>. A hidden box may hold a visible one, and the other way round.</summary>
+    /// <summary>
+    /// The word painted at <paramref name="location"/>, or the one before it where that is in the space between two words.
+    /// A hidden box may hold a visible one, and the other way round.
+    /// </summary>
     public static CssRect? GetCssBoxWord(CssBox? box, PointF location)
+    {
+        CssRect? before = null;
+        return GetCssBoxWord(box, location, ref before) ?? before;
+    }
+
+    /// <inheritdoc cref="GetCssBoxWord(CssBox?, PointF)"/>
+    public static CssRect? GetCssBoxWord(CssLineBox lineBox, PointF location)
+    {
+        CssRect? before = null;
+        return GetCssBoxWord(lineBox, location, ref before) ?? before;
+    }
+
+    /// <summary>The word painted at <paramref name="location"/>.</summary>
+    /// <param name="before">Of the words looked at so far, the closest one that has the location in the space after it.</param>
+    private static CssRect? GetCssBoxWord(CssBox? box, PointF location, ref CssRect? before)
     {
         if (box == null)
             return null;
@@ -152,7 +170,7 @@ internal sealed class DomUtils
         {
             foreach (var lineBox in box.LineBoxes)
             {
-                var wordBox = GetCssBoxWord(lineBox, location);
+                var wordBox = GetCssBoxWord(lineBox, location, ref before);
                 if (wordBox != null)
                     return wordBox;
             }
@@ -162,7 +180,7 @@ internal sealed class DomUtils
         {
             foreach (var childBox in box.Boxes)
             {
-                var foundWord = GetCssBoxWord(childBox, location);
+                var foundWord = GetCssBoxWord(childBox, location, ref before);
                 if (foundWord != null)
                     return foundWord;
             }
@@ -171,7 +189,7 @@ internal sealed class DomUtils
         return null;
     }
 
-    public static CssRect? GetCssBoxWord(CssLineBox lineBox, PointF location)
+    private static CssRect? GetCssBoxWord(CssLineBox lineBox, PointF location, ref CssRect? before)
     {
         foreach (var rects in lineBox.Rectangles)
         {
@@ -180,11 +198,16 @@ internal sealed class DomUtils
                 if (word.OwnerBox.Visibility != CssConstants.Visible)
                     continue;
 
-                // add word spacing to word width so sentence won't have hols in it when moving the mouse
                 var rect = word.Rectangle;
-                rect.Width += (float)word.OwnerBox.ActualWordSpacing;
                 if (rect.Contains(location))
                     return word;
+
+                // Add the word spacing to the word, so a sentence has no holes in it when the mouse moves. That is only for
+                // where no other word is: there is none between the two words of "well-known", and a wide one reaches over
+                // several words.
+                rect.Width += (float)word.OwnerBox.ActualWordSpacing;
+                if (rect.Contains(location) && (before == null || word.Right > before.Right))
+                    before = word;
             }
         }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Globalization;
 using Broiler.Graphics;
 using Broiler.HTML.Adapters;
 using Broiler.HTML.Dom.Utils;
@@ -295,7 +296,7 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
             {
                 word = lineBox.Words[0];
             }
-            else if (loc.X > lineBox.Words[lineBox.Words.Count - 1].Right)
+            else if (loc.X >= lineBox.Words[lineBox.Words.Count - 1].Right)
             {
                 word = lineBox.Words[lineBox.Words.Count - 1];
             }
@@ -419,7 +420,7 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
 
     private void CalculateWordCharIndexAndOffset(RControl control, CssRect word, PointF loc, bool selectionStart)
     {
-        CalculateWordCharIndexAndOffset(control, word, loc, selectionStart, out int selectionIndex, out double selectionOffset);
+        CalculateWordCharIndexAndOffset(control, word, loc, out int selectionIndex, out double selectionOffset);
 
         if (selectionStart)
         {
@@ -433,7 +434,11 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
         }
     }
 
-    private static void CalculateWordCharIndexAndOffset(RControl control, CssRect word, PointF loc, bool inclusive, out int selectionIndex, out double selectionOffset)
+    /// <summary>
+    /// The edge of a character in <paramref name="word"/> that is closest to <paramref name="loc"/>. Both ends of a selection
+    /// are at such an edge, as in browsers.
+    /// </summary>
+    private static void CalculateWordCharIndexAndOffset(RControl control, CssRect word, PointF loc, out int selectionIndex, out double selectionOffset)
     {
         selectionIndex = 0;
         selectionOffset = 0f;
@@ -444,18 +449,35 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
             selectionIndex = -1;
             selectionOffset = -1;
         }
-        else if (offset > word.Width - word.OwnerBox.ActualWordSpacing || loc.Y >= word.Bottom)
+        else if (offset >= word.Width || loc.Y >= word.Bottom)
         {
             selectionIndex = word.Text.Length;
             selectionOffset = word.Width;
         }
         else if (offset > 0)
         {
-            var maxWidth = offset + (inclusive ? 0 : 1.5f * word.LeftGlyphPadding);
-            control.MeasureString(word.Text, (BFont)word.OwnerBox.ActualFont, maxWidth, out int charFit, out double charFitWidth);
+            var font = (BFont)word.OwnerBox.ActualFont;
 
-            selectionIndex = charFit;
-            selectionOffset = charFitWidth;
+            // A word can have another width than its characters by themselves: the letters of Arabic are narrower when they
+            // are joined, and the spaces that `pre` keeps are a word that has the word spacing in its width.
+            double fontWidth = WidthOf(word.Text);
+            double stretch = fontWidth > 0 ? word.Width / fontWidth : 1;
+
+            // The character at the point, which can be several in the text, as an emoji or a letter with an accent.
+            double point = offset / stretch;
+            control.MeasureString(word.Text, font, point, out int start, out double left);
+            int end = start + StringInfo.GetNextTextElementLength(word.Text, start);
+            double right = WidthOf(word.Text[..end]);
+
+            bool isCloserToEnd = right - point < point - left;
+            selectionIndex = isCloserToEnd ? end : start;
+            selectionOffset = (isCloserToEnd ? right : left) * stretch;
+
+            double WidthOf(string text)
+            {
+                control.MeasureString(text, font, int.MaxValue, out _, out double width);
+                return width;
+            }
         }
     }
 

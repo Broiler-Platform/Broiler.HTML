@@ -103,6 +103,10 @@ internal static class CssDefaults
            textarea start tag, but Broiler.Dom.Html keeps it, so content that starts on the
            line after the tag paints an empty first line. */
         textarea         { min-width: 170px; min-height: 3em; white-space: pre-wrap; }
+        /* HTML §15.3.10 (Form controls) resets text properties of these, so they do not have those of the
+           page around them. word-spacing is the only one here yet, see docs/roadmap.md for the others. */
+        button, textarea,
+        input, select   { word-spacing: normal }
         big             { font-size: 1.17em }
         small, sub, sup { font-size: .83em }
         sub             { vertical-align: sub }
