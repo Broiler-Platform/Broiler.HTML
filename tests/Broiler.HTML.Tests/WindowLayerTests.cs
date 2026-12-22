@@ -1,0 +1,91 @@
+using Broiler.Graphics.Rendering;
+using Broiler.Graphics.Windows;
+
+namespace Broiler.HTML.Tests;
+
+/// <summary>
+/// The window shows a background of several images as a rendered image does (<see cref="LayeredBackgroundTests"/>).
+/// Its render list cannot blend, so a background whose images do so (<c>background-blend-mode</c>) is one image.
+/// </summary>
+/// <remarks>Unblended, a gradient that is to colour the photo below it hides the photo.</remarks>
+public sealed class WindowLayerTests
+{
+    private const string Dark = "linear-gradient(rgba(0,0,0,.6),rgba(0,0,0,.6))";
+    private const string Solid = "linear-gradient(90deg,#c84,#48c)";
+
+    private static readonly string Photo = $"url({TestContent.Picture()})";
+
+    public static TheoryData<string> Plain => new(
+    [
+        $"<div style=\"height:80px;background:{Dark},{Photo}\"></div>",
+        $"<div style=\"height:80px;background:{Photo} no-repeat 30px 20px,{Solid}\"></div>",
+        $"<div style=\"height:80px;border:8px solid #333;background:{Dark},{Photo}\"></div>",
+        $"<div style=\"height:80px;background:{Dark},{Photo} no-repeat fixed 50px 40px\"></div>",
+        $"<body style=\"margin:0;height:50px;background:{Dark},{Photo}\">",
+        $"<body style=\"margin:20px;height:50px;background:{Solid} no-repeat,{Photo} fixed #fc0\">",
+    ]);
+
+    public static TheoryData<string> Blended => new(
+    [
+        $"<div style=\"height:80px;background:{Solid},{Photo};background-blend-mode:multiply\"></div>",
+        $"<div style=\"height:80px;background:{Solid},{Photo} center / cover;background-blend-mode:soft-light\"></div>",
+        $"<div style=\"height:80px;background:{Dark},{Solid},{Photo} no-repeat #fc0;background-blend-mode:normal,luminosity\"></div>",
+        $"<div style=\"height:80px;background:{Photo} repeat-x #fc0;background-blend-mode:multiply\"></div>",
+        $"<div style=\"padding:10px;background:#0a0\"><div style=\"height:60px;background:{Dark},{Photo} no-repeat;background-blend-mode:multiply\"></div></div>",
+        $"<div style=\"height:80px;opacity:.5;background:{Solid},{Photo};background-blend-mode:multiply\"></div>",
+        $"<div style=\"height:9000px;margin-top:-4500px;background:{Solid},{Photo};background-blend-mode:multiply\"></div>",
+        $"<div style=\"height:80px;transform:translate(-30px,20px);background:{Solid},{Photo};background-blend-mode:multiply\"></div>",
+        $"<div style=\"box-sizing:border-box;height:80px;padding:12px;background:{Solid} content-box,{Photo};background-blend-mode:multiply\"></div>",
+        $"<body style=\"margin:0;height:50px;background:{Solid},{Photo};background-blend-mode:multiply\">",
+        $"<body style=\"margin:0;height:50px;background:{Solid} no-repeat,{Photo} #fc0;background-blend-mode:multiply\">",
+    ]);
+
+    [Theory]
+    [MemberData(nameof(Plain))]
+    [MemberData(nameof(Blended))]
+    public void They_Look_As_In_An_Image(string page) => WindowPaint.AssertLikeAnImage(page);
+
+    /// <summary>It is one image, no larger than what shows of it, and lies between what comes before and after it.</summary>
+    [Theory]
+    [MemberData(nameof(Blended))]
+    public void A_Blended_Background_Is_One_Image(string page)
+    {
+        using var window = new WindowPaint(page);
+
+        var image = Assert.Single(window.Images);
+        Assert.InRange(image.Destination.Width, 1, WindowPaint.Width);
+        Assert.InRange(image.Destination.Height, 1, WindowPaint.Height);
+        Assert.Equal((image.Destination.Width, image.Destination.Height), (image.Source.Width, image.Source.Height));
+        Assert.Empty(window.List.UnsupportedItems);
+    }
+
+    /// <summary>What blends with the page, or has text in it, is drawn unblended and named as something the window lacks.</summary>
+    [Theory]
+    [InlineData("<div style=\"height:80px;background:#fc0;mix-blend-mode:multiply\"></div>")]
+    [InlineData("<div style=\"isolation:isolate\"><div style=\"height:80px;background:#fc0;mix-blend-mode:multiply\">text</div></div>")]
+    public void Other_Groups_Are_Still_Missing(string page)
+    {
+        using var window = new WindowPaint(page);
+
+        Assert.Empty(window.Images);
+        Assert.Equal(["BlendModeItem"], window.List.UnsupportedItems);
+    }
+
+    /// <summary>The same through the renderer of the real window.</summary>
+    [Theory]
+    [MemberData(nameof(Blended))]
+    public void Direct2D_Shows_Them(string page)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Direct2D is a part of Windows.");
+
+        using var window = new WindowPaint(page, new Direct2DRenderer());
+        using var actual = window.Paint();
+        using var expected = window.PaintAsImage();
+
+        for (int y = 5; y < WindowPaint.Height; y += 10)
+        {
+            for (int x = 5; x < WindowPaint.Width; x += 10)
+                Assert.InRange(WindowPaint.Difference(expected.GetPixel(x, y), actual.GetPixel(x, y)), 0, 2);
+        }
+    }
+}

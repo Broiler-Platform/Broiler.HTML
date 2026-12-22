@@ -167,7 +167,21 @@ public static class HtmlRender
         ArgumentNullException.ThrowIfNull(text);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(scale);
 
-        using var bitmap = TextImage.Paint(text, shown, scale, out source);
+        using var bitmap = ItemsImage.Paint(text, shown, scale, out source);
+        return bitmap.ToPixelBuffer();
+    }
+
+    /// <summary>
+    /// Paints display items as an image, for a renderer that cannot draw what they show together: layers that blend.
+    /// What they leave free is transparent, and nothing below them has a part in the result.
+    /// </summary>
+    /// <param name="shown">The part of the page that is needed, in the coordinates of the display list.</param>
+    /// <param name="source">The part of the image to draw there.</param>
+    public static BPixelBuffer CreatePixelBuffer(DisplayList items, RectangleF shown, out RectangleF source)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        using var bitmap = ItemsImage.Paint(items.Items, shown, scale: 1, out source);
         return bitmap.ToPixelBuffer();
     }
 

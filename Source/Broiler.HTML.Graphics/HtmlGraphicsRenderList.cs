@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using Broiler.Layout.IR;
 using Broiler.Graphics.Rendering;
 using Broiler.Graphics.RenderList;
@@ -72,8 +73,9 @@ public static class HtmlGraphicsRenderListBuilder
         if (IsDrawable(clip))
             list.PushClip(ToRect(clip));
 
-        foreach (var item in displayList.Items)
+        for (int index = 0; index < displayList.Items.Count; index++)
         {
+            var item = displayList.Items[index];
             switch (item)
             {
                 case FillRectItem fill:
@@ -173,6 +175,10 @@ public static class HtmlGraphicsRenderListBuilder
                     break;
                 case DrawSvgEllipseItem svgEllipse:
                     DrawSvgEllipse(list, svgEllipse, opacity);
+                    break;
+                case BlendModeItem when FindBlendedBackground(displayList.Items, index) is { } background:
+                    DrawBlendedBackground(list, renderer, images, background, visible, opacity);
+                    index += background.Items.Count + 1;
                     break;
                 case BlendModeItem:
                 case RestoreBlendModeItem:
@@ -466,6 +472,61 @@ public static class HtmlGraphicsRenderListBuilder
         // software renderer does not smooth images: it needs the pixels it is to show.
         int scale = renderer is BImageRenderer ? 1 : 2;
         BImageHandle image = renderer.CreateImage(Image.HtmlRender.CreatePixelBuffer(item, shown, scale, out RectangleF source));
+        images.Add(image);
+        list.DrawImage(image, ToRect(source), ToRect(shown), opacity);
+    }
+
+    /// <summary>
+    /// What is in the group that opens at <paramref name="start"/>, if that is a background whose images blend
+    /// (<c>background-blend-mode</c>). They do so with each other and with its colour, so that nothing around the group
+    /// has a part in what it looks like.
+    /// </summary>
+    private static DisplayList? FindBlendedBackground(IReadOnlyList<DisplayItem> items, int start)
+    {
+        if (!IsNormal(items[start]))
+            return null;
+
+        bool blends = false;
+        int depth = 0;
+        for (int index = start; index < items.Count; index++)
+        {
+            switch (items[index])
+            {
+                case BlendModeItem group:
+                    depth++;
+                    blends |= !IsNormal(group);
+                    break;
+                case RestoreBlendModeItem:
+                    if (--depth == 0)
+                        return blends ? new DisplayList { Items = [.. items.Skip(start + 1).Take(index - start - 1)] } : null;
+                    break;
+                case FillRectItem or DrawTiledImageItem or DrawTiledGradientItem or DrawBorderItem or ClipItem or RestoreItem:
+                    break;
+                default:
+                    return null;
+            }
+        }
+
+        return null;
+
+        static bool IsNormal(DisplayItem item) =>
+            item is BlendModeItem group && string.Equals(group.Mode, "normal", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A background whose images blend, as one image of it: <see cref="BRenderList"/> cannot blend.</summary>
+    private static void DrawBlendedBackground(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
+        DisplayList background, RectangleF? visible, double opacity)
+    {
+        var bounds = background.Items
+            .Where(static item => item is FillRectItem or DrawTiledImageItem or DrawTiledGradientItem or DrawBorderItem)
+            .Select(static item => item.Bounds)
+            .DefaultIfEmpty()
+            .Aggregate(RectangleF.Union);
+        RectangleF shown = VisiblePart(bounds, visible);
+        if (!IsDrawable(shown) || opacity <= 0)
+            return;
+
+        BImageHandle image = renderer.CreateImage(Image.HtmlRender.CreatePixelBuffer(background, shown, out RectangleF source));
         images.Add(image);
         list.DrawImage(image, ToRect(source), ToRect(shown), opacity);
     }

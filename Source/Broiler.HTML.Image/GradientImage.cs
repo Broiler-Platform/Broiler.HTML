@@ -12,7 +12,7 @@ namespace Broiler.HTML.Image;
 /// Paints a gradient background into an image of its own, for a renderer that draws images but knows no
 /// gradients. The backend that paints pages paints it, so it looks the same in both.
 /// </summary>
-/// <seealso cref="TextImage"/>
+/// <seealso cref="ItemsImage"/>
 internal static class GradientImage
 {
     /// <summary>
