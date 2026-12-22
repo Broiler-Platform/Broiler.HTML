@@ -22,6 +22,21 @@ internal static class GradientImage
     internal const int MaxSide = 8000;
 
     /// <summary>
+    /// The parts of what shows of <paramref name="gradient"/> that <see cref="Paint"/> is to paint one by one: each
+    /// lies in one tile, where that makes small images of a large one. They meet edge to edge.
+    /// </summary>
+    public static List<RectangleF> PartsOf(DrawTiledGradientItem gradient, RectangleF shown)
+    {
+        // One that runs straight is a line of pixels as it is.
+        if (RunsDown(gradient) || RunsAcross(gradient))
+            return [shown];
+
+        var (colors, positions) = RGraphicsRasterBackend.ExpandGradientStops(gradient.Stops ?? [], gradient.InterpolationSpace);
+        float line = LineOf(gradient, new SizeF(gradient.TileWidth, gradient.TileHeight));
+        return FindStep(colors, positions, line) > 1 ? CutAtTiles(gradient, shown) : [shown];
+    }
+
+    /// <summary>
     /// Paints the part of <paramref name="gradient"/> that shows. The image is smaller than that part, and has to
     /// be drawn enlarged, where nobody can tell (<see cref="FindStep"/>) and where it would become too large
     /// (<see cref="MaxSide"/>).
@@ -46,13 +61,8 @@ internal static class GradientImage
         // large as its tile, and cannot be cut.
         bool isCut = (!gradient.IsRadial || radii is not null) && TryFindTileAround(shown, ref tile, gradient.Repeat);
 
-        // How many pixels lie between the positions 0 and 1 where they are closest: none in the centre of a conic
-        // gradient.
-        float line = IsLinear(gradient) ? PaintWalker.LinearGradientLineLength(gradient.Angle, tile.Size)
-            : radii is { } r ? Math.Min(r.Width, r.Height)
-            : 0f;
         float longest = Math.Max(isDown ? 1f : shown.Width, isAcross ? 1f : shown.Height);
-        int step = Math.Max(isCut ? FindStep(colors, positions, line) : 1, (int)MathF.Ceiling(longest / MaxSide));
+        int step = Math.Max(isCut ? FindStep(colors, positions, LineOf(gradient, tile.Size)) : 1, (int)MathF.Ceiling(longest / MaxSide));
         var area = RectangleF.FromLTRB(
             MathF.Floor(shown.Left / step) * step, MathF.Floor(shown.Top / step) * step,
             MathF.Ceiling(shown.Right / step) * step, MathF.Ceiling(shown.Bottom / step) * step);
@@ -106,13 +116,19 @@ internal static class GradientImage
     }
 
     /// <summary>
-    /// The same gradient on a tile that is no more than <paramref name="area"/>, if one tile holds all of it that
-    /// is to be seen there. The backend computes a tile in full, however little of it shows. It is said to repeat,
-    /// so that a line of pixels does for one that runs straight, and as nothing is smoothed then where it is scaled.
+    /// The same gradient on tiles that are no more than <paramref name="area"/>: an item for each tile that is to be
+    /// seen there, unless they are many. The backend computes a tile in full, however little of it shows.
     /// </summary>
-    public static DrawTiledGradientItem CutTo(RectangleF area, DrawTiledGradientItem gradient)
+    public static IEnumerable<DrawTiledGradientItem> CutTo(RectangleF area, DrawTiledGradientItem gradient) =>
+        CutAtTiles(gradient, RectangleF.Intersect(gradient.FillRect, area)).Select(part => CutTo(area, part, gradient));
+
+    /// <summary>
+    /// What shows of a gradient in <paramref name="shown"/>, if one tile holds that, on a tile that is
+    /// <paramref name="area"/>. It is said to repeat, so that a line of pixels does for one that runs straight, and
+    /// as nothing is smoothed then where it is scaled.
+    /// </summary>
+    private static DrawTiledGradientItem CutTo(RectangleF area, RectangleF shown, DrawTiledGradientItem gradient)
     {
-        var shown = RectangleF.Intersect(gradient.FillRect, area);
         var tile = new RectangleF(gradient.TileOrigin, new SizeF(gradient.TileWidth, gradient.TileHeight));
         var radii = (gradient.Stops as RadialGradientStops)?.Radii;
         if (shown.IsEmpty || (gradient.IsRadial && radii is null) || !TryFindTileAround(shown, ref tile, gradient.Repeat))
@@ -150,6 +166,15 @@ internal static class GradientImage
             (tile.Y + (gradient.CenterY * tile.Height) - area.Y) / area.Height),
         IsLinear(gradient) ? PaintWalker.MoveToLineOf(area, tile, positions, gradient.Angle) : positions);
 
+    /// <summary>
+    /// How many pixels lie between the positions 0 and 1 where they are closest: none in the centre of a conic
+    /// gradient.
+    /// </summary>
+    private static float LineOf(DrawTiledGradientItem gradient, SizeF tile) =>
+        IsLinear(gradient) ? PaintWalker.LinearGradientLineLength(gradient.Angle, tile)
+        : gradient.Stops is RadialGradientStops { Radii: var radii } ? Math.Min(radii.Width, radii.Height)
+        : 0f;
+
     private static bool IsLinear(DrawTiledGradientItem gradient) => !gradient.IsRadial && !gradient.IsConic;
 
     private static bool RunsDown(DrawTiledGradientItem gradient) => IsLinear(gradient) && gradient.Angle % 180f == 0f;
@@ -175,6 +200,44 @@ internal static class GradientImage
 
         tile = found;
         return true;
+    }
+
+    /// <summary>
+    /// Cuts <paramref name="shown"/> where one tile ends and the next begins. A box with a border has one tile
+    /// inside it, and the border shows the ends of the eight around that. Among more, it stays whole.
+    /// </summary>
+    private static List<RectangleF> CutAtTiles(DrawTiledGradientItem gradient, RectangleF shown)
+    {
+        var columns = CutAtTiles(shown.Left, shown.Right, gradient.TileOrigin.X, gradient.TileWidth);
+        var rows = CutAtTiles(shown.Top, shown.Bottom, gradient.TileOrigin.Y, gradient.TileHeight);
+        if (columns.Count > 3 || rows.Count > 3)
+            return [shown];
+
+        var parts = new List<RectangleF>(columns.Count * rows.Count);
+        foreach (var (top, bottom) in rows)
+        {
+            foreach (var (left, right) in columns)
+                parts.Add(RectangleF.FromLTRB(left, top, right, bottom));
+        }
+
+        return parts;
+    }
+
+    /// <summary>The same along one axis. It ends after the fourth part, which is one too many.</summary>
+    private static List<(float From, float To)> CutAtTiles(float from, float to, float tileStart, float tileSize)
+    {
+        var parts = new List<(float From, float To)>(1);
+
+        // An end that is off a tile's by some hundredths of a pixel is meant to be there (TryFindTileAround).
+        float edge = tileStart + ((MathF.Floor((from + 0.05f - tileStart) / tileSize) + 1f) * tileSize);
+        for (; parts.Count < 3 && edge < to - 0.05f; edge += tileSize)
+        {
+            parts.Add((from, edge));
+            from = edge;
+        }
+
+        parts.Add((from, to));
+        return parts;
     }
 
     /// <summary>

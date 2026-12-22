@@ -796,8 +796,8 @@ public static class HtmlGraphicsRenderListBuilder
     }
 
     /// <summary>
-    /// A gradient background, as an image of the part that shows: <see cref="BRenderList"/> has no command for a
-    /// gradient.
+    /// A gradient background, as an image of the part that shows, or as several: <see cref="BRenderList"/> has no
+    /// command for a gradient.
     /// </summary>
     private static void DrawGradient(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
         DrawTiledGradientItem item, RectangleF? visible, double opacity)
@@ -814,9 +814,14 @@ public static class HtmlGraphicsRenderListBuilder
         if (item.Stops is not { Count: > 0 } || !IsDrawable(shown) || opacity <= 0)
             return;
 
-        BImageHandle image = renderer.CreateImage(Image.HtmlRender.CreatePixelBuffer(item, shown, out RectangleF source));
-        images.Add(image);
-        list.DrawImage(image, ToRect(source), ToRect(shown), opacity);
+        IReadOnlyList<RectangleF> parts = Image.HtmlRender.GetImageParts(item, shown);
+        BImageSampling sampling = parts.Count > 1 ? BImageSampling.NearestNeighbor : BImageSampling.Linear;
+        foreach (RectangleF part in parts)
+        {
+            BImageHandle image = renderer.CreateImage(Image.HtmlRender.CreatePixelBuffer(item, part, out RectangleF source));
+            images.Add(image);
+            list.DrawImage(image, ToRect(source), ToRect(part), opacity, sampling);
+        }
     }
 
     private static void DrawLineFallback(BRenderList list, DrawLineItem item, double opacity)

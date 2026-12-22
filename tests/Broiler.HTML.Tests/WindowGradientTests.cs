@@ -67,10 +67,10 @@ public sealed class WindowGradientTests
     [InlineData("linear-gradient(135deg, rgba(255, 0, 0, .8), transparent)")]
     [InlineData("radial-gradient(circle 300px at 20% 3100px, gold, #246)")]
     [InlineData("conic-gradient(from 20deg at 120px 50.8%, red, lime, blue)")]
-    [InlineData("linear-gradient(135deg, red, blue)", "background-size:100% 3040px")]
+    [InlineData("linear-gradient(135deg, red, blue)", "background-size:100% 3040px", 2)] // two smooth tiles, both enlarged
     [InlineData("radial-gradient(circle 60px at bottom, gold, #246)", "background-size:100% 3040px")]
-    public void So_Does_A_Part_Of_A_Long_One(string gradient, string style = "") =>
-        WindowPaint.AssertLikeAnImage($"<div style=\"height:6000px;margin-top:-3000px;background-image:{gradient};{style}\"></div>");
+    public void So_Does_A_Part_Of_A_Long_One(string gradient, string style = "", int tolerance = 1) =>
+        WindowPaint.AssertLikeAnImage($"<div style=\"height:6000px;margin-top:-3000px;background-image:{gradient};{style}\"></div>", tolerance);
 
     /// <summary>Straight down or across, a gradient has the same colours all along the other axis.</summary>
     [Theory]
@@ -195,6 +195,64 @@ public sealed class WindowGradientTests
     }
 
     /// <summary>
+    /// Under a border that can be seen through, the next tiles begin, and so they do below a page that is shorter
+    /// than the window. What each of them shows is an image of its own then, as small as if it were alone. These
+    /// cover every pixel once, and are not smoothed: the page would shine through where they meet.
+    /// </summary>
+    [Theory]
+    [InlineData(Bordered, "linear-gradient(110deg, #fff, #ddd 40%, #fff)", 9)]
+    [InlineData(Bordered, "linear-gradient(30deg, rgba(255, 255, 255, .3), rgba(0, 0, 0, .3))", 9)]
+    [InlineData(Bordered, "radial-gradient(circle 1000px, white, black)", 9)]
+    [InlineData(Bordered, "radial-gradient(circle 1000px, white, black) no-repeat", 1)]
+    [InlineData(Bordered, "radial-gradient(circle 1000px, white, black) repeat-x", 3)]
+    [InlineData(Bordered, "linear-gradient(#eee, #ddd)", 1)]
+    [InlineData(Bordered + ";border-color:#888", "linear-gradient(30deg, #888, #8a8)", 1)]
+    [InlineData("border:3.5px solid transparent;width:180.7px;height:80.6px;margin:2.3px;background:{0}", "linear-gradient(30deg, #888, #8a8)", 9)]
+    [InlineData("height:100px;background:{0} 0 0 / 50% 50%", "linear-gradient(30deg, #888, #898)", 4)]
+    [InlineData("<body style=\"margin:0;background:{0}\"><div style=\"height:60px\"></div>", "linear-gradient(135deg, #f5f7fa, #c3cfe2)", 2)]
+    public void Each_Tile_Of_A_Smooth_One_Is_An_Image(string box, string gradient, int count)
+    {
+        string content = string.Format(box, gradient);
+        string page = content.StartsWith("<body", StringComparison.Ordinal) ? content : $"<div style=\"background-color:#c40\"><div style=\"{content}\"></div></div>";
+
+        WindowPaint.AssertLikeAnImage(page, tolerance: 2);
+        using var window = new WindowPaint(page);
+        var images = window.Images.ToList();
+        Assert.Equal(count, images.Count);
+        Assert.InRange(images.Sum(static image => image.Image.PixelSize.Width * image.Image.PixelSize.Height), 1, Width * Height / 4);
+        Assert.All(images, image => Assert.Equal(count > 1 ? BImageSampling.NearestNeighbor : BImageSampling.Linear, image.Sampling));
+
+        double left = images.Min(static image => image.Destination.Left), right = images.Max(static image => image.Destination.Right);
+        double top = images.Min(static image => image.Destination.Top), bottom = images.Max(static image => image.Destination.Bottom);
+        for (double y = 0.25; y < Height; y += 0.5)
+        {
+            for (double x = 0.25; x < Width; x += 0.5)
+            {
+                int covering = images.Count(image =>
+                    x >= image.Destination.Left && x < image.Destination.Right && y >= image.Destination.Top && y < image.Destination.Bottom);
+                Assert.Equal(x >= left && x < right && y >= top && y < bottom ? 1 : 0, covering);
+            }
+        }
+    }
+
+    /// <summary>A pattern of many tiles is one image, however smooth they are.</summary>
+    [Theory]
+    [InlineData("60px 50px")]
+    [InlineData("100px 30px")]
+    [InlineData("5px 5px")]
+    public void A_Pattern_Of_Smooth_Tiles_Is_One_Image(string size)
+    {
+        string page = $"<div style=\"height:100px;background:linear-gradient(30deg, #888, #898) 0 0 / {size}\"></div>";
+
+        WindowPaint.AssertLikeAnImage(page);
+        using var window = new WindowPaint(page);
+        Assert.Equal(new BSize(Width, Height), Assert.Single(window.Images).Image.PixelSize);
+    }
+
+    private const string Bordered =
+        "box-sizing:border-box;height:100px;border:solid transparent;border-width:6px 24px 14px 10px;background:{0}";
+
+    /// <summary>
     /// Graphics hardware refuses an image that is too large, and with it the whole frame. What would need one is
     /// painted smaller and drawn enlarged, in the same place.
     /// </summary>
@@ -241,6 +299,7 @@ public sealed class WindowGradientTests
     [InlineData("linear-gradient(30deg, rgba(0, 0, 0, .6), transparent)", "opacity:.5")]
     [InlineData("radial-gradient(gold, #246)", "", 1.5)]
     [InlineData("linear-gradient(90deg, red, blue)", "", 1.5)]
+    [InlineData("linear-gradient(30deg, #888, #8a8)", "border:5px solid transparent;width:142px;height:62px;margin:20px 32px", 1.25)] // tiles that meet between pixels
     [InlineData("radial-gradient(gold, #246)", "transform:rotate(20deg)")]
     [InlineData("linear-gradient(30deg, red, blue)", "transform:rotate(20deg)")]
     public void Direct2D_Draws_It_Too(string gradient, string style = "", double displayScale = 1)
