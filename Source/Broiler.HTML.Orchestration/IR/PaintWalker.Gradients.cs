@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using Broiler.CSS;
 using Broiler.HTML.Core.Utils;
 using Broiler.Layout.IR;
 using static Broiler.Layout.IR.FragmentQuery;
@@ -88,11 +89,6 @@ internal static partial class PaintWalker
             string repeatStr = repeats.Count > 0 ? repeats[i % repeats.Count].Trim() : "repeat";
             string attachStr = attachments.Count > 0 ? attachments[i % attachments.Count].Trim() : "scroll";
 
-            // Parse the gradient function into color stops and angle.
-            var gradInfo = ParseGradientFunction(gradFunc);
-            if (gradInfo == null || gradInfo.Stops.Count == 0)
-                continue;
-
             // Determine the background positioning area.
             // Fixed backgrounds use the viewport as the positioning area,
             // unless the fragment lives inside a transformed containing block,
@@ -119,6 +115,11 @@ internal static partial class PaintWalker
             ResolveBackgroundSize(sizeStr, positioningArea.Size, image: null, emSize, out float tileW, out float tileH);
             if (tileW <= 0 || tileH <= 0)
                 continue; // CSS Backgrounds 3 §3.9: an image sized to nothing is not displayed.
+
+            // Parse the gradient function into color stops and angle.
+            var gradInfo = ParseGradientFunction(gradFunc, new SizeF(tileW, tileH), emSize);
+            if (gradInfo == null || gradInfo.Stops.Count == 0)
+                continue;
 
             // Apply background-position offset, through the same <position> resolver a background
             // image and an object-position go through — one declaration must not mean two things
@@ -169,7 +170,8 @@ internal static partial class PaintWalker
     /// Supports <c>linear-gradient([angle|direction,] color [pos], color [pos], …)</c>
     /// and <c>radial-gradient([shape size at position,] color [pos], …)</c>.
     /// </summary>
-    private static GradientInfo? ParseGradientFunction(string gradFunc)
+    /// <param name="box">The size the gradient is drawn at, which its lengths and centre are resolved against.</param>
+    private static GradientInfo? ParseGradientFunction(string gradFunc, SizeF box, float emSize)
     {
         bool isLinear = gradFunc.StartsWith("linear-gradient(", StringComparison.OrdinalIgnoreCase);
         bool isRadial = !isLinear && gradFunc.StartsWith("radial-gradient(", StringComparison.OrdinalIgnoreCase);
@@ -246,10 +248,10 @@ internal static partial class PaintWalker
                 }
 
                 if (!string.IsNullOrEmpty(posPart))
-                    (info.CenterX, info.CenterY) = ParseRadialGradientCenter(posPart);
+                    (info.CenterX, info.CenterY) = ParseGradientCenter(posPart, box, emSize);
             }
 
-            info.Stops = ParseConicGradientStops(tokens, colorStartIdx);
+            info.Stops = ParseGradientStops(tokens, colorStartIdx, TryParseConicStopPosition, info.InterpolationSpace);
             return info;
         }
 
@@ -278,7 +280,7 @@ internal static partial class PaintWalker
                     : (firstLower.StartsWith("at ") ? first[3..].Trim() : string.Empty);
 
                 if (!string.IsNullOrEmpty(posStr))
-                    (info.CenterX, info.CenterY) = ParseRadialGradientCenter(posStr);
+                    (info.CenterX, info.CenterY) = ParseGradientCenter(posStr, box, emSize);
             }
         }
         else
@@ -315,58 +317,31 @@ internal static partial class PaintWalker
             }
         }
 
-        // Parse color stops.
-        int stopCount = tokens.Count - colorStartIdx;
-        for (int i = colorStartIdx; i < tokens.Count; i++)
-        {
-            string stopStr = tokens[i].Trim();
-            // CSS Images 4 §3.4.1: a colour stop may carry two positions
-            // (`<color> a b`), which is shorthand for two stops of that colour at
-            // each position. Expand them so the run between the positions renders
-            // as a solid band rather than dropping the stop.
-            foreach (string single in ExpandDoublePositionStop(stopStr))
-            {
-                var stop = ParseGradientStop(single, i - colorStartIdx, stopCount);
-                if (stop != null)
-                    info.Stops.Add(stop);
-            }
-        }
-
+        float lineLength = isRadial ? RadialGradientLineLength(info, box) : LinearGradientLineLength(info.Angle, box);
+        info.Stops = ParseGradientStops(
+            tokens,
+            colorStartIdx,
+            (string token, out float fraction) => TryParseStopPosition(token, lineLength, emSize, out fraction),
+            info.InterpolationSpace);
         return info;
     }
 
     /// <summary>
-    /// CSS Images 4 §3.4.1: expands a double-position colour stop
-    /// (<c>&lt;color&gt; &lt;pos&gt; &lt;pos&gt;</c>) into two single-position stop
-    /// strings of the same colour. Other stops pass through unchanged.
+    /// The length of a linear gradient's line (CSS Images 3 §3.4.2): it runs through the centre of the box, and
+    /// its ends lie level with the corners they point to.
     /// </summary>
-    private static IEnumerable<string> ExpandDoublePositionStop(string stopStr)
+    private static float LinearGradientLineLength(float angle, SizeF box)
     {
-        var parts = SplitOnTopLevelSpaces(stopStr);
-        if (parts.Count >= 3
-            && IsGradientPositionToken(parts[^1])
-            && IsGradientPositionToken(parts[^2]))
-        {
-            string color = string.Join(" ", parts.GetRange(0, parts.Count - 2));
-            yield return $"{color} {parts[^2]}";
-            yield return $"{color} {parts[^1]}";
-        }
-        else
-        {
-            yield return stopStr;
-        }
+        var (sin, cos) = Math.SinCos(angle * Math.PI / 180d);
+        return (float)(Math.Abs(box.Width * sin) + Math.Abs(box.Height * cos));
     }
 
-    private static bool IsGradientPositionToken(string token)
-    {
-        token = token.Trim();
-        ReadOnlySpan<char> num =
-            token.EndsWith("%", StringComparison.Ordinal) ? token.AsSpan(0, token.Length - 1)
-            : token.EndsWith("px", StringComparison.OrdinalIgnoreCase) ? token.AsSpan(0, token.Length - 2)
-            : default;
-        return !num.IsEmpty
-            && float.TryParse(num, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
-    }
+    /// <summary>
+    /// The length of a radial gradient's line, which runs to the right from its centre: as far as the
+    /// rasterizer draws the gradient's last colour, the further of the two sides.
+    /// </summary>
+    private static float RadialGradientLineLength(GradientInfo info, SizeF box) =>
+        Math.Max(Math.Abs(info.CenterX), Math.Abs(1f - info.CenterX)) * box.Width;
 
     /// <summary>
     /// Parses a CSS gradient direction keyword (e.g. "to bottom", "to top right")
@@ -390,119 +365,26 @@ internal static partial class PaintWalker
     }
 
     /// <summary>
-    /// Parses a CSS radial-gradient center position string (the part after <c>at</c>)
-    /// and returns normalized (0.0–1.0) X and Y fractions.
+    /// Resolves the centre of a radial or conic gradient (the part after <c>at</c>) to fractions of the box.
     /// </summary>
-    private static (float CenterX, float CenterY) ParseRadialGradientCenter(string posStr)
+    private static (float CenterX, float CenterY) ParseGradientCenter(string position, SizeF box, float emSize)
     {
-        posStr = posStr.Trim();
-        if (string.IsNullOrEmpty(posStr))
-            return (0.5f, 0.5f);
-
-        // Split into space-separated tokens.
-        var parts = posStr.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        float x = 0.5f, y = 0.5f;
-
-        if (parts.Length == 1)
-        {
-            // Single keyword applies to both axes; treat it as centering the specified axis.
-            string p = parts[0].ToLowerInvariant();
-            if (p == "center") { x = 0.5f; y = 0.5f; }
-            else if (p == "left") { x = 0f; y = 0.5f; }
-            else if (p == "right") { x = 1f; y = 0.5f; }
-            else if (p == "top") { x = 0.5f; y = 0f; }
-            else if (p == "bottom") { x = 0.5f; y = 1f; }
-            else x = y = ParsePositionFraction(p);
-        }
-        else
-        {
-            x = ParsePositionFraction(parts[0].ToLowerInvariant());
-            y = ParsePositionFraction(parts[1].ToLowerInvariant());
-        }
-
-        return (Math.Clamp(x, 0f, 1f), Math.Clamp(y, 0f, 1f));
-
-        static float ParsePositionFraction(string token)
-        {
-            if (token == "center") return 0.5f;
-            if (token == "left" || token == "top") return 0f;
-            if (token == "right" || token == "bottom") return 1f;
-            if (token.EndsWith('%') && float.TryParse(token.AsSpan(0, token.Length - 1),
-                NumberStyles.Float, CultureInfo.InvariantCulture, out float pct))
-                return pct / 100f;
-            // Pixel values cannot be resolved without tile size; fall back to 50%.
-            return 0.5f;
-        }
+        // A point is placed like an object without a size.
+        var centre = CssPositionValue.Resolve(position, box, SizeF.Empty, emSize);
+        return (centre.X / box.Width, centre.Y / box.Height);
     }
 
-    private static GradientStop? ParseGradientStop(string stopStr, int index, int total)
-    {
-        // Default position: evenly distributed.
-        float position = total > 1 ? (float)index / (total - 1) : 0f;
-
-        // Split color from position hint. The position is the last token
-        // if it's a length/percentage, but we need to be careful with
-        // parenthesised color functions like rgba(0,0,0,1).
-        string colorStr = stopStr;
-        string? posHint = null;
-
-        // Find the last space at depth 0 to separate color from position.
-        int depth = 0;
-        int lastSpaceAtDepth0 = -1;
-        for (int i = 0; i < stopStr.Length; i++)
-        {
-            if (stopStr[i] == '(') depth++;
-            else if (stopStr[i] == ')' && depth > 0) depth--;
-            else if (stopStr[i] == ' ' && depth == 0)
-                lastSpaceAtDepth0 = i;
-        }
-
-        if (lastSpaceAtDepth0 > 0)
-        {
-            string possiblePos = stopStr.Substring(lastSpaceAtDepth0 + 1).Trim();
-            if (possiblePos.EndsWith("%") || possiblePos.EndsWith("px", StringComparison.OrdinalIgnoreCase))
-            {
-                posHint = possiblePos;
-                colorStr = stopStr.Substring(0, lastSpaceAtDepth0).Trim();
-            }
-        }
-
-        // Parse the position.
-        if (posHint != null)
-        {
-            if (posHint.EndsWith("%"))
-            {
-                if (float.TryParse(posHint.AsSpan(0, posHint.Length - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out float pct))
-                    position = pct / 100f;
-            }
-            else if (posHint.EndsWith("px", StringComparison.OrdinalIgnoreCase))
-            {
-                // For px-based positions, treat as fraction of a 100px default tile.
-                // The actual tile size will be applied when rendering.
-                if (float.TryParse(posHint.AsSpan(0, posHint.Length - 2), NumberStyles.Float, CultureInfo.InvariantCulture, out float px))
-                    position = px / 100f; // Rough approximation; tile size is applied later.
-            }
-        }
-
-        // Parse the color.
-        BColor color = ParseCssColor(colorStr);
-        if (color.IsEmpty)
-            return null;
-
-        return new GradientStop { Color = color, Position = Math.Clamp(position, 0f, 1f) };
-    }
+    /// <summary>Reads one position of a colour stop, as a fraction of the gradient line or of a full turn.</summary>
+    private delegate bool StopPositionParser(string token, out float fraction);
 
     /// <summary>
-    /// CSS Images 4 §3.3: Parses the colour stops of a conic gradient.  Each
-    /// stop position is an <c>&lt;angle&gt;</c> or <c>&lt;percentage&gt;</c>
-    /// expressed as a fraction of a full turn (0.0–1.0).  Double-position
-    /// stops (<c>color a b</c>) expand to two stops.  Stops without explicit
-    /// positions are distributed evenly between their resolved neighbours.
+    /// Parses the colour stops of a gradient and settles where they lie (CSS Images 3 §3.4.3). A stop
+    /// with two positions (<c>color a b</c>) is two stops of that colour.
     /// </summary>
-    private static List<GradientStop> ParseConicGradientStops(List<string> tokens, int startIdx)
+    private static List<GradientStop> ParseGradientStops(List<string> tokens, int startIdx, StopPositionParser tryParsePosition, string interpolationSpace)
     {
         var colors = new List<BColor>();
-        var rawPositions = new List<float?>();
+        var positions = new List<float?>();
 
         for (int i = startIdx; i < tokens.Count; i++)
         {
@@ -511,13 +393,12 @@ internal static partial class PaintWalker
                 continue;
 
             var parts = SplitOnTopLevelSpaces(stopStr);
-
             // Pop trailing position tokens (up to two) off the end.
             var stopPositions = new List<float>();
             int end = parts.Count;
-            while (end > 1 && TryParseConicStopPosition(parts[end - 1], out float frac))
+            while (end > 1 && tryParsePosition(parts[end - 1], out float fraction))
             {
-                stopPositions.Insert(0, frac);
+                stopPositions.Insert(0, fraction);
                 end--;
             }
 
@@ -529,51 +410,106 @@ internal static partial class PaintWalker
             if (stopPositions.Count == 0)
             {
                 colors.Add(color);
-                rawPositions.Add(null);
+                positions.Add(null);
             }
-            else
+
+            foreach (float position in stopPositions)
             {
-                foreach (var p in stopPositions)
-                {
-                    colors.Add(color);
-                    rawPositions.Add(p);
-                }
+                colors.Add(color);
+                positions.Add(position);
             }
         }
 
         int count = colors.Count;
-        var stops = new List<GradientStop>(count);
         if (count == 0)
-            return stops;
+            return [];
 
-        // Resolve missing positions: first defaults to 0, last to 1, and any
-        // interior gaps are interpolated between their resolved neighbours.
-        if (rawPositions[0] == null) rawPositions[0] = 0f;
-        if (rawPositions[count - 1] == null) rawPositions[count - 1] = 1f;
-        int idx = 0;
-        while (idx < count)
+        positions[0] ??= 0f;
+        positions[count - 1] ??= 1f;
+
+        // No stop lies before one that precedes it.
+        float furthest = positions[0]!.Value;
+        for (int i = 1; i < count; i++)
         {
-            if (rawPositions[idx] != null) { idx++; continue; }
-            int next = idx;
-            while (next < count && rawPositions[next] == null) next++;
-            float before = rawPositions[idx - 1]!.Value;
-            float after = rawPositions[next]!.Value;
-            int span = next - (idx - 1);
-            for (int k = idx; k < next; k++)
-                rawPositions[k] = before + ((after - before) * (k - (idx - 1)) / span);
-            idx = next;
+            if (positions[i] is { } given)
+                positions[i] = furthest = Math.Max(furthest, given);
         }
 
-        // Clamp to [0,1] and enforce monotonically non-decreasing positions.
-        float prev = 0f;
-        for (int i = 0; i < count; i++)
+        // Those without a position are spread evenly between their neighbours that have one.
+        for (int i = 1; i < count; i++)
         {
-            float v = Math.Max(prev, Math.Clamp(rawPositions[i]!.Value, 0f, 1f));
-            prev = v;
-            stops.Add(new GradientStop { Color = colors[i], Position = v });
+            if (positions[i] != null)
+                continue;
+
+            int next = i + 1;
+            while (positions[next] == null) next++;
+            float before = positions[i - 1]!.Value;
+            float after = positions[next]!.Value;
+            int span = next - (i - 1);
+            for (int k = i; k < next; k++)
+                positions[k] = before + ((after - before) * (k - (i - 1)) / span);
+            i = next;
+        }
+
+        return CutOffAtEnds(colors, positions, interpolationSpace);
+    }
+
+    /// <summary>
+    /// The stops within the gradient line. An end that lies between two stops gets one of its own, with the
+    /// colour they give it there.
+    /// </summary>
+    private static List<GradientStop> CutOffAtEnds(List<BColor> colors, List<float?> positions, string interpolationSpace)
+    {
+        var stops = new List<GradientStop>(colors.Count);
+        for (int i = 0; i < colors.Count; i++)
+        {
+            float position = positions[i]!.Value;
+            if (i > 0)
+            {
+                AddEndBetween(i, 0f);
+                AddEndBetween(i, 1f);
+            }
+
+            if (position is >= 0f and <= 1f)
+                stops.Add(new GradientStop { Color = colors[i], Position = position });
+        }
+
+        // All of them before the start, or all past the end: the nearest colours the whole line.
+        if (stops.Count == 0)
+        {
+            bool pastEnd = positions[0] > 1f;
+            stops.Add(new GradientStop { Color = pastEnd ? colors[0] : colors[^1], Position = pastEnd ? 1f : 0f });
         }
 
         return stops;
+
+        void AddEndBetween(int index, float end)
+        {
+            float before = positions[index - 1]!.Value;
+            float after = positions[index]!.Value;
+            if (before < end && end < after)
+            {
+                var color = RGraphicsRasterBackend.InterpolateColor(
+                    colors[index - 1], colors[index], (end - before) / (after - before), interpolationSpace);
+                stops.Add(new GradientStop { Color = color, Position = end });
+            }
+        }
+    }
+
+    /// <summary>
+    /// Parses a stop position of a linear or radial gradient, a length or a percentage of the gradient line.
+    /// </summary>
+    private static bool TryParseStopPosition(string token, float lineLength, float emSize, out float fraction)
+    {
+        if (TryParsePercentage(token, out fraction))
+            return true;
+
+        if (!CssLengthParser.IsValidLength(token))
+            return false;
+
+        if (lineLength > 0)
+            fraction = (float)(CssLengthParser.ParseLength(token, lineLength, emSize, defaultUnit: null) / lineLength);
+        return true;
     }
 
     /// <summary>
@@ -582,25 +518,27 @@ internal static partial class PaintWalker
     /// </summary>
     private static bool TryParseConicStopPosition(string token, out float fraction)
     {
+        if (TryParsePercentage(token, out fraction))
+            return true;
+
+        if (!CssAngle.TryParseDegrees(token, out float degrees))
+            return false;
+
+        fraction = degrees / 360f;
+        return true;
+    }
+
+    private static bool TryParsePercentage(string token, out float fraction)
+    {
         fraction = 0f;
-        token = token.Trim();
-        if (token.EndsWith("%", StringComparison.Ordinal))
+        if (!token.EndsWith('%')
+            || !float.TryParse(token.AsSpan(0, token.Length - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out float percent))
         {
-            if (float.TryParse(token.AsSpan(0, token.Length - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out float pct))
-            {
-                fraction = pct / 100f;
-                return true;
-            }
             return false;
         }
 
-        if (CssAngle.TryParseDegrees(token, out float deg))
-        {
-            fraction = deg / 360f;
-            return true;
-        }
-
-        return false;
+        fraction = percent / 100f;
+        return true;
     }
 
     private static string ParseGradientInterpolationSpace(string interpolation)

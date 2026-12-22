@@ -26,7 +26,7 @@ internal static partial class PaintWalker
         {
             foreach (var layer in SplitGradientLayers(style.BackgroundImage))
             {
-                bgClipTextGradient = ParseGradientFunction(layer.Trim());
+                bgClipTextGradient = ParseGradientFunction(layer.Trim(), fragment.Bounds.Size, GetPositionEmSize(style));
                 if (bgClipTextGradient?.Stops.Count > 0)
                     break;
             }

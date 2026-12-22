@@ -908,7 +908,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         return (expandedColors.ToArray(), expandedPositions.ToArray());
     }
 
-    private static BColor InterpolateColor(BColor start, BColor end, float t, string interpolationSpace)
+    internal static BColor InterpolateColor(BColor start, BColor end, float t, string interpolationSpace)
     {
         if (interpolationSpace.Equals("hsl", StringComparison.OrdinalIgnoreCase))
         {
