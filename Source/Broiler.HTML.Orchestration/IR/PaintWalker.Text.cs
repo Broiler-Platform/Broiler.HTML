@@ -114,7 +114,7 @@ internal static partial class PaintWalker
                     FontSize = (float)ParseFontSize(inlineStyle.FontSize),
                     FontWeight = inlineStyle.FontWeight,
                     Color = textColor,
-                    Origin = new PointF(inline.X, inline.Y),
+                    Origin = new PointF(inline.X + inline.GlyphOffset.X, inline.Y + inline.GlyphOffset.Y),
                     FontHandle = inline.FontHandle,
                     IsRtl = isRtl,
                     GlyphRotationDeg = inline.GlyphRotationDeg,
@@ -198,7 +198,14 @@ internal static partial class PaintWalker
 
         // A background that shows through the text shows through its lines as well.
         var color = ColorOver(ref background, style.ActualTextDecorationColor);
-        var font = FontWithin(lines, rect);
+        var word = WordWithin(lines, rect);
+        if (word is { IsVertical: true })
+        {
+            EmitVerticalDecoration(style, rect, word, items, color, background);
+            return;
+        }
+
+        var font = word?.FontHandle as Broiler.Graphics.Text.ILayoutFont;
         double sizePt = font?.Size ?? ParseFontSize(style.FontSize);
         float thickness = MathF.Max(1f, MathF.Round((float)(sizePt * 96.0 / 72.0) / 14f));
         var decoration = DecorationLines(style.TextDecoration);
@@ -235,28 +242,35 @@ internal static partial class PaintWalker
         void AddStroke(float strokeTop)
         {
             float y = strokeTop + (thickness / 2f);
-            var stroke = new RectangleF(rect.X, strokeTop, rect.Width, thickness);
-            if (background is not null)
-            {
-                items.Add(new ClipItem { Bounds = stroke, ClipRect = stroke });
-                items.AddRange(background.Items);
-                items.Add(new RestoreItem { Bounds = stroke });
-            }
-
-            items.Add(new DrawLineItem
-            {
-                Bounds = stroke,
-                Start = new PointF(rect.X, y),
-                End = new PointF(rect.Right, y),
-                Color = color,
-                Width = thickness,
-                DashStyle = dashStyle,
-            });
+            EmitStroke(items, new RectangleF(rect.X, strokeTop, rect.Width, thickness), new PointF(rect.X, y), new PointF(rect.Right, y),
+                thickness, color, dashStyle, background);
         }
     }
 
-    /// <summary>The font of the first word of <paramref name="lines"/> inside <paramref name="rect"/>.</summary>
-    private static Broiler.Graphics.Text.ILayoutFont? FontWithin(IReadOnlyList<LineFragment> lines, RectangleF rect)
+    /// <summary>One stroke of a decoration, over the background that shows through the text.</summary>
+    private static void EmitStroke(List<DisplayItem> items, RectangleF stroke, PointF start, PointF end, float thickness, BColor color,
+        string dashStyle, TextBackground? background)
+    {
+        if (background is not null)
+        {
+            items.Add(new ClipItem { Bounds = stroke, ClipRect = stroke });
+            items.AddRange(background.Items);
+            items.Add(new RestoreItem { Bounds = stroke });
+        }
+
+        items.Add(new DrawLineItem
+        {
+            Bounds = stroke,
+            Start = start,
+            End = end,
+            Color = color,
+            Width = thickness,
+            DashStyle = dashStyle,
+        });
+    }
+
+    /// <summary>The first word of <paramref name="lines"/> inside <paramref name="rect"/>.</summary>
+    private static InlineFragment? WordWithin(IReadOnlyList<LineFragment> lines, RectangleF rect)
     {
         foreach (var line in lines)
         {
@@ -265,11 +279,11 @@ internal static partial class PaintWalker
 
             foreach (var inline in line.Inlines)
             {
-                if (inline.FontHandle is Broiler.Graphics.Text.ILayoutFont font
+                if (inline.FontHandle is Broiler.Graphics.Text.ILayoutFont
                     && inline.X >= rect.X - 0.5f && inline.X + inline.Width <= rect.Right + 0.5f
                     && inline.Y >= rect.Y - 0.5f && inline.Y < rect.Bottom)
                 {
-                    return font;
+                    return inline;
                 }
             }
         }
