@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Globalization;
 using Broiler.Graphics.Color;
 using Broiler.HTML.Image;
 using Broiler.Layout.IR;
@@ -6,13 +7,14 @@ using Broiler.Layout.IR;
 namespace Broiler.HTML.Tests;
 
 /// <summary>
-/// Dragging the mouse over text selects from the character under it, and up to the one it has got to: each of a word, whatever
-/// follows the word, and however wide the spaces are.
+/// Dragging the mouse over text selects what is between two edges of characters: the one closest to where the mouse goes down,
+/// and the one closest to where it gets to. That is so in browsers, for each character of a word, whatever follows the word,
+/// and however wide the spaces are.
 /// </summary>
 /// <remarks>
 /// The end of a word, as wide as a space, stood for the whole word. And the beginning of a word that follows another one
 /// without a space, as after a hyphen, stood for the end of that one. With a wide <c>word-spacing</c>, both were most of the
-/// text.
+/// text. A character that the mouse went down on was selected if it moved on to the right, and was not if it moved to the left.
 /// </remarks>
 public sealed class CharacterSelectionTests
 {
@@ -24,6 +26,8 @@ public sealed class CharacterSelectionTests
         "ab<span style=\"display: inline-block\">cd ef</span> gh",
         "<span style=\"word-break: break-all\">abcde fg</span>",
         "<span style=\"white-space: pre\">abc  de f</span>",
+        "漢字 仮名",
+        "😀😀 😀",
     ];
 
     public static TheoryData<string> AllTexts => [.. Texts];
@@ -42,7 +46,7 @@ public sealed class CharacterSelectionTests
             AssertSelectable(text, wordSpacing);
     }
 
-    /// <summary>Where a space is narrower than nothing, the character under the mouse is the one painted last.</summary>
+    /// <summary>A space that is narrower than nothing takes nothing away from the word before it.</summary>
     [Fact]
     public void Every_Character_Can_Be_Selected_Where_Words_Overlap()
     {
@@ -51,7 +55,13 @@ public sealed class CharacterSelectionTests
         using (var container = Layout("a", "normal"))
             space = Assert.Single(Characters(container)).Place.Width;
 
-        AssertSelectable("abc def", FormattableString.Invariant($"{-space - 4}px"));
+        string wordSpacing = FormattableString.Invariant($"{-space - 4}px");
+        AssertSelectable("abc def", wordSpacing);
+
+        // At the very end of the line, there is no space that could hold the mouse.
+        using var line = Layout("ab c", wordSpacing);
+        var characters = Characters(line);
+        Assert.Equal("abc", Drag(line, At(characters[0], .1f), At(characters[2], 1)));
     }
 
     /// <summary>In a space, the mouse is after the word before it, and not after another one that is less than a space away.</summary>
@@ -63,7 +73,7 @@ public sealed class CharacterSelectionTests
         using var container = Layout("ab-cd<b>ef</b> gh", wordSpacing);
         var characters = Characters(container);
 
-        Assert.Equal("ab-cdef", Drag(container, At(characters[0], .25f), At(characters[6], 1.5f)));
+        Assert.Equal("ab-cdef", Drag(container, At(characters[0], .1f), At(characters[6], 1.5f)));
     }
 
     /// <summary>The highlight shows how many of them are selected.</summary>
@@ -75,28 +85,48 @@ public sealed class CharacterSelectionTests
         using var container = Layout("<span style=\"white-space: pre\">ab    cd</span>", wordSpacing);
         var characters = Characters(container);
         var second = characters[3];
-        Drag(container, At(characters[0], .25f), At(second, .9f));
 
-        float end = container.CreateDisplayList().Items.OfType<FillRectItem>()
+        Drag(container, At(characters[0], .1f), At(second, .4f));
+        Assert.Equal(second.Place.Left, HighlightEnd(), 0.1f);
+
+        Drag(container, At(characters[0], .1f), At(second, .6f));
+        Assert.Equal(second.Place.Right, HighlightEnd(), 0.1f);
+
+        float HighlightEnd() => container.CreateDisplayList().Items.OfType<FillRectItem>()
             .Where(static item => item.Color == BColor.FromArgb(0x69, 0x33, 0x99, 0xFF)).Max(static item => item.Bounds.Right);
-        Assert.Equal(second.Place.Right, end, 0.1f);
     }
 
-    /// <summary>Selects from each character of <paramref name="text"/> to each other one, forwards and backwards.</summary>
+    /// <summary>They are narrower than each of them by itself.</summary>
+    [Fact]
+    public void The_Last_Of_Joined_Letters_Can_Be_Selected()
+    {
+        using var container = Layout("العربية", "normal");
+        var word = Assert.Single(container.CreateDisplayList().Items.OfType<DrawTextItem>());
+        float middle = word.Bounds.Top + (word.Bounds.Height / 2);
+
+        Assert.Equal(word.Text, Drag(container, new PointF(word.Bounds.Left + 1, middle), new PointF(word.Bounds.Right - 1, middle)));
+    }
+
+    /// <summary>Drags from both sides of the middle of each character of <paramref name="text"/> to places all over the text.</summary>
     private static void AssertSelectable(string text, string wordSpacing)
     {
         using var container = Layout(text, wordSpacing);
-        var characters = Characters(container).Where(static character => !char.IsWhiteSpace(character.Value)).ToList();
-        string all = string.Concat(characters.Select(static character => character.Value));
+        var characters = Characters(container).Where(static character => !string.IsNullOrWhiteSpace(character.Text)).ToList();
 
-        for (int first = 0; first < all.Length; first++)
+        // With each place goes the number of characters before the edge that is closest to it.
+        List<(PointF Point, int Edge)> Places(float left, float right) =>
+        [
+            .. characters.Select((character, index) => (At(character, left), index)),
+            .. characters.Select((character, index) => (At(character, right), index + 1)),
+        ];
+
+        foreach (var from in Places(.4f, .6f))
         {
-            for (int last = first; last < all.Length; last++)
+            // If the mouse moves by up to 4 pixels only, it is a click, and the next one there a double click.
+            foreach (var to in Places(.1f, .9f).Concat(Places(.4f, .6f)).Where(place => Math.Abs(place.Point.X - from.Point.X) > 4))
             {
-                // The one under the mouse where it goes down counts, and the last one if the mouse is near its end.
-                Assert.Equal(all[first..(last + 1)], Drag(container, At(characters[first], .25f), At(characters[last], .8f)));
-                if (first < last)
-                    Assert.Equal(all[first..last], Drag(container, At(characters[last], .25f), At(characters[first], .25f)));
+                var between = characters[Math.Min(from.Edge, to.Edge)..Math.Max(from.Edge, to.Edge)];
+                Assert.Equal(string.Concat(between.Select(static character => character.Text)), Drag(container, from.Point, to.Point));
             }
         }
     }
@@ -113,17 +143,18 @@ public sealed class CharacterSelectionTests
     }
 
     /// <summary>The painted characters from left to right. Those of a word are equally wide in a monospace font.</summary>
-    private static List<(char Value, RectangleF Place)> Characters(HtmlContainer container) =>
+    private static List<(string Text, RectangleF Place)> Characters(HtmlContainer container) =>
     [
         .. container.CreateDisplayList().Items.OfType<DrawTextItem>().OrderBy(static word => word.Bounds.Left).SelectMany(static word =>
         {
-            float width = word.Bounds.Width / word.Text.Length;
-            return word.Text.Select((character, index) =>
-                (character, new RectangleF(word.Bounds.Left + (index * width), word.Bounds.Top, width, word.Bounds.Height)));
+            int[] starts = StringInfo.ParseCombiningCharacters(word.Text);
+            float width = word.Bounds.Width / starts.Length;
+            return starts.Select((start, index) => (StringInfo.GetNextTextElement(word.Text, start),
+                new RectangleF(word.Bounds.Left + (index * width), word.Bounds.Top, width, word.Bounds.Height)));
         }),
     ];
 
-    private static PointF At((char Value, RectangleF Place) character, float part) =>
+    private static PointF At((string Text, RectangleF Place) character, float part) =>
         new(character.Place.Left + (character.Place.Width * part), character.Place.Top + (character.Place.Height / 2));
 
     /// <summary>The text that is selected, without its white space.</summary>

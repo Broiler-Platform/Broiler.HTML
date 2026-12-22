@@ -191,7 +191,6 @@ internal sealed class DomUtils
 
     private static CssRect? GetCssBoxWord(CssLineBox lineBox, PointF location, ref CssRect? before)
     {
-        CssRect? hit = null;
         foreach (var rects in lineBox.Rectangles)
         {
             foreach (var word in rects.Key.Words)
@@ -199,13 +198,9 @@ internal sealed class DomUtils
                 if (word.OwnerBox.Visibility != CssConstants.Visible)
                     continue;
 
-                // With a negative word spacing, the next word can lie over the end of this one.
                 var rect = word.Rectangle;
                 if (rect.Contains(location))
-                {
-                    hit = word;
-                    continue;
-                }
+                    return word;
 
                 // Add the word spacing to the word, so a sentence has no holes in it when the mouse moves. That is only for
                 // where no other word is: there is none between the two words of "well-known", and a wide one reaches over
@@ -216,7 +211,7 @@ internal sealed class DomUtils
             }
         }
 
-        return hit;
+        return null;
     }
 
     public static CssLineBox GetCssLineBoxByWord(CssRect word)
