@@ -945,7 +945,7 @@ internal sealed class LayoutTreeBuilder
                         box.BackgroundImage = $"url(\"{value.Trim()}\")";
                     break;
                 case HtmlConstants.Bgcolor:
-                    box.BackgroundColor = value.ToLowerInvariant();
+                    box.BackgroundColor = LegacyColor.ToCss(value) ?? box.BackgroundColor;
                     break;
                 case HtmlConstants.Border:
                     if (!string.IsNullOrEmpty(value) && value != "0")
@@ -971,7 +971,8 @@ internal sealed class LayoutTreeBuilder
                     }
                     break;
                 case HtmlConstants.Bordercolor:
-                    box.BorderLeftColor = box.BorderTopColor = box.BorderRightColor = box.BorderBottomColor = value.ToLowerInvariant();
+                    if (LegacyColor.ToCss(value) is { } borderColor)
+                        box.BorderLeftColor = box.BorderTopColor = box.BorderRightColor = box.BorderBottomColor = borderColor;
                     break;
                 case HtmlConstants.Cellspacing:
                     box.BorderSpacing = TranslateLength(value);
@@ -981,7 +982,11 @@ internal sealed class LayoutTreeBuilder
                     ApplyTablePadding(box, value);
                     break;
                 case HtmlConstants.Color:
-                    box.Color = value.ToLowerInvariant();
+                    // The old rules make a colour of any value, so they are for a <font> alone. Elsewhere the
+                    // attribute is something else: a CSS colour on an <svg>, a word like "primary" on a component.
+                    box.Color = tag.Name.Equals(HtmlConstants.Font, StringComparison.OrdinalIgnoreCase)
+                        ? LegacyColor.ToCss(value) ?? box.Color
+                        : value.ToLowerInvariant();
                     break;
                 case HtmlConstants.Dir:
                     box.Direction = value.ToLowerInvariant();
