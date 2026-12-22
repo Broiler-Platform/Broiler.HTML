@@ -938,7 +938,9 @@ internal sealed class LayoutTreeBuilder
                     TranslateAlign(tag, box, value);
                     break;
                 case HtmlConstants.Background:
-                    box.BackgroundImage = value.ToLowerInvariant();
+                    // A URL, not a CSS value: its case counts, and a comma or bracket in it is part of it.
+                    if (!string.IsNullOrWhiteSpace(value))
+                        box.BackgroundImage = $"url(\"{value.Trim()}\")";
                     break;
                 case HtmlConstants.Bgcolor:
                     box.BackgroundColor = value.ToLowerInvariant();
