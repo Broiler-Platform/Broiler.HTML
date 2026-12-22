@@ -32,6 +32,9 @@ public sealed class WindowTextTests
     [InlineData("<div style=\"{0};transform:translate(-30px,20px)\">Hello</div>")]
     [InlineData("<div style=\"{0};opacity:.5\">Hello</div>")]
     [InlineData("<div style=\"{0};height:9000px;margin-top:-4500px;padding-top:4510px\">Hello</div>")]
+    [InlineData("<div style=\"{0};border:6px solid #ccc\">Hello</div>")]
+    [InlineData("<div style=\"{0};border:6px solid #ccc;padding:5px;background-origin:content-box\">Hello</div>")]
+    [InlineData("<div style=\"{0};border:6px solid #ccc;background-repeat:no-repeat\">Hello</div>")]
     [InlineData("<div><span style=\"{0};padding:0 10px\">one</span></div>")]
     [InlineData("<div style=\"width:100px\"><span style=\"{0}\">one two</span></div>")]
     public void Filled_Letters_Look_As_In_An_Image(string page) => WindowPaint.AssertLikeAnImage(
@@ -46,6 +49,38 @@ public sealed class WindowTextTests
     [InlineData("background:linear-gradient(90deg,rgba(255,0,0,.5),rgba(0,0,255,.5)),linear-gradient(lime,#ff0)")]
     public void So_They_Do_With_Other_Backgrounds(string background) => WindowPaint.AssertLikeAnImage(
         $"<div style=\"{Letters}{background};{Clip}\">Hello</div>", tolerance: 2);
+
+    /// <summary>
+    /// A word costs no more than its own part of the gradient, however large the box. Next to a border that is a part
+    /// of several tiles.
+    /// </summary>
+    [Theory]
+    [InlineData(300, 800, 1)]
+    [InlineData(0, 800, 2)]
+    [InlineData(300, 2985, 2)]
+    [InlineData(950, 0, 4)]
+    public void A_Word_Takes_Its_Own_Part(float x, float y, int count)
+    {
+        var word = new RectangleF(x, y, 60, 30);
+        var gradient = new DrawTiledGradientItem
+        {
+            FillRect = new RectangleF(0, 0, 1000, 3000),
+            TileOrigin = new PointF(4, 4),
+            TileWidth = 992,
+            TileHeight = 2992,
+            Repeat = "repeat",
+            Angle = 30,
+            Stops = [new GradientStop { Color = new BColor(255, 0, 0), Position = 0 }, new GradientStop { Color = new BColor(0, 0, 255), Position = 1 }],
+        };
+
+        var parts = GradientImage.CutTo(word, gradient).ToList();
+
+        Assert.Equal(count, parts.Count);
+        Assert.All(parts, static part => Assert.Equal(new SizeF(60, 30), new SizeF(part.TileWidth, part.TileHeight)));
+        var shown = RectangleF.Intersect(word, gradient.FillRect);
+        Assert.Equal(shown, parts.Select(static part => part.FillRect).Aggregate(RectangleF.Union));
+        Assert.Equal(shown.Width * shown.Height, parts.Sum(static part => part.FillRect.Width * part.FillRect.Height));
+    }
 
     /// <summary>
     /// The text's own colour lies on top, and is drawn as text, like that of any other. So is its shadow, whether

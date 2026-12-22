@@ -175,7 +175,13 @@ internal static partial class PaintWalker
                     items.Add(roundedClip);
 
                 bool isBorderArea = layer.Clip.Equals("border-area", StringComparison.OrdinalIgnoreCase);
-                EmitBackgroundLayer(layer, place, area, emSize, items, borderOf: isBorderArea ? fragment : null);
+
+                // Letters may lie over a border, and show what would be under it.
+                bool isBorderHiding = !layer.IsClippedToText && HidesWhatIsUnderBorder(fragment);
+                EmitBackgroundLayer(
+                    layer, place, area, emSize, items,
+                    borderOf: isBorderArea ? fragment : null,
+                    hidingBorder: isBorderHiding ? (GetBackgroundPositioningAreaRect(unbroken, fragment, "padding-box"), unbroken) : null);
 
                 if (isRounded)
                     items.Add(new RestoreItem { Bounds = place });
@@ -194,8 +200,10 @@ internal static partial class PaintWalker
     /// seen: in all of <paramref name="place"/>, or only in the border around it (<c>background-clip: border-area</c>,
     /// CSS Backgrounds 4) of the fragment <paramref name="borderOf"/>.
     /// </summary>
+    /// <param name="hidingBorder">The inner and the outer edge of a border that hides what is under it.</param>
     private static void EmitBackgroundLayer(
-        BackgroundLayer layer, RectangleF place, RectangleF area, float emSize, List<DisplayItem> items, Fragment? borderOf = null)
+        BackgroundLayer layer, RectangleF place, RectangleF area, float emSize, List<DisplayItem> items, Fragment? borderOf = null,
+        (RectangleF Inner, RectangleF Outer)? hidingBorder = null)
     {
         ResolveBackgroundSize(layer.Size, area.Size, layer.Picture, emSize, out float width, out float height);
         if (width <= 0 || height <= 0)
@@ -209,6 +217,17 @@ internal static partial class PaintWalker
         // `background-position` and `object-position` are the same <position> grammar, resolved by the same code.
         var offset = CssPositionValue.Resolve(layer.Position, area.Size, tile, emSize);
         var origin = new PointF(area.X + offset.X, area.Y + offset.Y);
+
+        // Where one tile holds all that a border leaves to be seen, a gradient goes on under the border. The next tile
+        // would shine through along the edge, if that lies within a pixel.
+        var first = new RectangleF(origin, tile);
+        if (gradient is not null && hidingBorder is { } border
+            && !first.Contains(place) && first.Contains(RectangleF.Inflate(border.Inner, -0.05f, -0.05f)))
+        {
+            var larger = RectangleF.Union(first, border.Outer);
+            gradient.MoveTo(larger, first);
+            first = larger;
+        }
 
         if (layer.Blends)
             items.Add(new BlendModeItem { Bounds = place, Mode = layer.BlendMode });
@@ -247,10 +266,10 @@ internal static partial class PaintWalker
             {
                 Bounds = part,
                 GradientFunction = layer.Gradient!,
-                TileWidth = width,
-                TileHeight = height,
+                TileWidth = first.Width,
+                TileHeight = first.Height,
                 FillRect = part,
-                TileOrigin = origin,
+                TileOrigin = first.Location,
                 Repeat = layer.Repeat,
                 Stops = gradient.Stops,
                 Angle = gradient.Angle,

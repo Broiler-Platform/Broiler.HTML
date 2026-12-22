@@ -73,5 +73,5 @@ internal static class ItemsImage
 
     /// <summary>A small part of a long box would otherwise cost what the gradient of the whole box does.</summary>
     private static IEnumerable<DisplayItem> CutTo(RectangleF area, IEnumerable<DisplayItem> items) =>
-        items.Select(item => item is DrawTiledGradientItem gradient ? GradientImage.CutTo(area, gradient) : item);
+        items.SelectMany<DisplayItem, DisplayItem>(item => item is DrawTiledGradientItem gradient ? GradientImage.CutTo(area, gradient) : [item]);
 }
