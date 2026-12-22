@@ -43,7 +43,7 @@ public sealed class PenIsolationTests
     /// gives the picture the page has on its own.
     /// </summary>
     [Fact]
-    public void Two_Pages_Painted_At_Once_Do_Not_Change_Each_Other()
+    public async Task Two_Pages_Painted_At_Once_Do_Not_Change_Each_Other()
     {
         using var dashed = Laid(Boxes("2px dashed #12345c"));
         using var dotted = Laid(Boxes("6px dotted #12345c"));
@@ -54,7 +54,7 @@ public sealed class PenIsolationTests
         {
             while (!stop.IsCancellationRequested)
                 Paint(dotted);
-        });
+        }, TestContext.Current.CancellationToken);
 
         try
         {
@@ -64,7 +64,7 @@ public sealed class PenIsolationTests
         finally
         {
             stop.Cancel();
-            other.GetAwaiter().GetResult();
+            await other;
         }
 
         static string Boxes(string border) => string.Concat(Enumerable.Repeat(
