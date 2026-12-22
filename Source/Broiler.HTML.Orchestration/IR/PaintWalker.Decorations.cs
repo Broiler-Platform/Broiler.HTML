@@ -20,14 +20,14 @@ internal static partial class PaintWalker
     /// containing block's line boxes (<see cref="EmitText"/>); each
     /// <c>display:inline</c> child fragment carries only its own
     /// background/border (its glyphs live in the block's lines). Painted in the
-    /// normal child phase (Step 5) those backgrounds land <em>on top of</em> the
+    /// normal child phase (Step 7) those backgrounds land <em>on top of</em> the
     /// already-emitted text, hiding it — visible on any coloured inline span over
     /// a background. This pass emits them first, just before the block's text;
-    /// the Step-5 inline paint then suppresses re-emission via
-    /// <c>asInlineContent</c>. Positioned / stacking-context inline boxes are
-    /// left to their own (later) phase.
+    /// the Step-7 inline paint then suppresses re-emission via
+    /// <c>asInlineContent</c>. Inline boxes that are painted by themselves
+    /// (<see cref="PaintPlan"/>) are left out.
     /// </summary>
-    private static void EmitInlineLevelBoxDecorations(Fragment fragment, List<DisplayItem> items, RectangleF viewport)
+    private static void EmitInlineLevelBoxDecorations(Fragment fragment, List<DisplayItem> items, Page page)
     {
         if (fragment.Children.Count == 0)
             return;
@@ -36,18 +36,16 @@ internal static partial class PaintWalker
         {
             if (!string.Equals(child.Style.Display, "inline", StringComparison.Ordinal))
                 continue;
-            if (child.Style.Position is "relative" or "absolute" or "fixed")
-                continue;
-            if (child.CreatesStackingContext)
+            if (page.Plan.IsLayer(child))
                 continue;
 
             if (IsVisible(child.Style))
-                EmitInlineBoxBackgroundAndBorder(child, items, viewport);
+                EmitInlineBoxBackgroundAndBorder(child, items, page.Viewport);
 
             // Recurse into nested inline boxes (their text is also in the
             // owning block's line boxes), even through a non-visible box whose
             // descendants may be visible.
-            EmitInlineLevelBoxDecorations(child, items, viewport);
+            EmitInlineLevelBoxDecorations(child, items, page);
         }
     }
 
@@ -55,7 +53,7 @@ internal static partial class PaintWalker
     /// Emits one inline box's background, background image, and borders — the
     /// same sequence (and rounded-corner clipping) <see cref="PaintFragment"/>
     /// uses for an element's own decorations, factored out so the inline
-    /// pre-text pass and the Step-5 paint stay in sync.
+    /// pre-text pass and the Step-7 paint stay in sync.
     /// </summary>
     private static void EmitInlineBoxBackgroundAndBorder(Fragment fragment, List<DisplayItem> items, RectangleF viewport)
     {
@@ -718,6 +716,11 @@ internal static partial class PaintWalker
         }
     }
 
+    private static bool HasOutline(ComputedStyle style) => style.OutlineWidth > 0
+        && !string.IsNullOrEmpty(style.OutlineStyle)
+        && !style.OutlineStyle.Equals("none", StringComparison.OrdinalIgnoreCase)
+        && !style.OutlineStyle.Equals("hidden", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// CSS UI §2: paints the element's outline just outside the border edge,
     /// separated by <c>outline-offset</c>. The outline takes no layout space, so it
@@ -730,10 +733,6 @@ internal static partial class PaintWalker
         var style = fragment.Style;
         double ow = style.OutlineWidth;
         string os = style.OutlineStyle;
-        if (ow <= 0 || string.IsNullOrEmpty(os)
-            || os.Equals("none", StringComparison.OrdinalIgnoreCase)
-            || os.Equals("hidden", StringComparison.OrdinalIgnoreCase))
-            return;
 
         // 'auto' (focus ring) has no defined appearance here; render it solid.
         string drawStyle = os.Equals("auto", StringComparison.OrdinalIgnoreCase) ? "solid" : os;

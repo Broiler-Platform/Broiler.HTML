@@ -301,6 +301,22 @@ public sealed class TableBackgroundTests
         AssertSame(expected, actual);
     }
 
+    /// <summary>Nor are those of a part that is painted by itself, because it is positioned.</summary>
+    [Theory]
+    [InlineData("col")]
+    [InlineData("tbody")]
+    [InlineData("tr")]
+    [InlineData("td")]
+    public void They_Are_Painted_Once_By_Themselves(string part)
+    {
+        const string Rows = "<col><col><tr><td></td><td></td></tr><tr><td></td><td></td></tr>";
+        using var expected = Paint(Table($"{part}{{background:rgba(0,0,255,.4)}}", Rows));
+        using var actual = Paint(Table($"{part}{{background:rgba(0,0,255,.4);position:relative}}", Rows));
+
+        Assert.NotEqual(BColor.White, expected.GetPixel(20, 10));
+        AssertSame(expected, actual);
+    }
+
     /// <summary>A page with a background of its own paints a column once, and not again with the content.</summary>
     [Fact]
     public void A_Column_Is_Painted_Once()
@@ -338,24 +354,7 @@ public sealed class TableBackgroundTests
         "<style>table{border-spacing:0;font:0/0 sans-serif} td,th{padding:0} td div,th div{width:40px;height:20px}</style>" +
         $"<style>{css}</style><table>{rows.Replace("</td>", "<div></div></td>").Replace("</th>", "<div></div></th>")}</table>";
 
-    private static BBitmap Paint(string body)
-    {
-        using var container = TiledPaint.Lay(body, Width, Height);
-        var bitmap = new BBitmap(Width, Height);
-        bitmap.Clear(BColor.White);
-        container.PerformPaint(bitmap, new RectangleF(0, 0, Width, Height));
-        return bitmap;
-    }
+    private static BBitmap Paint(string body) => TestContent.Paint(body, Width, Height);
 
-    private static void AssertSame(BBitmap expected, BBitmap actual)
-    {
-        for (int y = 0; y < Height; y++)
-        {
-            for (int x = 0; x < Width; x++)
-            {
-                if (expected.GetPixel(x, y) != actual.GetPixel(x, y))
-                    Assert.Fail($"({x}, {y}) is {actual.GetPixel(x, y)} instead of {expected.GetPixel(x, y)}.");
-            }
-        }
-    }
+    private static void AssertSame(BBitmap expected, BBitmap actual) => TestContent.AssertSame(expected, actual);
 }

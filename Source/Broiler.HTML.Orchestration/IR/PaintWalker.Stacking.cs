@@ -22,7 +22,7 @@ internal static partial class PaintWalker
     /// containment), which clips descendants to the box just like
     /// <c>overflow: clip</c>. The rows and columns of a table clip nothing: neither applies to them.
     /// </summary>
-    private static bool ClipsOverflow(Fragment fragment)
+    internal static bool ClipsOverflow(Fragment fragment)
     {
         if (TableTrack.IsOne(fragment))
             return false;
@@ -85,19 +85,71 @@ internal static partial class PaintWalker
     /// </remarks>
     private static bool IsVisible(ComputedStyle style) => style.Visibility == "visible";
 
-    private static void PaintFragment(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom = null, RectangleF viewport = default, bool isRoot = false, TextBackground? textBackground = null, bool asInlineContent = false, bool paintingTopLayer = false)
+    /// <summary>What is the same for all boxes of a page.</summary>
+    /// <param name="Plan">Which of them are painted by themselves, and in which order.</param>
+    /// <param name="Viewport">The part of the page to paint. It is empty where that is not known.</param>
+    /// <param name="PropagatedFrom">The element whose background went to the canvas. Its box does not paint it again.</param>
+    /// <param name="Clips">What clips the boxes that are painted by themselves.</param>
+    private sealed record Page(PaintPlan Plan, RectangleF Viewport, Fragment? PropagatedFrom, ClipState Clips);
+
+    /// <summary>Paints a box that is painted by itself, in its turn within its stacking context.</summary>
+    private static void PaintLayer(PaintPlan.Layer layer, List<DisplayItem> items, Page page)
+    {
+        page.Clips.MoveTo(layer.Clip);
+
+        TextBackground? textBackground = null;
+        foreach (var box in layer.TextFilledBy)
+        {
+            if (!ReferenceEquals(box, page.PropagatedFrom))
+                textBackground = TextBackgroundOf(box, textBackground, page.Viewport);
+        }
+
+        // CSS2.1 §9.6.1: a fixed box stays in its place in a scrolled viewport.
+        int first = items.Count;
+        PaintFragment(layer.Fragment, items, page, layer, textBackground);
+        if (layer.IsFixed && page.Viewport is { Width: > 0, Height: > 0 } viewport)
+            OffsetDisplayItems(items, first, viewport.X, viewport.Y);
+    }
+
+    /// <summary>
+    /// Clips boxes that are painted one after another, each by the boxes it is in. A clip that two share is not left in
+    /// between.
+    /// </summary>
+    private sealed class ClipState(List<DisplayItem> items)
+    {
+        private PaintPlan.Clip? _current;
+
+        public void MoveTo(PaintPlan.Clip? clip)
+        {
+            var common = PaintPlan.Clip.Common(_current, clip);
+            for (; _current != common; _current = _current!.Outer)
+                items.Add(new RestoreItem { Bounds = _current!.Box.Bounds });
+
+            Enter(clip);
+        }
+
+        private void Enter(PaintPlan.Clip? clip)
+        {
+            if (clip == _current)
+                return;
+
+            Enter(clip!.Outer);
+            items.Add(new ClipItem { Bounds = clip.Box.Bounds, ClipRect = OverflowClipRect(clip.Box, clip.Box.Style) });
+            _current = clip;
+        }
+    }
+
+    /// <summary>
+    /// Paints a box with everything in it but the boxes that are painted by themselves. If it creates a stacking context,
+    /// it paints those that belong to it as well.
+    /// </summary>
+    /// <param name="layer">The box as one that is painted by itself, if it is.</param>
+    private static void PaintFragment(
+        Fragment fragment, List<DisplayItem> items, Page page, PaintPlan.Layer? layer = null, TextBackground? textBackground = null, bool asInlineContent = false)
     {
         var style = fragment.Style;
-
-        // CSS Position 4 §top-layer: a top-layer box (open modal <dialog>, open popover, or a
-        // synthesized ::backdrop — marked by the bridge, projected to Fragment.TopLayerOrder)
-        // does NOT paint in normal in-tree stacking order. It is skipped here and re-painted by
-        // PaintTopLayer in a final root-level pass, above every ordinary stacking context. The
-        // final pass calls back in with paintingTopLayer:true so the target itself paints; a
-        // nested top-layer descendant reached during that subtree walk (paintingTopLayer:false
-        // again) is skipped and painted from its own collection entry — so no box double-paints.
-        if (fragment.TopLayerOrder != null && !paintingTopLayer)
-            return;
+        var viewport = page.Viewport;
+        bool isRoot = layer == page.Plan.Root;
 
         if (style.Display == "none")
             return;
@@ -239,7 +291,7 @@ internal static partial class PaintWalker
 
         // CSS Backgrounds Level 4: background-clip: text — the background shows through the text in the box.
         // One that went to the canvas has been painted there.
-        if (!ReferenceEquals(fragment, propagatedFrom))
+        if (!ReferenceEquals(fragment, page.PropagatedFrom))
             textBackground = TextBackgroundOf(fragment, textBackground, viewport);
 
         bool clipPathClipped = TryCreateClipPathItem(fragment, bounds, viewport, out var clipPathItem);
@@ -253,13 +305,13 @@ internal static partial class PaintWalker
         // entire border-box (background + borders) is clipped to the
         // rounded shape.
         // When this fragment is a display:inline box painted as inline content
-        // (Step 5), its background and borders were already emitted by the
+        // (Step 7), its background and borders were already emitted by the
         // containing block's EmitInlineLevelBoxDecorations pass — BEFORE the
         // block's text — so they sit behind the line's glyphs (CSS2.1 App. E).
         // Re-emitting them here would paint over the text. See the helper.
         bool paintsOwnBox = isVisible && !asInlineContent;
         bool bgClippedRounded = false;
-        if (paintsOwnBox && !ReferenceEquals(fragment, propagatedFrom))
+        if (paintsOwnBox && !ReferenceEquals(fragment, page.PropagatedFrom))
         {
             // Outset box-shadow paints behind the element's background and outside its rounded
             // background clip, so emit it before either is pushed.
@@ -297,17 +349,20 @@ internal static partial class PaintWalker
         if (bgClippedRounded)
             items.Add(new RestoreItem { Bounds = bounds });
 
+        // CSS2.1 Appendix E, step 3: what lies below, with a negative z-index, over the background of the box.
+        int next = 0;
+        for (; next < layer?.Layers.Count && layer.Layers[next].Level < 0; next++)
+            PaintLayer(layer.Layers[next], items, page);
+
         // Overflow clipping — CSS2.1 §11.1.1: clip at the padding edge of the box.
         // For static rendering, overflow:auto and overflow:scroll clip content
         // identically to overflow:hidden (no scrollbar UI).
         // Applied after background/borders so they remain visible.
-        bool clipped = false;
-        if (ClipsOverflow(fragment))
-        {
-            var clipRect = OverflowClipRect(fragment, style);
-            items.Add(new ClipItem { Bounds = bounds, ClipRect = clipRect });
-            clipped = true;
-        }
+        if (layer is not null)
+            page.Clips.MoveTo(layer.ContentClip);
+        bool clipped = layer is null && ClipsOverflow(fragment);
+        if (clipped)
+            items.Add(new ClipItem { Bounds = bounds, ClipRect = OverflowClipRect(fragment, style) });
 
         // Replaced image (e.g. <img> elements)
         if (isVisible)
@@ -315,33 +370,45 @@ internal static partial class PaintWalker
 
         // CSS2.1 Appendix E: backgrounds/borders of in-flow display:inline
         // descendants paint behind this block's line text. Emit them before the
-        // text; the Step-5 inline paint suppresses re-emission (asInlineContent).
+        // text; the Step-7 inline paint suppresses re-emission (asInlineContent).
         if (!asInlineContent)
-            EmitInlineLevelBoxDecorations(fragment, items, viewport);
+            EmitInlineLevelBoxDecorations(fragment, items, page);
 
         // Selection highlights (before text so highlight is behind text)
         EmitSelection(fragment, items);
 
         // Text (inline fragments from line boxes)
-        EmitText(fragment, items, textBackground, viewport);
+        EmitText(fragment, items, textBackground, page);
 
         // Text decoration
-        EmitTextDecoration(fragment, items, textBackground, viewport);
+        EmitTextDecoration(fragment, items, textBackground, page);
 
-        // Child fragments (stacking-context sorted)
-        PaintChildren(fragment, items, propagatedFrom, viewport, textBackground: textBackground);
+        // Child fragments
+        PaintChildren(fragment, items, page, textBackground);
 
         // Restore clip
         if (clipped)
-            items.Add(new RestoreItem { Bounds = bounds });
-        if (clipPathClipped)
             items.Add(new RestoreItem { Bounds = bounds });
 
         // CSS UI §2: the outline is painted just outside the border edge, over the
         // element's own content and in-flow descendants, and is not clipped by the
         // element's own overflow — so emit it after children and the clip restore.
-        if (paintsOwnBox)
+        // A menu that hangs from the box lies over it, as in browsers.
+        if (paintsOwnBox && HasOutline(style))
+        {
+            if (layer is not null)
+                page.Clips.MoveTo(layer.Clip);
             EmitOutline(fragment, items);
+        }
+
+        // Steps 8 and 9: the other boxes that are painted by themselves, by z-index and then in tree order.
+        for (; next < layer?.Layers.Count; next++)
+            PaintLayer(layer.Layers[next], items, page);
+
+        if (layer is { IsStackingContext: true })
+            page.Clips.MoveTo(layer.Clip);
+        if (clipPathClipped)
+            items.Add(new RestoreItem { Bounds = bounds });
 
         // Restore isolation layer
         if (hasIsolation)
@@ -375,7 +442,12 @@ internal static partial class PaintWalker
         return false;
     }
 
-    private static void PaintChildren(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom = null, RectangleF viewport = default, TextBackground? textBackground = null, bool skipBlockBackgrounds = false)
+    /// <summary>
+    /// Paints the children of a box that are not painted by themselves, in the three phases of CSS2.1 Appendix E: blocks
+    /// in the flow, floats, and inline-level boxes. Blocks are split across the first and the last, so that their inline
+    /// content lies above floats.
+    /// </summary>
+    private static void PaintChildren(Fragment fragment, List<DisplayItem> items, Page page, TextBackground? textBackground, bool skipBlockBackgrounds = false)
     {
         if (fragment.Children.Count == 0)
             return;
@@ -387,130 +459,27 @@ internal static partial class PaintWalker
         // through transparent areas.
         if (fragment.Style.Display is "table" or "inline-table")
         {
-            PaintTableChildren(fragment, items, propagatedFrom, viewport, textBackground);
+            PaintTableChildren(fragment, items, page, textBackground);
             return;
         }
 
-        // CSS2.1 Appendix E: Within a stacking context, non-positioned
-        // children are painted in three phases:
-        //   Step 3: In-flow, non-inline-level, non-positioned descendants (blocks)
-        //   Step 4: Non-positioned floats
-        //   Step 5: In-flow, inline-level, non-positioned descendants
-        // Positioned children (stacking contexts + position:relative) are painted
-        // in steps 6–7, sorted by StackLevel.
-        //
-        // position:fixed with z-index:auto are painted BEFORE step-3 blocks
-        // so that in-flow content covers them (CSS2.1 §9.9, §9.6.1).
-        List<Fragment>? positioned = null;
-        List<Fragment>? negativeZ = null;
-        List<Fragment>? fixedNoZIndex = null;
         List<Fragment>? blocks = null;
         List<Fragment>? floats = null;
         List<Fragment>? inlineLevel = null;
-
-        // Categorize children
         foreach (var child in fragment.Children)
         {
-            // position:fixed with z-index:auto: paint before step-3 blocks
-            // so that in-flow face content covers them.
-            if (child.Style.Position == "fixed" && child.StackLevel == 0)
-            {
-                fixedNoZIndex ??= [];
-                fixedNoZIndex.Add(child);
-            }
-            else if (child.CreatesStackingContext || child.Style.Position is "relative" or "absolute")
-            {
-                // CSS2.1 Appendix E: a positioned descendant with a NEGATIVE
-                // stack level paints in Step 2 (beneath the in-flow content);
-                // z-index ≥ 0 (and auto) paint in Steps 6–7 above it. Splitting
-                // them here is what lets a `z-index:-1` overlay sit BEHIND the
-                // page's in-flow content — a ubiquitous WPT reftest pattern
-                // ("…passes if green, no red", where red is a z-index:-1 box the
-                // correctly-placed content must cover) — instead of on top of it.
-                if (child.StackLevel < 0)
-                {
-                    negativeZ ??= [];
-                    negativeZ.Add(child);
-                }
-                else
-                {
-                    positioned ??= [];
-                    positioned.Add(child);
-                }
-            }
-            else if (child.Style.Float is "left" or "right")
-            {
-                floats ??= [];
-                floats.Add(child);
-            }
+            if (page.Plan.IsLayer(child))
+                continue;
+
+            if (child.Style.Float is "left" or "right")
+                (floats ??= []).Add(child);
             else if (child.Style.Display is "inline" or "inline-block" or "inline-table")
-            {
-                inlineLevel ??= [];
-                inlineLevel.Add(child);
-            }
+                (inlineLevel ??= []).Add(child);
             else
-            {
-                blocks ??= [];
-                blocks.Add(child);
-            }
+                (blocks ??= []).Add(child);
         }
 
-        // Paint position:fixed (z-index:auto) first, beneath all other content
-        if (fixedNoZIndex != null)
-        {
-            foreach (var child in fixedNoZIndex)
-            {
-                if (viewport.Width > 0 && viewport.Height > 0)
-                {
-                    int startIdx = items.Count;
-                    PaintFragment(child, items, propagatedFrom, viewport, textBackground: textBackground);
-                    OffsetDisplayItems(items, startIdx, viewport.X, viewport.Y);
-                }
-                else
-                {
-                    PaintFragment(child, items, propagatedFrom, viewport, textBackground: textBackground);
-                }
-            }
-        }
-
-        // Paints a positioned child, applying the fixed-position viewport
-        // offset (CSS2.1 §9.6.1) when rendering a scrolled region. Shared by
-        // Step 2 (negative z-index) and Steps 6–7 (z-index ≥ 0).
-        void PaintPositionedChild(Fragment child)
-        {
-            if (child.Style.Position == "fixed" && viewport.Width > 0 && viewport.Height > 0)
-            {
-                int startIdx = items.Count;
-                PaintFragment(child, items, propagatedFrom, viewport, textBackground: textBackground);
-                OffsetDisplayItems(items, startIdx, viewport.X, viewport.Y);
-            }
-            else
-            {
-                PaintFragment(child, items, propagatedFrom, viewport, textBackground: textBackground);
-            }
-        }
-
-        // Step 2: Positioned descendants with a negative z-index paint beneath
-        // the in-flow content (CSS2.1 Appendix E), most-negative first.
-        //
-        // Only when this is the STANDALONE painter (skipBlockBackgrounds == false,
-        // i.e. step-3 block backgrounds are painted below). In the two-phase path
-        // (skipBlockBackgrounds == true) the negative-z elements were already
-        // painted by the matching PaintChildrenBackgroundPhase call, beneath the
-        // block descendant backgrounds — painting them again here would put them
-        // back on top.
-        if (negativeZ != null && !skipBlockBackgrounds)
-        {
-            SortByStackLevel(negativeZ);
-            foreach (var child in negativeZ)
-                PaintPositionedChild(child);
-        }
-
-        // CSS2.1 Appendix E three-phase painting:
-        // Blocks are split across Steps 3 and 5 so that their inline content
-        // (Step 5) paints above non-positioned floats (Step 4).
-
-        // Step 3: Block backgrounds, background images, borders, and replaced
+        // Step 4: Block backgrounds, background images, borders, and replaced
         //         content only — inline content (text, children) is deferred.
         // When called from PaintFragmentForegroundPhase, block backgrounds were
         // already painted by the parent's PaintChildrenBackgroundPhase — skip
@@ -518,22 +487,22 @@ internal static partial class PaintWalker
         if (blocks != null && !skipBlockBackgrounds)
         {
             foreach (var child in blocks)
-                PaintFragmentBackgroundPhase(child, items, propagatedFrom, viewport);
+                PaintFragmentBackgroundPhase(child, items, page);
         }
 
-        // Step 4: Paint non-positioned floats
+        // Step 5: Paint non-positioned floats
         if (floats != null)
         {
             foreach (var child in floats)
-                PaintFragment(child, items, propagatedFrom, viewport, textBackground: textBackground);
+                PaintFragment(child, items, page, textBackground: textBackground);
         }
 
-        // Step 5: Inline content from blocks (text, inline children) plus
+        // Step 7: Inline content from blocks (text, inline children) plus
         //         direct inline-level children.
         if (blocks != null)
         {
             foreach (var child in blocks)
-                PaintFragmentForegroundPhase(child, items, propagatedFrom, viewport, textBackground);
+                PaintFragmentForegroundPhase(child, items, page, textBackground);
         }
         if (inlineLevel != null)
         {
@@ -543,92 +512,25 @@ internal static partial class PaintWalker
                 // re-emission here so they stay behind the glyphs. Atomic
                 // inline-level boxes (inline-block/inline-table) own their own
                 // text and paint their background normally.
-                PaintFragment(child, items, propagatedFrom, viewport, textBackground: textBackground,
+                PaintFragment(child, items, page, textBackground: textBackground,
                     asInlineContent: string.Equals(child.Style.Display, "inline", StringComparison.Ordinal));
         }
-
-        // Steps 6–7: Positioned children (z-index ≥ 0) sorted by StackLevel,
-        // painted above the in-flow content.
-        if (positioned != null)
-        {
-            SortByStackLevel(positioned);
-            foreach (var child in positioned)
-                PaintPositionedChild(child);
-        }
     }
 
     /// <summary>
-    /// CSS Position 4 §top-layer painting: after the whole document tree has painted, re-paint
-    /// every top-layer fragment (<see cref="Fragment.TopLayerOrder"/> non-null — an open modal
-    /// <c>&lt;dialog&gt;</c>, an open popover, or a synthesized <c>::backdrop</c>) above all
-    /// ordinary stacking contexts, ordered by top-layer order (a later-added element paints over
-    /// an earlier one). During the normal traversal these fragments were skipped by
-    /// <see cref="PaintFragment"/>; this is where they actually paint. A no-op when nothing is in
-    /// the top layer, so ordinary documents are unaffected. Replaces the bridge's approximate
-    /// very-large-z-index top-layer emulation with a real, isolated top-layer pass.
-    /// </summary>
-    private static void PaintTopLayer(Fragment root, List<DisplayItem> items, Fragment? propagatedFrom, RectangleF viewport)
-    {
-        List<Fragment>? topLayer = null;
-        CollectTopLayer(root, ref topLayer);
-        if (topLayer == null)
-            return;
-
-        // Stable order by top-layer order (document order breaks ties — the collection walk is in
-        // document order and List.Sort is not stable, so decorate with the collected index).
-        var ordered = new List<(int Order, int Index, Fragment Fragment)>(topLayer.Count);
-        for (int i = 0; i < topLayer.Count; i++)
-            ordered.Add((topLayer[i].TopLayerOrder!.Value, i, topLayer[i]));
-        ordered.Sort((a, b) => a.Order != b.Order ? a.Order.CompareTo(b.Order) : a.Index.CompareTo(b.Index));
-
-        foreach (var (_, _, fragment) in ordered)
-        {
-            // Top-layer boxes are UA position:fixed, so apply the fixed-position viewport offset
-            // (CSS2.1 §9.6.1) over the emitted subtree exactly as PaintChildren does for a fixed
-            // child. paintingTopLayer:true lets this fragment through the PaintFragment skip; any
-            // nested top-layer descendant is skipped there and painted from its own entry.
-            if (viewport.Width > 0 && viewport.Height > 0)
-            {
-                int startIdx = items.Count;
-                PaintFragment(fragment, items, propagatedFrom, viewport, paintingTopLayer: true);
-                OffsetDisplayItems(items, startIdx, viewport.X, viewport.Y);
-            }
-            else
-            {
-                PaintFragment(fragment, items, propagatedFrom, viewport, paintingTopLayer: true);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Collects every top-layer fragment in the subtree (document order). Recurses through
-    /// top-layer fragments too, so a nested top-layer box is collected as its own entry rather
-    /// than only painted inside its ancestor's subtree.
-    /// </summary>
-    private static void CollectTopLayer(Fragment fragment, ref List<Fragment>? acc)
-    {
-        foreach (var child in fragment.Children)
-        {
-            if (child.TopLayerOrder != null)
-                (acc ??= []).Add(child);
-            CollectTopLayer(child, ref acc);
-        }
-    }
-
-    /// <summary>
-    /// CSS2.1 Appendix E Step 3 — Background phase: paints only the
+    /// CSS2.1 Appendix E Step 4 — Background phase: paints only the
     /// background colour, background image, borders, and replaced-image of
     /// a block-level fragment. Text, selection, text-decoration, and child
     /// processing are deferred to <see cref="PaintFragmentForegroundPhase"/>.
     /// Block children are visited recursively so their backgrounds also
-    /// appear before floats (Step 4).
+    /// appear before floats (Step 5).
     /// </summary>
     /// <remarks>
     /// The backgrounds of a table's rows and cells are left to the six-layer
     /// <see cref="PaintTableChildren"/> pass in the foreground. Painting them here as well would
     /// show wherever they are translucent.
     /// </remarks>
-    private static void PaintFragmentBackgroundPhase(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom, RectangleF viewport)
+    private static void PaintFragmentBackgroundPhase(Fragment fragment, List<DisplayItem> items, Page page)
     {
         var style = fragment.Style;
 
@@ -646,12 +548,8 @@ internal static partial class PaintWalker
                 return;
         }
 
-        bool clipPathClipped = TryCreateClipPathItem(fragment, bounds, viewport, out var clipPathItem);
-        if (clipPathClipped)
-            items.Add(clipPathItem);
-
         if (isVisible)
-            EmitBlockBoxDecorations(fragment, items, propagatedFrom, viewport);
+            EmitBlockBoxDecorations(fragment, items, page);
 
         // Overflow clipping — paired with RestoreItem at the end.
         // Applied after background/borders so they remain visible.
@@ -668,19 +566,18 @@ internal static partial class PaintWalker
 
         // Recursively visit block children for their backgrounds
         if (style.Display is not ("table" or "inline-table"))
-            PaintChildrenBackgroundPhase(fragment, items, propagatedFrom, viewport);
+            PaintChildrenBackgroundPhase(fragment, items, page);
 
         if (clipped)
-            items.Add(new RestoreItem { Bounds = bounds });
-        if (clipPathClipped)
             items.Add(new RestoreItem { Bounds = bounds });
     }
 
     /// <summary>
     /// A block-level box's own shadow, background, background image and borders, for its background phase.
     /// </summary>
-    private static void EmitBlockBoxDecorations(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom, RectangleF viewport)
+    private static void EmitBlockBoxDecorations(Fragment fragment, List<DisplayItem> items, Page page)
     {
+        var (_, viewport, propagatedFrom, _) = page;
         var style = fragment.Style;
         var bounds = fragment.Bounds;
 
@@ -725,73 +622,37 @@ internal static partial class PaintWalker
     }
 
     /// <summary>
-    /// Walks only the block-level, non-float, non-positioned children of
-    /// <paramref name="fragment"/> and paints their backgrounds via
-    /// <see cref="PaintFragmentBackgroundPhase"/>.  Float, inline-level, and
-    /// positioned children are skipped (handled in later steps).
+    /// Walks only the block-level, non-float children of <paramref name="fragment"/>
+    /// that are not painted by themselves, and paints their backgrounds via
+    /// <see cref="PaintFragmentBackgroundPhase"/>.  Floats and inline-level
+    /// children are skipped (handled in later steps).
     /// </summary>
-    private static void PaintChildrenBackgroundPhase(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom, RectangleF viewport)
+    private static void PaintChildrenBackgroundPhase(Fragment fragment, List<DisplayItem> items, Page page)
     {
-        // CSS2.1 Appendix E Step 2: positioned descendants with a NEGATIVE
-        // z-index paint here in the background phase — after this stacking
-        // context's own background (already emitted by the caller) but BEFORE
-        // any in-flow block descendant backgrounds below — so a `z-index:-1`
-        // overlay sits behind the page content. They are painted as full
-        // stacking contexts (most-negative first); the matching foreground
-        // PaintChildren(skipBlockBackgrounds:true) call skips them.
-        List<Fragment>? negativeZ = null;
         foreach (var child in fragment.Children)
         {
-            if (child.StackLevel < 0
-                && (child.CreatesStackingContext || child.Style.Position is "relative" or "absolute" or "fixed"))
-            {
-                negativeZ ??= [];
-                negativeZ.Add(child);
-            }
-        }
-        if (negativeZ != null)
-        {
-            SortByStackLevel(negativeZ);
-            foreach (var child in negativeZ)
-            {
-                if (child.Style.Position == "fixed" && viewport.Width > 0 && viewport.Height > 0)
-                {
-                    int startIdx = items.Count;
-                    PaintFragment(child, items, propagatedFrom, viewport);
-                    OffsetDisplayItems(items, startIdx, viewport.X, viewport.Y);
-                }
-                else
-                {
-                    PaintFragment(child, items, propagatedFrom, viewport);
-                }
-            }
-        }
-
-        foreach (var child in fragment.Children)
-        {
-            // Skip fixed / positioned / stacking-context — handled in Steps 0, 6–7
-            if (child.Style.Position is "fixed" or "absolute" || child.CreatesStackingContext || child.Style.Position == "relative")
+            if (page.Plan.IsLayer(child))
                 continue;
-            // Skip floats — handled in Step 4
+            // Skip floats — handled in Step 5
             if (child.Style.Float is "left" or "right")
                 continue;
-            // Skip inline-level — handled in Step 5
+            // Skip inline-level — handled in Step 7
             if (child.Style.Display is "inline" or "inline-block" or "inline-table")
                 continue;
 
-            // This includes tables: their own background, borders and shadow are Step-3 decorations
+            // This includes tables: their own background, borders and shadow are Step-4 decorations
             // like any other block's, and PaintTableChildren starts above them, at layer 2.
-            PaintFragmentBackgroundPhase(child, items, propagatedFrom, viewport);
+            PaintFragmentBackgroundPhase(child, items, page);
         }
     }
 
     /// <summary>
-    /// CSS2.1 Appendix E Step 5 — Foreground phase: paints the text,
+    /// CSS2.1 Appendix E Step 7 — Foreground phase: paints the text,
     /// selection, and text-decoration of a block-level fragment, then
     /// processes its children via <see cref="PaintChildren"/> which applies
     /// the three-phase split recursively.
     /// </summary>
-    private static void PaintFragmentForegroundPhase(Fragment fragment, List<DisplayItem> items, Fragment? propagatedFrom, RectangleF viewport, TextBackground? textBackground = null)
+    private static void PaintFragmentForegroundPhase(Fragment fragment, List<DisplayItem> items, Page page, TextBackground? textBackground)
     {
         var style = fragment.Style;
 
@@ -800,14 +661,10 @@ internal static partial class PaintWalker
 
         bool isVisible = IsVisible(style);
 
-        if (!ReferenceEquals(fragment, propagatedFrom))
-            textBackground = TextBackgroundOf(fragment, textBackground, viewport);
+        if (!ReferenceEquals(fragment, page.PropagatedFrom))
+            textBackground = TextBackgroundOf(fragment, textBackground, page.Viewport);
 
         var bounds = BoundsOf(fragment);
-
-        bool clipPathClipped = TryCreateClipPathItem(fragment, bounds, viewport, out var clipPathItem);
-        if (clipPathClipped)
-            items.Add(clipPathItem);
 
         // Overflow clipping — paired with RestoreItem at the end
         bool clipped = false;
@@ -820,27 +677,25 @@ internal static partial class PaintWalker
 
         // Foreground content: selection, text, text-decoration.
         // CSS2.1 Appendix E: in-flow display:inline descendants' backgrounds/
-        // borders paint behind this block's text — emit them first (Step-5 inline
+        // borders paint behind this block's text — emit them first (Step-7 inline
         // paint suppresses re-emission via asInlineContent).
-        EmitInlineLevelBoxDecorations(fragment, items, viewport);
+        EmitInlineLevelBoxDecorations(fragment, items, page);
         EmitSelection(fragment, items);
-        EmitText(fragment, items, textBackground, viewport);
-        EmitTextDecoration(fragment, items, textBackground, viewport);
+        EmitText(fragment, items, textBackground, page);
+        EmitTextDecoration(fragment, items, textBackground, page);
 
         // Process children using the standard Appendix E ordering.
-        // Skip Step 3 (block backgrounds) because those were already painted
+        // Skip Step 4 (block backgrounds) because those were already painted
         // by the corresponding PaintChildrenBackgroundPhase call.
-        PaintChildren(fragment, items, propagatedFrom, viewport, textBackground: textBackground, skipBlockBackgrounds: true);
+        PaintChildren(fragment, items, page, textBackground, skipBlockBackgrounds: true);
 
         if (clipped)
-            items.Add(new RestoreItem { Bounds = bounds });
-        if (clipPathClipped)
             items.Add(new RestoreItem { Bounds = bounds });
 
         // CSS UI §2: the outline paints just outside the border edge, over the
         // element's content and in-flow descendants, and is not clipped by the
         // element's own overflow — emitted after children and the clip restore.
-        if (isVisible)
+        if (isVisible && HasOutline(style))
             EmitOutline(fragment, items);
     }
 
@@ -851,7 +706,7 @@ internal static partial class PaintWalker
     /// Layers 2–3: column-group and column backgrounds.
     /// Layers 4–6: row-group, row, and cell backgrounds (tree order).
     /// </summary>
-    private static void PaintTableChildren(Fragment table, List<DisplayItem> items, Fragment? propagatedFrom, RectangleF viewport = default, TextBackground? textBackground = null)
+    private static void PaintTableChildren(Fragment table, List<DisplayItem> items, Page page, TextBackground? textBackground)
     {
         // Layers 2–3: column groups and columns, which have nothing else to paint.
         foreach (var child in table.Children)
@@ -859,55 +714,21 @@ internal static partial class PaintWalker
             if (!IsColumnOrGroup(child))
                 continue;
 
-            EmitBackground(child, items, viewport);
+            EmitBackground(child, items, page.Viewport);
             foreach (var column in child.Children)
             {
                 if (IsColumnOrGroup(column))
-                    EmitBackground(column, items, viewport);
+                    EmitBackground(column, items, page.Viewport);
             }
         }
 
         // Layers 4–6: Paint all other children in tree order.
-        List<Fragment>? positioned = null;
         foreach (var child in table.Children)
         {
-            if (IsColumnOrGroup(child))
-                continue;
-
-            if (child.CreatesStackingContext)
-            {
-                positioned ??= [];
-                positioned.Add(child);
-            }
-            else
-            {
-                PaintFragment(child, items, propagatedFrom, viewport, textBackground: textBackground);
-            }
-        }
-
-        if (positioned != null)
-        {
-            SortByStackLevel(positioned);
-            foreach (var child in positioned)
-                PaintFragment(child, items, propagatedFrom, viewport, textBackground: textBackground);
+            if (!IsColumnOrGroup(child) && !page.Plan.IsLayer(child))
+                PaintFragment(child, items, page, textBackground: textBackground);
         }
 
         static bool IsColumnOrGroup(Fragment child) => child.Style.Display is "table-column" or "table-column-group";
-    }
-
-    /// <summary>
-    /// Orders one stacking context's children by stack level. CSS 2.1 Appendix E paints children
-    /// of equal stack level in tree order, which is the order these lists are collected in.
-    /// <c>List.Sort</c> is not stable and reordered them - three elements are enough, two
-    /// <c>z-index: 1</c> siblings after a <c>z-index: 0</c> one - while <c>OrderBy</c> is.
-    /// </summary>
-    private static void SortByStackLevel(List<Fragment> fragments)
-    {
-        if (fragments.Count < 2)
-            return;
-
-        var ordered = fragments.OrderBy(fragment => fragment.StackLevel).ToArray();
-        for (int i = 0; i < ordered.Length; i++)
-            fragments[i] = ordered[i];
     }
 }

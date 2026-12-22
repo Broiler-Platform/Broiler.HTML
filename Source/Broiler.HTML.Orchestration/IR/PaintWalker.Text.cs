@@ -14,14 +14,17 @@ namespace Broiler.HTML.Orchestration.IR;
 // Split out of PaintWalker.cs for size.
 internal static partial class PaintWalker
 {
+    /// <summary>Whether the background of a box shows through the text in it (<c>background-clip: text</c>).</summary>
+    internal static bool IsClippedToText(Fragment fragment) =>
+        fragment.Style.BackgroundClip?.Contains("text", StringComparison.OrdinalIgnoreCase) == true;
+
     /// <summary>
     /// What shows through the text in <paramref name="fragment"/>: what shows through the text around it and, if
     /// it is clipped to the text, the fragment's own background on top.
     /// </summary>
     private static TextBackground? TextBackgroundOf(Fragment fragment, TextBackground? outer, RectangleF viewport)
     {
-        bool isClippedToText = fragment.Style.BackgroundClip?.Contains("text", StringComparison.OrdinalIgnoreCase) == true;
-        if (!isClippedToText || !IsVisible(fragment.Style))
+        if (!IsClippedToText(fragment) || !IsVisible(fragment.Style))
             return outer;
 
         var items = new List<DisplayItem>(outer?.Items ?? []);
@@ -31,21 +34,22 @@ internal static partial class PaintWalker
 
     /// <summary>
     /// The inline boxes under <paramref name="parent"/> whose background shows through their text, each before
-    /// those inside it. Their words are in the lines of the block around them, which do not say whose they are.
+    /// those inside it. Their words are in the lines of the block
+    /// around them, which do not say whose they are.
     /// </summary>
     private static void CollectTextBackgrounds(
-        Fragment parent, TextBackground? outer, RectangleF viewport, List<(IReadOnlyList<RectangleF> Rects, TextBackground? Background)> boxes)
+        Fragment parent, TextBackground? outer, Page page, List<(IReadOnlyList<RectangleF> Rects, TextBackground? Background)> boxes)
     {
         foreach (var child in parent.Children)
         {
             if (!string.Equals(child.Style.Display, "inline", StringComparison.Ordinal))
                 continue;
 
-            var background = TextBackgroundOf(child, outer, viewport);
+            var background = TextBackgroundOf(child, outer, page.Viewport);
             if (!ReferenceEquals(background, outer))
                 boxes.Add((GetPaintRects(child), background));
 
-            CollectTextBackgrounds(child, background, viewport, boxes);
+            CollectTextBackgrounds(child, background, page, boxes);
         }
     }
 
@@ -61,7 +65,7 @@ internal static partial class PaintWalker
         return box >= 0 ? boxes[box].Background : block;
     }
 
-    private static void EmitText(Fragment fragment, List<DisplayItem> items, TextBackground? background, RectangleF viewport)
+    private static void EmitText(Fragment fragment, List<DisplayItem> items, TextBackground? background, Page page)
     {
         if (fragment.Lines == null || fragment.Lines.Count == 0)
             return;
@@ -69,7 +73,7 @@ internal static partial class PaintWalker
         var style = fragment.Style;
         bool isRtl = style.Direction == "rtl";
         var boxes = new List<(IReadOnlyList<RectangleF> Rects, TextBackground? Background)>();
-        CollectTextBackgrounds(fragment, background, viewport, boxes);
+        CollectTextBackgrounds(fragment, background, page, boxes);
 
         foreach (var line in fragment.Lines)
         {
@@ -140,7 +144,7 @@ internal static partial class PaintWalker
     /// the whole line, so the box one level further down never was: no link and no <c>&lt;u&gt;</c>
     /// was underlined.
     /// </remarks>
-    private static void EmitTextDecoration(Fragment fragment, List<DisplayItem> items, TextBackground? background, RectangleF viewport)
+    private static void EmitTextDecoration(Fragment fragment, List<DisplayItem> items, TextBackground? background, Page page)
     {
         if (fragment.Lines == null || fragment.Lines.Count == 0)
             return;
@@ -152,7 +156,7 @@ internal static partial class PaintWalker
                 EmitDecoration(fragment.Style, new RectangleF(line.X, line.Y, line.Width, line.Height), lines, items, background);
         }
 
-        EmitInlineTextDecorations(fragment, lines, items, background, viewport);
+        EmitInlineTextDecorations(fragment, lines, items, background, page);
     }
 
     /// <summary>
@@ -160,14 +164,14 @@ internal static partial class PaintWalker
     /// the containing block's <paramref name="lines"/>: one set per line the box is on.
     /// </summary>
     private static void EmitInlineTextDecorations(
-        Fragment parent, IReadOnlyList<LineFragment> lines, List<DisplayItem> items, TextBackground? background, RectangleF viewport)
+        Fragment parent, IReadOnlyList<LineFragment> lines, List<DisplayItem> items, TextBackground? background, Page page)
     {
         foreach (var child in parent.Children)
         {
             if (!string.Equals(child.Style.Display, "inline", StringComparison.Ordinal))
                 continue;
 
-            var filling = TextBackgroundOf(child, background, viewport);
+            var filling = TextBackgroundOf(child, background, page.Viewport);
             if (child.InlineRects is { Count: > 0 } rects
                 && IsVisible(child.Style)
                 && DecorationLines(child.Style.TextDecoration) != TextDecorationLines.None)
@@ -176,7 +180,7 @@ internal static partial class PaintWalker
                     EmitDecoration(child.Style, rect, lines, items, filling);
             }
 
-            EmitInlineTextDecorations(child, lines, items, filling, viewport);
+            EmitInlineTextDecorations(child, lines, items, filling, page);
         }
     }
 

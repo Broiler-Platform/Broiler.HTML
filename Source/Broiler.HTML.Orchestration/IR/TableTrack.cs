@@ -40,46 +40,14 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
         is "table-row" or "table-row-group" or "table-header-group" or "table-footer-group" or "table-column" or "table-column-group";
 
     /// <summary>
-    /// Finds out where those that have anything to show lie, for all tables in <paramref name="tree"/>, which has just
-    /// been built from <paramref name="root"/>.
+    /// Finds out where those of <paramref name="table"/> that have anything to show lie, once it has been laid out.
     /// </summary>
-    public static void FindAll(CssBox root, Fragment tree)
-    {
-        FindBelow(root, tree);
-
-        // In print, fixed boxes appear on every page. After the fragments of the root's boxes come those for the second
-        // and all further pages, first of one such box, then of the next.
-        var repeated = tree.Children.Skip(root.Boxes.Count(HasFragment)).ToList();
-        if (repeated.Count > 0 && FixedBoxesIn(root).ToList() is { Count: > 0 } boxes)
-        {
-            for (int i = 0; i < repeated.Count; i++)
-                FindBelow(boxes[(int)((long)i * boxes.Count / repeated.Count)], repeated[i]);
-        }
-
-        static IEnumerable<CssBox> FixedBoxesIn(CssBox box) => box.Boxes.SelectMany(static child =>
-            child.Position != "fixed" ? FixedBoxesIn(child) : child.Display != "none" && HasFragment(child) ? [child] : []);
-    }
-
-    private static void FindBelow(CssBox box, Fragment fragment)
-    {
-        if (fragment.Style.Display is "table" or "inline-table")
-            FindIn(box, fragment);
-
-        // As ChildrenOf, but without allocating anything for each box on the page.
-        int next = 0;
-        foreach (var child in box.Boxes)
-        {
-            if (HasFragment(child) && next < fragment.Children.Count)
-                FindBelow(child, fragment.Children[next++]);
-        }
-    }
-
-    private static void FindIn(CssBox table, Fragment tableFragment)
+    public static void FindIn(CssBox table, Fragment tableFragment)
     {
         var rows = new List<(CssBox Box, Fragment Fragment, Fragment? Group)>();
         var columns = new List<(Fragment Fragment, int First, int Count)>();
         int columnCount = 0;
-        foreach (var (box, fragment) in ChildrenOf(table, tableFragment))
+        foreach (var (box, fragment) in PaintPlan.ChildrenOf(table, tableFragment))
         {
             switch (fragment.Style.Display)
             {
@@ -87,7 +55,7 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
                     rows.Add((box, fragment, null));
                     break;
                 case "table-row-group" or "table-header-group" or "table-footer-group":
-                    foreach (var (rowBox, row) in ChildrenOf(box, fragment))
+                    foreach (var (rowBox, row) in PaintPlan.ChildrenOf(box, fragment))
                     {
                         if (row.Style.Display == "table-row")
                             rows.Add((rowBox, row, fragment));
@@ -99,7 +67,7 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
                     break;
                 case "table-column-group":
                     int first = columnCount;
-                    foreach (var (columnBox, column) in ChildrenOf(box, fragment))
+                    foreach (var (columnBox, column) in PaintPlan.ChildrenOf(box, fragment))
                     {
                         if (column.Style.Display == "table-column")
                             AddColumns(columnBox, column);
@@ -150,7 +118,7 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
 
             groupAbove = group;
             int column = 0;
-            foreach (var (box, cell) in ChildrenOf(rowBox, row))
+            foreach (var (box, cell) in PaintPlan.ChildrenOf(rowBox, row))
             {
                 if (cell.Style.Display != "table-cell" || IsPlaceholder(box))
                     continue;
@@ -268,11 +236,4 @@ internal sealed record TableTrack(RectangleF Box, IReadOnlyList<RectangleF> Part
 
         static bool IsSet(string? value) => !string.IsNullOrEmpty(value) && !value.Equals("none", StringComparison.OrdinalIgnoreCase);
     }
-
-    /// <summary>The children of a box, each with its fragment.</summary>
-    private static IEnumerable<(CssBox Box, Fragment Fragment)> ChildrenOf(CssBox box, Fragment fragment) =>
-        box.Boxes.Where(HasFragment).Zip(fragment.Children);
-
-    /// <summary>Whether <see cref="FragmentTreeBuilder"/> takes a box over.</summary>
-    private static bool HasFragment(CssBox box) => !box.PositionHidden && !box.ClampedAway;
 }

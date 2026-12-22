@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Drawing;
 using Broiler.Graphics.Color;
 using Broiler.HTML.Core.Entities;
 using Broiler.HTML.Image;
@@ -136,6 +137,30 @@ internal static class TestContent
         }
 
         return errors;
+    }
+
+    /// <summary>The picture of a page with this body on white, scrolled down by some pixels.</summary>
+    public static BBitmap Paint(string body, int width, int height, float scroll = 0)
+    {
+        using var container = TiledPaint.Lay(body, width, height);
+        container.ScrollOffset = new PointF(0, -scroll);
+        var bitmap = new BBitmap(width, height);
+        bitmap.Clear(BColor.White);
+        container.PerformPaint(bitmap, new RectangleF(0, 0, width, height));
+        return bitmap;
+    }
+
+    /// <summary>Two pictures of one size have the same colours, or colours no further apart than the tolerance.</summary>
+    public static void AssertSame(BBitmap expected, BBitmap actual, int tolerance = 0)
+    {
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                if (WindowPaint.Difference(expected.GetPixel(x, y), actual.GetPixel(x, y)) > tolerance)
+                    Assert.Fail($"({x}, {y}) is {actual.GetPixel(x, y)} instead of {expected.GetPixel(x, y)}.");
+            }
+        }
     }
 
     /// <summary>Stores the profile cookie the way a real one arrives: on a top-level navigation response.</summary>

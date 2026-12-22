@@ -121,6 +121,9 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// </summary>
     internal Fragment? LatestFragmentTree { get; private set; }
 
+    /// <summary>The order in which <see cref="LatestFragmentTree"/> is painted.</summary>
+    private PaintPlan? _paintPlan;
+
     internal void InvalidateSelectionPaint() => _selectionPaintDirty = true;
 
     /// <summary>
@@ -1615,16 +1618,15 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         }
 
         // Build fragment tree after layout — consumed by PaintWalker during paint.
-        LatestFragmentTree = BuildFragmentTree(Root);
+        BuildFragmentTree(Root);
         _selectionPaintDirty = false;
     }
 
-    /// <summary>The fragments of the laid-out boxes, with what layout does not say about its tables.</summary>
-    private static Fragment BuildFragmentTree(CssBox root)
+    /// <summary>Takes over what has been laid out for painting.</summary>
+    private void BuildFragmentTree(CssBox root)
     {
-        var tree = FragmentTreeBuilder.Build(root);
-        TableTrack.FindAll(root, tree);
-        return tree;
+        LatestFragmentTree = FragmentTreeBuilder.Build(root);
+        _paintPlan = PaintPlan.Of(root, LatestFragmentTree);
     }
 
     /// <summary>
@@ -1687,7 +1689,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     private DisplayList CreateDisplayList(RectangleF viewport)
     {
-        if (LatestFragmentTree == null)
+        if (_paintPlan == null)
         {
             LatestDisplayList = new DisplayList();
             return LatestDisplayList;
@@ -1698,7 +1700,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         if (_selectionPaintDirty && Root is not null)
         {
             EstablishDocumentMode();
-            LatestFragmentTree = BuildFragmentTree(Root);
+            BuildFragmentTree(Root);
             _selectionPaintDirty = false;
         }
 
@@ -1718,7 +1720,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         // Paint path: Fragment tree → DisplayList. Raster backends can replay this
         // into RGraphics, or other frontends can translate it into their own command list.
-        var displayList = PaintWalker.Paint(LatestFragmentTree, paintViewport);
+        var displayList = PaintWalker.Paint(_paintPlan, paintViewport);
 
         // Apply scroll offset: shift all display items so that content scrolls
         // within the fixed viewport clip.

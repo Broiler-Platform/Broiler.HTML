@@ -16,11 +16,11 @@ namespace Broiler.HTML.Orchestration.IR;
 internal static partial class PaintWalker
 {
     /// <summary>
-    /// Paints the given <see cref="Fragment"/> tree and returns a flat <see cref="DisplayList"/>.
+    /// Paints the page that <paramref name="plan"/> describes and returns a flat <see cref="DisplayList"/>.
     /// When <paramref name="viewport"/> is non-empty, CSS2.1&nbsp;§14.2 canvas background
     /// propagation is applied: the root element's background fills the entire viewport.
     /// </summary>
-    public static DisplayList Paint(Fragment root, RectangleF viewport)
+    public static DisplayList Paint(PaintPlan plan, RectangleF viewport)
     {
         var items = new List<DisplayItem>();
 
@@ -30,14 +30,17 @@ internal static partial class PaintWalker
         // background for that child element").
         Fragment? propagatedFrom = null;
         if (viewport.Width > 0 && viewport.Height > 0)
-            propagatedFrom = EmitCanvasBackground(root, viewport, items);
+            propagatedFrom = EmitCanvasBackground(plan.Root.Fragment, viewport, items);
 
-        PaintFragment(root, items, propagatedFrom, viewport, isRoot: true);
+        var page = new Page(plan, viewport, propagatedFrom, new ClipState(items));
+        PaintLayer(plan.Root, items, page);
 
         // CSS Position 4 §top-layer: modal dialogs, open popovers, and their ::backdrops paint
-        // above every ordinary stacking context, after the whole tree. A no-op unless a fragment
-        // carries a top-layer order (bridge-marked); see PaintTopLayer.
-        PaintTopLayer(root, items, propagatedFrom, viewport);
+        // above every ordinary stacking context, after the whole tree. There are none unless a
+        // fragment carries a top-layer order (bridge-marked).
+        foreach (var layer in plan.TopLayer)
+            PaintLayer(layer, items, page);
+
         return new DisplayList { Items = items };
     }
 
