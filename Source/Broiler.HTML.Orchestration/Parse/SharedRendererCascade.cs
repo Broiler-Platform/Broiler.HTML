@@ -39,10 +39,11 @@ internal static class SharedRendererCascade
             return null;
 
         var engine = new Broiler.CSS.Dom.CssStyleEngine(stateProvider);
+        engine.SetInlineStyleSource(static element => OverflowDirections.Expand(element.GetAttribute("style")));
         if (styleSet.UserAgentStyleSheet.Rules.Count > 0)
-            engine.AddStyleSheet(styleSet.UserAgentStyleSheet, CSS.Dom.CssOrigin.UserAgent);
+            engine.AddStyleSheet(OverflowDirections.Expand(styleSet.UserAgentStyleSheet), CSS.Dom.CssOrigin.UserAgent);
         if (styleSet.AuthorStyleSheet.Rules.Count > 0)
-            engine.AddStyleSheet(styleSet.AuthorStyleSheet, CSS.Dom.CssOrigin.Author);
+            engine.AddStyleSheet(OverflowDirections.Expand(styleSet.AuthorStyleSheet), CSS.Dom.CssOrigin.Author);
 
         engine.UpdateEnvironment(new Broiler.CSS.Dom.CssEnvironment(viewportWidth, viewportHeight));
         return engine;
@@ -117,6 +118,7 @@ internal static class SharedRendererCascade
         }
 
         IndividualTransforms.Apply(box, style);
+        OverflowDirections.Apply(box, style);
     }
 
     /// <summary>Finds the canonical <see cref="Broiler.Dom.DomDocument"/> behind a box tree, if any.</summary>

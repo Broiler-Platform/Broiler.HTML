@@ -1,13 +1,99 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using Broiler.CSS;
+using Broiler.HTML.Orchestration.IR;
 using Broiler.Layout;
 using Broiler.Layout.Engine;
 
 namespace Broiler.HTML.Orchestration.Parse;
 
-/// <summary>What boxes do with content that overflows them.</summary>
+/// <summary>
+/// What boxes do with content that overflows them: <c>overflow</c>, <c>overflow-x</c> and <c>overflow-y</c> (CSS Overflow 3
+/// §3.1). The style engine takes these for three properties without any connection, and layout has one value for both
+/// directions.
+/// </summary>
 internal static class OverflowDirections
 {
-    private const string Visible = "visible";
+    private const string Across = "overflow-x", Down = "overflow-y", Visible = "visible", Clip = "clip";
+
+    private static readonly ConditionalWeakTable<CssStyleSheet, CssStyleSheet> Expanded = [];
+
+    /// <summary>The boxes that clip in one direction only, and which one that is.</summary>
+    /// <remarks><see cref="CssBox"/> has no place for this. One there would be cleaner.</remarks>
+    private static readonly ConditionalWeakTable<CssBox, string> ClippedOneWay = [];
+
+    /// <summary>
+    /// A style sheet in which every <c>overflow</c> is written as its two directions. So the cascade can weigh a rule for
+    /// one of them against a rule for both.
+    /// </summary>
+    public static CssStyleSheet Expand(CssStyleSheet sheet) => Expanded.GetValue(
+        sheet, static sheet => Expand(sheet.Rules) is { } rules ? new CssStyleSheet(rules, sheet.Diagnostics) : sheet);
+
+    /// <summary>The same for the declarations in a <c>style</c> attribute.</summary>
+    public static string? Expand(string? attribute) =>
+        attribute?.Contains("overflow", StringComparison.OrdinalIgnoreCase) == true && Expand(new CssParser().ParseDeclarations(attribute)) is { } block
+            ? string.Join(';', block.Declarations.Select(static declaration =>
+                $"{declaration.Name}:{declaration.Value.Text}{(declaration.Important ? "!important" : "")}"))
+            : attribute;
+
+    /// <summary>What a box does sideways and downwards.</summary>
+    /// <param name="overflow">What it does as far as layout knows, which is the same in both directions.</param>
+    public static (string Across, string Down) Of(CssBox box, string overflow) =>
+        ClippedOneWay.TryGetValue(box, out string? direction)
+            ? (direction == Across ? Clip : Visible, direction == Down ? Clip : Visible)
+            : (overflow, overflow);
+
+    /// <summary>Gives a box the overflow of its <paramref name="style"/>.</summary>
+    public static void Apply(CssBox box, IReadOnlyDictionary<string, string> style)
+    {
+        style.TryGetValue("overflow", out string? both);
+        if (both is null && !style.ContainsKey(Across) && !style.ContainsKey(Down))
+            return;
+
+        // The body's is that of the window, unless the root element has one of its own.
+        if (IsElement(box, "body") && box.ParentBox is { Overflow: Visible } root && IsElement(root, "html")
+            && root.Boxes.Find(static child => IsElement(child, "body")) == box)
+        {
+            return;
+        }
+
+        // A shorthand has two values, or one for both directions.
+        string x = ValueOf(Across, 0), y = ValueOf(Down, ^1);
+
+        // A box that can be scrolled in one direction clips in the other one, too.
+        bool scrolls = x is not (Visible or Clip) || y is not (Visible or Clip);
+        if (scrolls)
+            (x, y) = (Scrolled(x), Scrolled(y));
+
+        if (IsElement(box, "html"))
+        {
+            // It is the window that clips then, whatever it says. Layout knows that of "hidden".
+            box.Overflow = x == Visible && y == Visible ? Visible : CssConstants.Hidden;
+            return;
+        }
+
+        if (scrolls || x == y)
+        {
+            // What matters to us is how a box scrolls downwards (see PaintPlan).
+            box.Overflow = y;
+        }
+        else
+        {
+            // It is like any other to layout.
+            box.Overflow = Visible;
+            ClippedOneWay.AddOrUpdate(box, x == Clip ? Across : Down);
+        }
+
+        string ValueOf(string direction, Index which)
+        {
+            var values = PaintWalker.SplitOnTopLevelSpaces((style.GetValueOrDefault(direction) ?? both)?.ToLowerInvariant() ?? "");
+            return values.Count is 1 or 2 && values[which] is "hidden" or "auto" or "scroll" or Clip ? values[which] : Visible;
+        }
+
+        static string Scrolled(string value) => value switch { Visible => CssConstants.Auto, Clip => CssConstants.Hidden, _ => value };
+    }
 
     /// <summary>
     /// Lays out a page. If layout knew of an item of a grid that it clips, it would put all items below each other in most
@@ -41,6 +127,8 @@ internal static class OverflowDirections
         }
     }
 
+    private static bool IsElement(CssBox box, string name) => box.HtmlTag?.Name.Equals(name, StringComparison.OrdinalIgnoreCase) == true;
+
     /// <summary>The box that a box is an item of, if it is in the flow.</summary>
     private static CssBox? ContainerOf(CssBox box)
     {
@@ -52,5 +140,38 @@ internal static class OverflowDirections
             parent = parent.ParentBox;
 
         return parent;
+    }
+
+    private static List<CssRule>? Expand(IReadOnlyList<CssRule> rules)
+    {
+        List<CssRule>? changed = null;
+        for (int i = 0; i < rules.Count; i++)
+        {
+            CssRule? rule = rules[i] switch
+            {
+                CssStyleRule style when Expand(style.Declarations) is { } declarations => new CssStyleRule(style.Selectors, declarations, style.Range),
+                CssAtRule group when Expand(group.Rules) is { } inside => new CssAtRule(group.Name, group.Prelude, group.BlockText, group.Declarations, inside, group.Range),
+                _ => null,
+            };
+            if (rule is not null)
+                (changed ??= [.. rules])[i] = rule;
+        }
+
+        return changed;
+    }
+
+    private static CssDeclarationBlock? Expand(CssDeclarationBlock block)
+    {
+        bool hasShorthand = false;
+        foreach (var declaration in block.Declarations)
+            hasShorthand |= IsShorthand(declaration);
+        if (!hasShorthand)
+            return null;
+
+        return new CssDeclarationBlock(block.Declarations.SelectMany<CssDeclaration, CssDeclaration>(static declaration => IsShorthand(declaration)
+            ? [new(Across, declaration.Value, declaration.Important), new(Down, declaration.Value, declaration.Important)]
+            : [declaration]));
+
+        static bool IsShorthand(CssDeclaration declaration) => declaration.Name.Equals("overflow", StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -688,6 +688,7 @@ internal sealed class LayoutTreeBuilder
         }
 
         IndividualTransforms.Apply(pseudoBox, properties);
+        OverflowDirections.Apply(pseudoBox, properties);
 
         // A floated pseudo-element is block-level, as a floated element is (CSS2.1 §9.7); left
         // inline, a floated ::after with text laid out no content and painted nothing.

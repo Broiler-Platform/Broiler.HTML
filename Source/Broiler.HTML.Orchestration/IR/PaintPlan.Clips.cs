@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Broiler.HTML.Orchestration.Parse;
 using Broiler.Layout.Engine;
 using Broiler.Layout.IR;
 
@@ -9,7 +10,7 @@ namespace Broiler.HTML.Orchestration.IR;
 // Which boxes clip what is in them, and where. Split out of PaintPlan.cs for size.
 internal sealed partial class PaintPlan
 {
-    /// <summary>Beyond the end of any page.</summary>
+    /// <summary>Beyond the end of any page. A box that clips in one direction only shows that much in the other one.</summary>
     private const float Far = 1_000_000f;
 
     /// <summary>Where the window ends when nothing is scrolled, if it has a height.</summary>
@@ -23,7 +24,7 @@ internal sealed partial class PaintPlan
     public static bool HidesSideways(CssBox box, bool hasWidth = false)
     {
         hasWidth |= HasOwnWidth(box);
-        if (hasWidth && Clips(box.Overflow))
+        if (hasWidth && Clips(OverflowDirections.Of(box, box.Overflow).Across))
             return true;
 
         foreach (var child in box.Boxes)
@@ -60,21 +61,26 @@ internal sealed partial class PaintPlan
             return null;
 
         var style = fragment.Style;
-        if (!Clips(style.Overflow) && !ContainsPaint(style.Contain))
+        var (across, down) = OverflowDirections.Of(box, style.Overflow);
+        bool isContained = ContainsPaint(style.Contain), clipsAcross = isContained || Clips(across), clipsDown = isContained || Clips(down);
+        if (!clipsAcross && !clipsDown)
             return null;
 
         var (bounds, border) = (fragment.Bounds, fragment.Border);
         var rect = RectangleF.FromLTRB(
             bounds.Left + (float)border.Left, bounds.Top + (float)border.Top, bounds.Right - (float)border.Right, bounds.Bottom - (float)border.Bottom);
-        if (style.OverflowClipMargin > 0 && !Scrolls(style.Overflow))
+        if (style.OverflowClipMargin > 0 && !Scrolls(across) && !Scrolls(down))
             rect.Inflate((float)style.OverflowClipMargin, (float)style.OverflowClipMargin);
 
-        if (!hasWidth)
+        if (!clipsDown)
+            rect = rect with { Y = -Far, Height = 2 * Far };
+
+        if (!clipsAcross || !hasWidth)
             rect = rect with { X = -Far, Width = 2 * Far };
 
         // Many pages are a frame as high as the window, in which a box scrolls. Where that ends with the window, nobody can
         // see whether it clips. So it does not, and one who can only scroll the page gets to the rest of it.
-        if (style.Overflow is "auto" or "scroll" && _windowEnd is { } end && Math.Abs(rect.Bottom - end) < 0.5f)
+        if (down is "auto" or "scroll" && _windowEnd is { } end && Math.Abs(rect.Bottom - end) < 0.5f)
             rect.Height = Far;
 
         return rect;

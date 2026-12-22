@@ -1,19 +1,47 @@
 using System.Drawing;
+using Broiler.CSS;
+using Broiler.Dom.Html;
 using Broiler.Graphics.Color;
+using Broiler.HTML.Core;
 using Broiler.HTML.Image;
 using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Tests;
 
 /// <summary>
-/// Menus, tables and panes that scroll: what a box hides of the content that overflows it (CSS Overflow 3 §3.1), and what
-/// that does to the page around it. What these pages show is what Chromium shows, apart from its scrollbars.
+/// Menus, code blocks, tables and panes that scroll: what a box hides of the content that overflows it, with
+/// <c>overflow</c>, <c>overflow-x</c> and <c>overflow-y</c> (CSS Overflow 3 §3.1), and what that does to the page around it.
 /// </summary>
+/// <remarks>
+/// <c>overflow-x</c> and <c>overflow-y</c> did nothing, and neither did <c>overflow</c> with two values. The entries of a long
+/// menu ran out below it. What these pages show is what Chromium shows, apart from its scrollbars.
+/// </remarks>
 public sealed class OverflowTests
 {
     private const int Width = 200, Height = 100;
 
+    /// <summary>A box of 60 by 30 pixels whose content sticks out of it by 10, 20 and 30 pixels at its sides.</summary>
+    private const string Content = "<div style=\"position:relative;left:-10px;top:-10px;width:90px;height:70px;background:#c33\"></div>";
+
+    private const string Box = "margin:20px 0 0 30px;width:60px;height:30px;background:#ddd";
+
     private static readonly BColor Red = BColor.FromArgb(255, 204, 51, 51);
+
+    /// <summary>What of the content is to be seen when the box clips in these directions.</summary>
+    private static Rectangle Seen(string clips) => clips switch
+    {
+        "both" => new(30, 20, 60, 30),
+        "across" => new(30, 10, 60, 70),
+        "down" => new(20, 20, 90, 30),
+        _ => new(20, 10, 90, 70),
+    };
+
+    private static void AssertClips(string page, string clips)
+    {
+        using var painted = TestContent.Paint(page, Width, Height);
+        Assert.Equal(Seen(clips), PlaceOf(Red, painted));
+        WindowPaint.AssertLikeAnImage(page);
+    }
 
     /// <summary>The rectangle that has this colour, which must fill it.</summary>
     private static Rectangle PlaceOf(BColor colour, BBitmap picture)
@@ -26,6 +54,172 @@ public sealed class OverflowTests
         Assert.Equal(place.Width * place.Height, points.Count);
         return place;
     }
+
+    [Theory]
+    [InlineData("overflow-y:auto", "both")]
+    [InlineData("overflow-y:hidden", "both")]
+    [InlineData("overflow-y:scroll", "both")]
+    [InlineData("overflow-x:auto", "both")]
+    [InlineData("overflow-x:hidden", "both")]
+    [InlineData("overflow-x:scroll", "both")]
+    [InlineData("overflow:hidden auto", "both")]
+    [InlineData("overflow:auto hidden", "both")]
+    [InlineData("overflow:hidden visible", "both")]
+    [InlineData("overflow:visible hidden", "both")]
+    [InlineData("overflow:clip auto", "both")]
+    [InlineData("overflow:auto clip", "both")]
+    [InlineData("overflow:clip clip", "both")]
+    [InlineData("overflow-x:clip;overflow-y:hidden", "both")]
+    [InlineData("overflow-x:clip", "across")]
+    [InlineData("overflow-y:clip", "down")]
+    [InlineData("overflow:clip visible", "across")]
+    [InlineData("overflow:visible clip", "down")]
+    [InlineData("overflow:visible visible", "neither")]
+
+    // The later one counts, also if one of them is for both directions and the other is not.
+    [InlineData("overflow:hidden;overflow-y:visible", "both")]
+    [InlineData("overflow:clip;overflow-y:visible", "across")]
+    [InlineData("overflow-y:auto;overflow:visible", "neither")]
+    [InlineData("overflow-y:auto;overflow:clip visible", "across")]
+    [InlineData("overflow:visible!important;overflow-y:auto", "neither")]
+    [InlineData("overflow-y:auto!important;overflow:visible", "both")]
+
+    // It can be written in other ways, or make no sense.
+    [InlineData("OVERFLOW-Y:AUTO", "both")]
+    [InlineData("--o:hidden auto;overflow:var(--o)", "both")]
+    [InlineData("--o:auto;overflow-y:var(--o)", "both")]
+    [InlineData("overflow-y:var(--none,auto)", "both")]
+    [InlineData("/* x */overflow/**/:hidden auto", "both")]
+    [InlineData("font-family:'a;overflow:visible';overflow:hidden", "both")]
+    [InlineData("--o:sometimes;overflow-y:var(--o)", "neither")]
+    [InlineData("overflow:auto auto auto", "neither")]
+    [InlineData("overflow-y:auto;overflow-y:initial", "neither")]
+    public void It_Clips_In_These_Directions(string declarations, string clips) =>
+        AssertClips($"<div style=\"{Box};{declarations}\">{Content}</div>", clips);
+
+    [Theory]
+    [InlineData(".a{overflow-y:auto}.b{overflow:visible}", "neither")]
+    [InlineData(".b{overflow:visible}.a{overflow-y:auto}", "both")]
+    [InlineData(".a.b{overflow:visible}.a{overflow-y:auto}", "neither")]
+    [InlineData(".a{overflow:visible!important}.a.b{overflow-y:auto}", "neither")]
+    [InlineData(".a{overflow-y:auto}@media (min-width:1px){.a{overflow:visible}}", "neither")]
+    [InlineData(".a{overflow:visible}@media (min-width:1px){.a{overflow-y:auto}}", "both")]
+    [InlineData("@supports (display:grid){@media all{.a{overflow:hidden auto}}}", "both")]
+    [InlineData("@layer one,two;@layer two{.a{overflow:visible}}@layer one{.a{overflow-y:auto}}", "neither")]
+    [InlineData(".a{&.b{overflow:visible clip}}", "down")]
+    public void Rules_For_One_Direction_And_For_Both_Compete(string rules, string clips)
+    {
+        AssertClips($"<style>{rules}</style><div class=\"a b\" style=\"{Box}\">{Content}</div>", clips);
+
+        // The style attribute counts for more than all of them.
+        AssertClips($"<style>{rules.Replace("!important", "", StringComparison.Ordinal)}</style><div class=\"a b\" style=\"{Box};overflow:visible\">{Content}</div>", "neither");
+    }
+
+    /// <summary>A style sheet that stands in for the browser's own is no different.</summary>
+    [Fact]
+    public void Rules_Of_The_User_Agent_Compete_Too()
+    {
+        using var container = TestContent.Container();
+        container.MaxSize = new SizeF(Width, Height);
+        container.SetHtmlWithStyleSet(
+            $"<!DOCTYPE html><body style=\"margin:0\"><div style=\"{Box}\">{Content}</div>",
+            new HtmlStyleSet(userAgentStyleSheet: new CssParser().ParseStyleSheet("html,body,div{display:block}div{overflow-y:auto}div{overflow:visible}")));
+        container.PerformLayout();
+        using var painted = new BBitmap(Width, Height);
+        container.PerformPaint(painted, new RectangleF(0, 0, Width, Height));
+
+        Assert.Equal(Seen("neither"), PlaceOf(Red, painted));
+    }
+
+    /// <summary>A box may show some of what it clips, but not one that scrolls.</summary>
+    [Theory]
+    [InlineData("overflow:clip", 25, 15, 70, 40)]
+    [InlineData("overflow-x:clip", 25, 10, 70, 70)]
+    [InlineData("overflow-y:clip", 20, 15, 90, 40)]
+    [InlineData("overflow-x:hidden", 30, 20, 60, 30)]
+    public void A_Margin_Moves_The_Edge(string declarations, int x, int y, int width, int height)
+    {
+        using var painted = TestContent.Paint($"<div style=\"{Box};overflow-clip-margin:5px;{declarations}\">{Content}</div>", Width, Height);
+
+        Assert.Equal(new Rectangle(x, y, width, height), PlaceOf(Red, painted));
+    }
+
+    [Fact]
+    public void It_Can_Be_Inherited()
+    {
+        AssertClips($"<div style=\"overflow-y:hidden;height:{Height}px\"><div style=\"{Box};overflow:inherit\">{Content}</div></div>", "both");
+        AssertClips($"<div style=\"overflow-x:clip;width:{Width}px\"><div style=\"{Box};overflow-x:inherit\">{Content}</div></div>", "across");
+    }
+
+    /// <summary>Generated content is clipped like any other.</summary>
+    [Fact]
+    public void A_Pseudo_Element_Clips_Too()
+    {
+        const string Style = "display:block;width:60px;white-space:nowrap;overflow-x:hidden;background:#fd6";
+
+        using var generated = TestContent.Paint($"<style>p::before{{content:'Some rather long words';{Style}}}</style><p></p>", Width, Height);
+        using var written = TestContent.Paint($"<p><span style=\"{Style}\">Some rather long words</span></p>", Width, Height);
+
+        TestContent.AssertSame(written, generated);
+    }
+
+    /// <summary>
+    /// What the root element says holds for the window, and so does what the body says unless the root element says something
+    /// itself (CSS Overflow 3 §3.3). Only then does the body clip like any other box.
+    /// </summary>
+    [Theory]
+    [InlineData("html{overflow-x:hidden}", "neither")]
+    [InlineData("html{overflow:scroll}", "neither")]
+    [InlineData("body{overflow:hidden}", "neither")]
+    [InlineData("body{overflow-x:hidden}", "neither")]
+    [InlineData("body{overflow-x:clip}", "neither")]
+    [InlineData("html{display:grid}body{overflow:hidden}", "neither")]
+    [InlineData("html,body{overflow-x:hidden}", "both")]
+    [InlineData("html{overflow-y:scroll}body{overflow-x:hidden}", "both")]
+    [InlineData("html{overflow:clip visible}body{overflow-y:auto}", "both")]
+    [InlineData("html,body{overflow-x:clip}", "across")]
+    public void The_Overflow_Of_The_Body_Goes_To_The_Window(string rules, string clips)
+    {
+        using var container = TestContent.Container();
+        container.MaxSize = new SizeF(Width, Height);
+        Assert.Empty(TestContent.Render(container, $"<!DOCTYPE html><html><head><style>{rules}</style></head><body style=\"{Box}\">{Content}</body></html>", "https://example.test/"));
+        using var painted = new BBitmap(Width, Height);
+        container.PerformPaint(painted, new RectangleF(0, 0, Width, Height));
+
+        Assert.Equal(Seen(clips), PlaceOf(Red, painted));
+    }
+
+    /// <summary>Scripts can add a second body, whose overflow is its own.</summary>
+    [Fact]
+    public void Only_The_First_Body_Speaks_For_The_Window()
+    {
+        var document = HtmlDocumentParser.ParseDocument("<!DOCTYPE html><html><head></head><body style=\"margin:0\"></body></html>").Document;
+        var second = document.CreateElement("body");
+        second.SetAttribute("style", $"{Box};overflow:hidden");
+        var content = document.CreateElement("div");
+        content.SetAttribute("style", "width:90px;height:70px;background:#c33");
+        second.AppendChild(content);
+        document.DocumentElement!.AppendChild(second);
+
+        using var container = TestContent.Container();
+        container.MaxSize = new SizeF(Width, Height);
+        container.SetDocumentWithStyleSet(document);
+        container.PerformLayout();
+        using var painted = new BBitmap(Width, Height);
+        container.PerformPaint(painted, new RectangleF(0, 0, Width, Height));
+
+        Assert.Equal(Seen("both"), PlaceOf(Red, painted));
+    }
+
+    /// <summary>A box that scrolls lays out its content by itself, and one that only clips does not.</summary>
+    [Theory]
+    [InlineData("overflow-x:hidden", 60)]
+    [InlineData("overflow-y:auto", 60)]
+    [InlineData("overflow-x:clip", 20)]
+    [InlineData("--o:sometimes;overflow-y:var(--o)", 20)]
+    [InlineData("", 20)]
+    public void Margins_Stay_In_A_Box_That_Scrolls(string declarations, float height) =>
+        Assert.Equal(height, PlaceIn($"<div id=\"a\" style=\"{declarations}\"><div style=\"margin:20px 0;height:20px\"></div></div>", "a").Height);
 
     private static RectangleF PlaceIn(string body, string id)
     {
@@ -40,6 +234,9 @@ public sealed class OverflowTests
     [Theory]
     [InlineData("overflow:hidden")]
     [InlineData("overflow:clip")]
+    [InlineData("overflow-x:auto")]
+    [InlineData("overflow-y:auto")]
+    [InlineData("overflow-y:clip")]
     [InlineData("overflow:hidden", "contents")]
     [InlineData("overflow:hidden", null, "inline-grid")]
     [InlineData("")]
@@ -72,10 +269,14 @@ public sealed class OverflowTests
     /// and an image that ends with the page had an empty end.
     /// </summary>
     [Theory]
+    [InlineData("<div style=\"height:60px;overflow-y:auto\">TALL</div>", 0, 200, 60)]
     [InlineData("<div style=\"height:60px;overflow:hidden\">TALL</div>", 0, 200, 60)]
     [InlineData("<div style=\"height:0;overflow:hidden\">TALL</div>", 0, 200, 0)]
+    [InlineData("<div style=\"height:60px;overflow-y:clip\">TALL</div>", 0, 200, 60)]
+    [InlineData("<div style=\"height:60px;overflow-x:clip\">TALL</div>", 0, 200, 600)]
     [InlineData("<div style=\"height:60px;overflow:auto\">TALL</div><div style=\"margin-top:10px;height:20px\"></div>", 0, 200, 90)]
     [InlineData("<div style=\"height:60px;overflow:auto\">TALL</div><div style=\"position:absolute;top:100px;width:10px;height:20px\"></div>", 0, 200, 120)]
+    [InlineData("<div style=\"overflow-x:auto\">WIDE</div>", 0, 200, 20)]
     [InlineData("<div style=\"width:80px;overflow:auto\">WIDE</div>WIDE", 0, 600, 40)]
 
     // A box that contains no menu does not hide it, and one that is moved does not take what it hides along.
@@ -93,15 +294,18 @@ public sealed class OverflowTests
 
     /// <summary>An image is as wide as what shows, too, if nothing says how wide it should be.</summary>
     [Theory]
+    [InlineData("<div style=\"width:80px;overflow-x:auto\">WIDE</div>", 80, 20)]
     [InlineData("<div style=\"width:80px;overflow:hidden\">WIDE</div>", 80, 20)]
     [InlineData("<div style=\"width:80px\"><div style=\"overflow:auto\">WIDE</div></div>", 80, 20)]
     [InlineData("<div style=\"max-width:80px;overflow:hidden\">WIDE</div>", 80, 20)]
+    [InlineData("<div style=\"width:80px;overflow-y:clip\">WIDE</div>", 600, 20)]
     [InlineData("<div style=\"float:right;width:30px;height:20px\"></div><div style=\"width:80px;overflow:hidden\">WIDE</div>", 80, 40)]
     [InlineData("<div style=\"overflow:auto\">WIDE</div>", 600, 20)]
     [InlineData("<div style=\"height:50px\"></div>", 0, 50)]
     [InlineData("<div style=\"overflow:hidden\"><div style=\"float:left;width:80px;height:20px\"></div></div>", 80, 20)]
     [InlineData("<div style=\"width:30px;overflow:hidden\">WIDE</div><div style=\"overflow:hidden\"><div style=\"float:left;width:80px;height:20px\"></div></div>", 80, 40)]
     [InlineData("<div style=\"display:grid;width:160px;grid-template-columns:80px 80px\"><div style=\"height:20px;overflow:hidden\"></div><div style=\"height:20px\"></div></div>", 160, 20)]
+    [InlineData("<div style=\"width:30px;height:20px;overflow-x:auto;font:16px/20px sans-serif\">Donaudampfschifffahrt</div>", 30, 20)]
     public void An_Image_Is_As_Wide_As_What_Shows(string body, float width, float height) =>
         Assert.Equal(new SizeF(width, height), SizeOf(body, SizeF.Empty));
 
@@ -119,9 +323,12 @@ public sealed class OverflowTests
     /// </summary>
     [Theory]
     [InlineData("<div style=\"height:100vh;overflow:auto\">TALL</div>", 600)]
+    [InlineData("<div style=\"height:100vh;overflow-y:auto\">TALL</div>", 600)]
+    [InlineData("<div style=\"height:100vh;overflow:hidden auto\">TALL</div>", 600)]
     [InlineData("<div style=\"display:flex;flex-direction:column;height:100vh\"><div style=\"height:20px\"></div><div style=\"flex:1;overflow:auto\">TALL</div></div>", 620)]
     [InlineData("<div style=\"height:90px;overflow:auto\">TALL</div>", 90)]
     [InlineData("<div style=\"height:100vh;overflow:hidden\">TALL</div>", 100)]
+    [InlineData("<div style=\"height:100vh;overflow:auto hidden\">TALL</div>", 100)]
     public void A_Box_That_Ends_With_The_Window_Goes_On(string body, float height)
     {
         body = body.Replace("TALL", Tall, StringComparison.Ordinal);
@@ -141,6 +348,22 @@ public sealed class OverflowTests
         Assert.Empty(TestContent.Render(container, $"<!DOCTYPE html><body style=\"margin:0\"><div style=\"height:100vh;overflow:auto\">{Tall}</div>", "https://example.test/"));
 
         Assert.Equal(new SizeF(Width, 600), container.ActualSize);
+    }
+
+    /// <summary>Nobody can click what is not there.</summary>
+    [Theory]
+    [InlineData("overflow-y:auto", null)]
+    [InlineData("overflow:hidden auto", null)]
+    [InlineData("overflow-y:clip", null)]
+    [InlineData("overflow-x:clip", "https://example.test/x")]
+    [InlineData("", "https://example.test/x")]
+    public void A_Link_That_Is_Hidden_Is_Not_Found(string declarations, string? link)
+    {
+        using var container = TiledPaint.Lay(
+            $"<div style=\"width:60px;height:30px;{declarations}\"><a href=\"https://example.test/x\" style=\"display:block;width:50px;height:80px\">x</a></div>", Width, Height);
+
+        Assert.Equal("https://example.test/x", container.GetLinkAt(new PointF(20, 20)));
+        Assert.Equal(link, container.GetLinkAt(new PointF(20, 50)));
     }
 
     /// <summary>
