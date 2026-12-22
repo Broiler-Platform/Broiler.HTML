@@ -6,12 +6,13 @@ using Broiler.Media.Image;
 namespace Broiler.HTML.Tests;
 
 /// <summary>
-/// Where a background lies in a box that a transform moves or scales.
+/// Where a background lies in a box that is not simply one rectangle where layout put it: an inline box broken
+/// over several lines, and a box that a transform moves or scales.
 /// </summary>
 /// <remarks>
-/// A background that repeats, which is what they do by default, kept its own size in a scaled box, so a gradient
-/// ended early and began again. What a transform or the zoom of the page brought into view from beyond the page's
-/// edge had no picture or gradient.
+/// A broken inline box started its background afresh on every line. A background that repeats, which is what
+/// they do by default, kept its own size in a scaled box, so a gradient ended early and began again. What a
+/// transform or the zoom of the page brought into view from beyond the page's edge had no picture or gradient.
 /// </remarks>
 public sealed class BackgroundPlacementTests
 {
@@ -29,6 +30,42 @@ public sealed class BackgroundPlacementTests
     ];
 
     public static TheoryData<string> RepeatedBackgrounds => new(Repeated);
+
+    public static TheoryData<string> Backgrounds => new(
+        [.. Repeated, "linear-gradient(90deg,red,blue) no-repeat right / 70px 20px", $"url({Picture()}) no-repeat 65px 3px"]);
+
+    /// <summary>
+    /// The background of a broken box is the one it would have in one piece (<c>box-decoration-break: slice</c>),
+    /// each line showing its part of it. From right to left, the first line has the right end.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Backgrounds))]
+    public void It_Runs_On_From_Line_To_Line(string background)
+    {
+        foreach (string direction in new[] { "ltr", "rtl" })
+        {
+            using var whole = Paint(Box(180));
+            using var broken = Paint(Box(60));
+
+            for (int line = 0; line < 3; line++)
+            {
+                int from = direction == "ltr" ? line * 60 : 120 - (line * 60);
+                for (int y = 0; y < 30; y++)
+                {
+                    for (int x = 0; x < 60; x++)
+                    {
+                        BColor expected = whole.GetPixel(from + x, y), actual = broken.GetPixel(x, (line * 30) + y);
+                        Assert.True(expected == actual, $"{direction}, line {line}: ({x}, {y}) is {actual} instead of {expected}.");
+                    }
+                }
+            }
+
+            // Three pieces of 60 by 30 pixels, which sit on one line or on three.
+            string Box(int width) =>
+                $"<div style=\"width:{width}px;direction:{direction};font-size:0;line-height:0\"><span style=\"background:{background}\">" +
+                string.Join("<wbr>", Enumerable.Repeat("<i style=\"display:inline-block;width:60px;height:30px;vertical-align:top\"></i>", 3)) + "</span></div>";
+        }
+    }
 
     /// <summary>
     /// What a transform scales, it scales with its background: every pixel becomes a block of them. One that does

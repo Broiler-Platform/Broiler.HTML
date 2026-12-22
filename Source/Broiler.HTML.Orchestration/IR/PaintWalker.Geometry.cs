@@ -29,6 +29,30 @@ internal static partial class PaintWalker
     }
 
     /// <summary>
+    /// The rectangles to paint a fragment's background in, each with the one the background is placed in. The two
+    /// differ for an inline box broken over several lines, whose background runs on from line to line as though
+    /// its parts lay side by side on one (CSS Fragmentation 3, <c>box-decoration-break: slice</c>).
+    /// </summary>
+    private static IEnumerable<(RectangleF Part, RectangleF Unbroken)> GetPaintParts(Fragment fragment)
+    {
+        var parts = GetPaintRects(fragment);
+        float width = 0f;
+        foreach (var part in parts)
+            width += part.Width;
+
+        bool isRtl = string.Equals(fragment.Style.Direction, "rtl", StringComparison.OrdinalIgnoreCase);
+        float toTheLeft = isRtl ? width : 0f;
+        foreach (var part in parts)
+        {
+            if (isRtl)
+                toTheLeft -= part.Width;
+            yield return (part, new RectangleF(part.X - toTheLeft, part.Y, width, part.Height));
+            if (!isRtl)
+                toTheLeft += part.Width;
+        }
+    }
+
+    /// <summary>
     /// Where a fieldset with a rendered legend draws its border and background: the border box
     /// from the block-start border down, that border centred on the legend's border box, and the
     /// span of it the legend interrupts.

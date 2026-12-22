@@ -146,11 +146,7 @@ internal static partial class PaintWalker
         var clips = SplitOnTopLevelCommas(fragment.Style.BackgroundClip ?? "border-box");
         var layerHandles = NormalizeBackgroundImageHandles(fragment.BackgroundImageHandle, backgroundLayers.Count);
 
-        // Use GetPaintRects to handle inline elements (which may have zero
-        // Size but non-empty InlineRects from per-line-box layout).
-        var rects = GetPaintRects(fragment);
-
-        foreach (var bounds in rects)
+        foreach (var (bounds, unbroken) in GetPaintParts(fragment))
         {
             if (bounds.Width <= 0 || bounds.Height <= 0)
                 continue;
@@ -168,6 +164,7 @@ internal static partial class PaintWalker
                 EmitBackgroundImageLayer(
                     fragment,
                     bounds,
+                    unbroken,
                     layerHandles[i],
                     repeats.Count > 0 ? repeats[i % repeats.Count].Trim() : "repeat",
                     attachments.Count > 0 ? attachments[i % attachments.Count].Trim() : "scroll",
@@ -184,6 +181,7 @@ internal static partial class PaintWalker
     private static void EmitBackgroundImageLayer(
         Fragment fragment,
         RectangleF bounds,
+        RectangleF unbroken,
         object? imageHandle,
         string repeat,
         string attachment,
@@ -202,7 +200,7 @@ internal static partial class PaintWalker
         if (clipRect.Width <= 0 || clipRect.Height <= 0)
             return;
 
-        var originRect = GetBackgroundPositioningAreaRect(bounds, fragment, origin);
+        var originRect = GetBackgroundPositioningAreaRect(unbroken, fragment, origin);
         bool isFixed = attachment == "fixed"
             && viewport.Width > 0
             && viewport.Height > 0
@@ -282,8 +280,7 @@ internal static partial class PaintWalker
     /// </summary>
     private static void EmitElementGradientLayers(Fragment fragment, List<DisplayItem> items, RectangleF viewport)
     {
-        var rects = GetPaintRects(fragment);
-        foreach (var bounds in rects)
+        foreach (var (bounds, unbroken) in GetPaintParts(fragment))
         {
             if (bounds.Width <= 0 || bounds.Height <= 0)
                 continue;
@@ -293,7 +290,8 @@ internal static partial class PaintWalker
             if (imgRect.Width <= 0 || imgRect.Height <= 0)
                 continue;
 
-            EmitGradientLayers(fragment, imgRect, viewport.Width > 0 ? viewport : imgRect, items);
+            EmitGradientLayers(fragment, imgRect, viewport.Width > 0 ? viewport : imgRect, items,
+                scrollPositioningArea: GetBackgroundClipRect(unbroken, fragment, fragment.Style.BackgroundClip));
         }
     }
 
