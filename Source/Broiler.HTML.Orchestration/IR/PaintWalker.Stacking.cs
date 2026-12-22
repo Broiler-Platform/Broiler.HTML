@@ -245,9 +245,7 @@ internal static partial class PaintWalker
         // multiply and screen painted as normal. It stays inside the transform, from when no layer
         // could hold one: a rotated or skewed element, whose content is a layer already, therefore
         // still blends with nothing.
-        bool hasBlendMode = !isRoot
-            && !string.IsNullOrEmpty(style.MixBlendMode)
-            && !style.MixBlendMode.Equals("normal", StringComparison.OrdinalIgnoreCase);
+        bool hasBlendMode = !isRoot && IsBlended(fragment);
         if (hasBlendMode)
         {
             items.Add(new BlendModeItem { Bounds = bounds, Mode = style.MixBlendMode });
@@ -277,14 +275,12 @@ internal static partial class PaintWalker
             items.Add(new OpacityItem { Bounds = bounds, Opacity = fragmentOpacity });
         }
 
-        // CSS Compositing §2.2: isolation: isolate creates an isolation group.
-        // This prevents children's blend modes from bleeding through to the
-        // element's backdrop.  A layer with SrcOver (normal) blending achieves
-        // this.  Only needed when no explicit opacity or blend mode layer is
-        // already being created (those layers implicitly create isolation).
-        bool hasIsolation = !hasOpacity && !hasBlendMode
-            && !string.IsNullOrEmpty(style.Isolation)
-            && style.Isolation.Equals("isolate", StringComparison.OrdinalIgnoreCase);
+        // CSS Compositing §2.1.2: what blends in a stacking context does so with
+        // what is in it, and not with the element's backdrop.  A layer with
+        // SrcOver (normal) blending achieves this.  Only needed when no other
+        // layer is already being created.
+        bool hasIsolation = !isRoot && !hasOpacity && !hasFilter && !hasBlendMode
+            && layer?.Layers.Any(static inner => IsBlended(inner.Fragment)) == true;
         if (hasIsolation)
         {
             items.Add(new BlendModeItem { Bounds = bounds, Mode = "normal" });
@@ -437,6 +433,10 @@ internal static partial class PaintWalker
         if (hasTransform)
             items.Add(new RestoreTransformItem { Bounds = bounds });
     }
+
+    private static bool IsBlended(Fragment fragment) =>
+        !string.IsNullOrEmpty(fragment.Style.MixBlendMode)
+        && !fragment.Style.MixBlendMode.Equals("normal", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsInlineLevel(Fragment fragment) =>
         fragment.Style.Display is "inline" or "inline-block" or "inline-table" or "inline-flex" or "inline-grid";

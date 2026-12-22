@@ -187,6 +187,17 @@ public sealed class PositionedBoxTests
     [InlineData("width:100px;height:30px;background:#ddd;outline:4px solid #393;clip-path:inset(0)", "0 0 100 30 #ddd, 10 20 70 10 #c33")]
     public void An_Outline_Lies_Under_It(string style, string boxes) => AssertShows($"<div style=\"{style}\">{Menu}</div>", boxes);
 
+    /// <summary>What blends does so with its stacking context, and not with what lies below that.</summary>
+    [Theory]
+    [InlineData("position:relative;z-index:0")]
+    [InlineData("position:fixed")]
+    [InlineData("isolation:isolate")]
+    [InlineData("transform:translate(0)")]
+    [InlineData("will-change:transform")]
+    public void Blending_Ends_With_The_Stacking_Context(string style) => AssertShows(
+        Box("120x60", "#9cf") + $"<div style=\"position:absolute;left:0;top:0\"><div style=\"{style};left:0;top:0\">{Box("80x40", "#c33", "mix-blend-mode:multiply")}</div></div>",
+        "0 0 120 60 #9cf, 0 0 80 40 #c33");
+
     /// <summary>
     /// A fixed box stays in the window when the page is scrolled, with all that is in it. One in a box with a transform goes
     /// with that.
