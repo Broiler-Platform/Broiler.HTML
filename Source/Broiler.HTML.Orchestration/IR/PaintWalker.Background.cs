@@ -92,6 +92,7 @@ internal static partial class PaintWalker
     /// <remarks>The list is taken apart only if it has to be: a picture in it may be a data URL of a megabyte.</remarks>
     private static bool HasBackgroundImage(ComputedStyle style) =>
         !string.IsNullOrEmpty(style.BackgroundImage)
+        && !style.BackgroundImage.Equals("none", StringComparison.OrdinalIgnoreCase)
         && (!style.BackgroundImage.StartsWith("none", StringComparison.OrdinalIgnoreCase)
             || SplitOnTopLevelCommas(style.BackgroundImage).Exists(static image => !image.Trim().Equals("none", StringComparison.OrdinalIgnoreCase)));
 
@@ -107,8 +108,8 @@ internal static partial class PaintWalker
         style.ActualBackgroundColor.A > 0 ? style.ActualBackgroundColor : style.ActualBackgroundGradient;
 
     /// <summary>
-    /// The box that the colour of a background is clipped to: that of the image at the bottom (CSS Backgrounds 3
-    /// §3.11.2), be it <c>none</c>. Values for images that there are not have no meaning.
+    /// The box that the colour of a background is clipped to: that of the image at the bottom, be it <c>none</c>
+    /// (CSS Backgrounds 3 on <c>background-color</c>). Values for images that there are not have no meaning.
     /// </summary>
     private static string BackgroundColorClipOf(ComputedStyle style)
     {
@@ -139,12 +140,12 @@ internal static partial class PaintWalker
         var layers = BackgroundLayersOf(fragment).FindAll(layer => layer.IsClippedToText == throughText);
         bool blends = layers.Exists(static layer => layer.Blends);
         if (blends)
-            items.Add(new BlendModeItem { Bounds = fragment.Bounds, Mode = "normal" });
+            items.Add(new BlendModeItem { Bounds = BoundsOf(fragment), Mode = "normal" });
 
         EmitBackgroundColor(fragment, items, throughText);
         EmitBackgroundImages(fragment, layers, items, viewport);
         if (blends)
-            items.Add(new RestoreBlendModeItem { Bounds = fragment.Bounds });
+            items.Add(new RestoreBlendModeItem { Bounds = BoundsOf(fragment) });
     }
 
     private static void EmitBackgroundImages(Fragment fragment, List<BackgroundLayer> layers, List<DisplayItem> items, RectangleF viewport)
@@ -309,11 +310,7 @@ internal static partial class PaintWalker
         if (effectiveBackgroundClip.Equals("text", StringComparison.OrdinalIgnoreCase) != throughText)
             return;
 
-        // Determine the set of rectangles to paint: per-line rects for inline elements,
-        // or the single fragment bounds for block elements.
-        var rects = GetPaintRects(fragment);
-
-        foreach (var rect in rects)
+        foreach (var (rect, _) in GetPaintParts(fragment))
         {
             if (rect.Width <= 0 || rect.Height <= 0)
                 continue;

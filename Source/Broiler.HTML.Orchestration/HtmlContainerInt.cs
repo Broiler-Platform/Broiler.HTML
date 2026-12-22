@@ -1615,8 +1615,16 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         }
 
         // Build fragment tree after layout — consumed by PaintWalker during paint.
-        LatestFragmentTree = FragmentTreeBuilder.Build(Root);
+        LatestFragmentTree = BuildFragmentTree(Root);
         _selectionPaintDirty = false;
+    }
+
+    /// <summary>The fragments of the laid-out boxes, with what layout does not say about its tables.</summary>
+    private static Fragment BuildFragmentTree(CssBox root)
+    {
+        var tree = FragmentTreeBuilder.Build(root);
+        TableTrack.FindAll(root, tree);
+        return tree;
     }
 
     /// <summary>
@@ -1690,7 +1698,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         if (_selectionPaintDirty && Root is not null)
         {
             EstablishDocumentMode();
-            LatestFragmentTree = FragmentTreeBuilder.Build(Root);
+            LatestFragmentTree = BuildFragmentTree(Root);
             _selectionPaintDirty = false;
         }
 
