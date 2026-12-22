@@ -125,7 +125,8 @@ internal sealed class LayoutTreeBuilder
                 styleSet,
                 (int)viewport.Width,
                 (int)viewport.Height,
-                selectorState);
+                selectorState,
+                BodyColors.StyleSheetOf(root));
             _authorEngine = SharedRendererCascade.BuildAuthorEngine(
                 canonicalDocument,
                 styleSet,
@@ -218,7 +219,7 @@ internal sealed class LayoutTreeBuilder
         var viewport = container.ViewportSize;
         var document = FindNestedCanonicalDocument(nestedRoot);
         var selectorState = RendererSelectorState.For(container, document: null, baseUrl);
-        var engine = SharedRendererCascade.BuildEngine(document, styleSet, (int)viewport.Width, (int)viewport.Height, selectorState);
+        var engine = SharedRendererCascade.BuildEngine(document, styleSet, (int)viewport.Width, (int)viewport.Height, selectorState, BodyColors.StyleSheetOf(nestedRoot));
         var authorEngine = SharedRendererCascade.BuildAuthorEngine(document, styleSet, (int)viewport.Width, (int)viewport.Height, selectorState);
         if (engine != null)
             Broiler.Layout.Engine.CssStyleRecalc.Warm(nestedRoot, engine);
