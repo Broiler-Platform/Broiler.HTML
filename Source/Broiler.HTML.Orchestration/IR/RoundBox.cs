@@ -131,18 +131,54 @@ internal readonly record struct RoundBox(RectangleF Rect, SizeF TopLeft = defaul
     }
 
     /// <summary>
-    /// The first and the last pixel of a row between the round corners, which the box covers whole. The last lies before
-    /// the first if there are none.
+    /// The pixels of a row that the box covers, and those that it covers whole. A last one lies before the first if there are
+    /// none.
     /// </summary>
-    public (int First, int Last) WholeAt(int row)
-    {
-        float top = row + 0.5f - Rect.Top, bottom = Rect.Bottom - row - 0.5f;
-        if (top < 0f || bottom <= 0f)
-            return (0, -1);
+    public readonly record struct Row(int First, int FirstWhole, int LastWhole, int Last);
 
-        float left = Math.Max(top < TopLeft.Height ? TopLeft.Width : 0f, bottom < BottomLeft.Height ? BottomLeft.Width : 0f);
-        float right = Math.Max(top < TopRight.Height ? TopRight.Width : 0f, bottom < BottomRight.Height ? BottomRight.Width : 0f);
-        return ((int)MathF.Ceiling(Rect.Left + left - 0.5f), (int)MathF.Ceiling(Rect.Right - right - 0.5f) - 1);
+    /// <summary>What the box covers of a row. It is right for the pixels from one column to another, and no others.</summary>
+    public Row RowAt(int y, int from, int to)
+    {
+        float top = y + 0.5f - Rect.Top, bottom = Rect.Bottom - y - 0.5f;
+        if (top < 0f || bottom <= 0f)
+            return new Row(0, 0, -1, -1);
+
+        float left = Rect.Left, right = Rect.Right;
+        int first = (int)MathF.Ceiling(left - 0.5f), last = (int)MathF.Ceiling(right - 0.5f) - 1;
+        var (leftGone, leftCut) = Farther(CutBy(TopLeft, top, first, 1), CutBy(BottomLeft, bottom, first, 1));
+        var (rightGone, rightCut) = Farther(CutBy(TopRight, top, last, -1), CutBy(BottomRight, bottom, last, -1));
+        return new Row(first + leftGone, first + leftCut, last - rightCut, last - rightGone);
+
+        // How many pixels from the side on a corner covers nothing of, and how many not whole. The farther a pixel is from the
+        // side, the more of it is covered.
+        (int Gone, int Cut) CutBy(SizeF radii, float fromEnd, int start, int step)
+        {
+            int size = (int)MathF.Ceiling(radii.Width) + 1;
+            if (radii.Width <= 0f || fromEnd >= radii.Height || (step > 0 ? from - start : start - to) >= size)
+                return default;
+
+            int gone = FirstWith(0, isWhole: false);
+            return (gone, FirstWith(gone, isWhole: true));
+
+            int FirstWith(int least, bool isWhole)
+            {
+                int most = size;
+                while (least < most)
+                {
+                    int middle = (least + most) / 2;
+                    float x = start + (middle * step) + 0.5f, fromSide = step > 0 ? x - left : right - x;
+                    float covered = fromSide >= radii.Width ? 1f : 0.5f - DistanceToCorner(radii, fromSide, fromEnd);
+                    if (isWhole ? covered >= 1f : covered > 0f)
+                        most = middle;
+                    else
+                        least = middle + 1;
+                }
+
+                return least;
+            }
+        }
+
+        static (int Gone, int Cut) Farther((int Gone, int Cut) one, (int Gone, int Cut) other) => (Math.Max(one.Gone, other.Gone), Math.Max(one.Cut, other.Cut));
     }
 
     /// <summary>

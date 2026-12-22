@@ -50,23 +50,37 @@ public sealed class RoundBoxTests
         Assert.Equal(1600f * ((MathF.PI / 2f) - 1f), Area(leaf), 5f);
     }
 
-    /// <summary>The pixels of a row that need no look are covered whole.</summary>
+    /// <summary>
+    /// A row tells which pixels the box covers at all and which whole, without a look at each. It may be asked for a part
+    /// of them only.
+    /// </summary>
     [Fact]
-    public void Its_Middle_Is_Whole()
+    public void A_Row_Knows_What_Is_Covered()
     {
-        var box = new RoundBox(new RectangleF(10, 10, 60, 30), new SizeF(20, 10), new SizeF(5, 25), new SizeF(30, 5), default);
-
-        for (int y = 0; y < 50; y++)
+        RoundBox[] boxes =
+        [
+            new(new RectangleF(10, 10, 60, 30), new SizeF(20, 10), new SizeF(5, 25), new SizeF(30, 5), default),
+            Box(40, 40, new SizeF(20, 20)), Box(61, 27, new SizeF(13.5f, 13.5f)), Box(33, 48, new SizeF(0.4f, 24)), Box(50, 6, new SizeF(25, 3)),
+            new(new RectangleF(10.3f, 9.8f, 41.5f, 40.2f), new SizeF(30, 12), new SizeF(11.5f, 28), new SizeF(9, 9), new SizeF(32, 12)),
+            new(new RectangleF(10, 10, 40, 40), TopRight: new SizeF(40, 40), BottomLeft: new SizeF(40, 40)),
+            new(new RectangleF(10, 10, 30, 20)),
+        ];
+        foreach (var box in boxes)
         {
-            var (first, last) = box.WholeAt(y);
-            Assert.Equal(y is >= 10 and < 40, last >= first);
-            for (int x = first; x <= last; x++)
-                Assert.Equal(1f, box.CoverageAt(x + 0.5f, y + 0.5f));
+            for (int y = 0; y < 70; y++)
+            {
+                foreach (var (from, to) in new[] { (0, 89), (0, 14), (12, 30), (35, 89), (60, 60) })
+                {
+                    var (first, firstWhole, lastWhole, last) = box.RowAt(y, from, to);
+                    for (int x = from; x <= to; x++)
+                    {
+                        float covered = box.CoverageAt(x + 0.5f, y + 0.5f);
+                        Assert.Equal(covered > 0f, x >= first && x <= last);
+                        Assert.Equal(covered >= 1f, x >= firstWhole && x <= lastWhole);
+                    }
+                }
+            }
         }
-
-        Assert.Equal((30, 64), box.WholeAt(10));
-        Assert.Equal((10, 64), box.WholeAt(20));
-        Assert.Equal((10, 39), box.WholeAt(39));
     }
 
     [Fact]

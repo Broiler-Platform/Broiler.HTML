@@ -1451,38 +1451,42 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     private static BColor Shown(BColor color, float visibility) => visibility >= 1f ? color : ApplyOpacity(color, visibility);
 
     /// <summary>A row of pixels, and how much of each the clips let show.</summary>
-    /// <param name="wholeFrom">The first pixel of those next to each other of which it is known that they show whole.</param>
-    /// <param name="wholeTo">The last of them. It lies before the first if there are none.</param>
-    private readonly ref struct ClippedRow(BCanvas canvas, int y, int wholeFrom, int wholeTo)
+    /// <param name="known">
+    /// The pixels outside of which it is known that none show, and those next to each other of which it is known that they
+    /// show whole. Only the edges of round corners lie between these.
+    /// </param>
+    private readonly ref struct ClippedRow(BCanvas canvas, int y, RoundBox.Row known)
     {
-        public int WholeFrom { get; } = wholeFrom;
+        public int WholeFrom => known.FirstWhole;
 
-        public int WholeTo { get; } = wholeTo;
+        public int WholeTo => known.LastWhole;
 
-        public float this[int x] => x >= WholeFrom && x <= WholeTo ? 1f : canvas.VisibilityOf(x, y);
+        public float this[int x] => x >= known.FirstWhole && x <= known.LastWhole ? 1f
+            : x < known.First || x > known.Last ? 0f
+            : canvas.VisibilityOf(x, y);
     }
 
-    /// <summary>
-    /// The pixels from <paramref name="minX"/> to <paramref name="maxX"/> in a row. Most rows of a box with round corners
-    /// lie between these, and need no look at any pixel.
-    /// </summary>
+    /// <summary>The pixels from <paramref name="minX"/> to <paramref name="maxX"/> in a row.</summary>
     private ClippedRow RowAt(int y, int minX, int maxX, bool allVisible)
     {
+        var known = new RoundBox.Row(minX, minX, maxX, maxX);
         if (allVisible)
-            return new ClippedRow(this, y, minX, maxX);
+            return new ClippedRow(this, y, known);
 
-        int from = minX, to = maxX;
         foreach (var operation in _clipOperations)
         {
             if (operation.IsExclude || operation.Polygon is not null)
-                return new ClippedRow(this, y, minX, minX - 1);
+            {
+                known = known with { LastWhole = minX - 1 };
+                continue;
+            }
 
-            var (first, last) = operation.Box.WholeAt(y);
-            from = Math.Max(from, first);
-            to = Math.Min(to, last);
+            var row = operation.Box.RowAt(y, minX, maxX);
+            known = new RoundBox.Row(
+                Math.Max(known.First, row.First), Math.Max(known.FirstWhole, row.FirstWhole), Math.Min(known.LastWhole, row.LastWhole), Math.Min(known.Last, row.Last));
         }
 
-        return new ClippedRow(this, y, from, to);
+        return new ClippedRow(this, y, known);
     }
 
     /// <summary>

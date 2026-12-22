@@ -65,7 +65,7 @@ internal sealed partial class BCanvas
             for (int y = fromY; y <= toY; y++)
             {
                 var row = RowAt(y, minX, maxX, allVisible);
-                var (firstInside, lastInside) = inside.WholeAt(y);
+                var (_, firstInside, lastInside, _) = inside.RowAt(y, minX, maxX);
                 for (int x = minX; x <= maxX; x++)
                 {
                     if (x >= firstInside && x <= lastInside)
