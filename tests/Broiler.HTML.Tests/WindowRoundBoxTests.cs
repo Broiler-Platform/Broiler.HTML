@@ -36,10 +36,14 @@ public sealed class WindowRoundBoxTests
         "border:6px solid #26a;border-top-color:#c33;border-radius:25px",
         "border:6px solid #26a;border-radius:999px 0 0 0",
         "width:32px;height:32px;border:9px double #26a;border-radius:13px",
+        "background:#c33;border-radius:999px 0 0 999px",
+        "background:#c33;border-radius:0 0 60px 60px",
         "width:61px;height:63px;background:#c33;border-radius:50% 3px 3px 999px",
+        "width:61px;height:63px;background:rgba(200,50,50,.9);border-radius:50% 3px 3px 999px",
         "border:6px solid #26a;border-radius:0 46px 0 0",
         "border:6px solid rgba(20,100,160,.5);border-radius:0 12px 12px 0",
         "border:3px solid rgba(20,100,160,.5);border-radius:4px 999px",
+        "border:9px double rgba(20,100,160,.5);border-radius:14px",
         "border:3px solid rgba(20,100,160,.5);border-left-width:9px;border-radius:4px 999px",
         "left:30.4px;top:20.7px;width:120.3px;height:50.5px;border:4px solid #26a;border-bottom:7px solid #c33;border-radius:14px",
         "left:30.4px;top:20.7px;width:120.3px;height:50.5px;border:6px double #26a;border-radius:14px",
@@ -65,6 +69,31 @@ public sealed class WindowRoundBoxTests
 
         window.AssertNearAnImage();
         Assert.Empty(window.List.UnsupportedItems);
+    }
+
+    /// <summary>Also with smooth edges, and on a scaled display, where the parts of a box may meet within a pixel.</summary>
+    [Theory]
+    [MemberData(nameof(Styles))]
+    public void They_Look_So_On_Any_Display(string style)
+    {
+        using var window = new WindowPaint($"<div style=\"{Place};{style}\"></div>", new SmoothingRenderer());
+        foreach (double scale in ScalesFor(style))
+            window.AssertNearAnImage(scale);
+    }
+
+    /// <summary>The tiles of a picture and the two halves of a groove meet within a pixel in square boxes, too.</summary>
+    private static double[] ScalesFor(string style) =>
+        style.Contains("url(", StringComparison.Ordinal) || style.Contains("groove", StringComparison.Ordinal) ? [1, 2] : [1, 1.25, 1.5, 1.75, 2];
+
+    /// <summary>Moved by a part of a pixel, the parts of a box meet within one.</summary>
+    [Theory]
+    [InlineData("background:#c33;border-radius:12px 12px 0 0")]
+    [InlineData("border:9px solid #c33;border-left-color:#26a;border-radius:12px")]
+    public void No_Seam_Shows_In_A_Box_That_Is_Moved(string style)
+    {
+        using var window = new WindowPaint($"<div style=\"{Place};{style};transform:translate(-3.5px,2.5px)\"></div>", new SmoothingRenderer());
+        foreach (double scale in new[] { 1, 1.25, 1.5 })
+            window.AssertNearAnImage(scale);
     }
 
     /// <summary>What there are commands for needs no image, and most boxes need no more than one or two commands.</summary>
@@ -156,6 +185,19 @@ public sealed class WindowRoundBoxTests
         }
     }
 
+    /// <summary>The round end of a button is one image, as nothing is between its corners. The square end needs none.</summary>
+    [Theory]
+    [InlineData("width:117px;height:49px;border-radius:999px 0 0 999px")]
+    [InlineData("width:117px;height:49px;border-radius:0 999px 999px 0")]
+    [InlineData("width:49px;height:75px;border-radius:999px 999px 0 0")]
+    [InlineData("width:49px;height:75px;border-radius:0 0 999px 999px")]
+    public void A_Round_End_Is_One_Image(string shape)
+    {
+        using var window = new WindowPaint($"<div style=\"{Place};left:33px;top:21px;background:#c33;{shape}\"></div>", new SmoothingRenderer());
+
+        Assert.Single(window.Images);
+    }
+
     /// <summary>The corners end where a pixel does on a scaled display too, if there is room.</summary>
     [Fact]
     public void The_Parts_Meet_Between_Pixels()
@@ -166,8 +208,10 @@ public sealed class WindowRoundBoxTests
             [new BRect(30, 20, 10, 12), new BRect(140, 20, 10, 12), new BRect(140, 60, 10, 10), new BRect(30, 60, 10, 10)],
             window.Images.Select(static image => image.Destination));
 
-        // The sides reach a little under the corners, but not where that would show.
-        Assert.Equal([new BRect(39, 20, 102, 1), new BRect(30, 31, 6, 30), new BRect(149, 31, 1, 30), new BRect(39, 69, 102, 1)], Sides(window));
+        // Under a transform they may meet within a pixel. What is opaque covers that, but for the pixels at its edge.
+        Assert.Equal(
+            [new BRect(40, 20, 100, 1), new BRect(30, 32, 6, 28), new BRect(31, 31, 4, 2), new BRect(31, 59, 4, 2), new BRect(149, 32, 1, 28), new BRect(40, 69, 100, 1)],
+            Sides(window));
         using var seeThrough = new WindowPaint($"<div style=\"{Place};border:1px solid rgba(0,0,0,.2);border-left-width:6px;border-radius:9px\"></div>", new SmoothingRenderer());
         Assert.Equal([new BRect(40, 20, 100, 1), new BRect(30, 32, 6, 28), new BRect(149, 32, 1, 28), new BRect(40, 69, 100, 1)], Sides(seeThrough));
 
@@ -190,6 +234,18 @@ public sealed class WindowRoundBoxTests
 
         Assert.Equal(new BSize(width, height), Assert.Single(renderer.Images));
         Assert.Single(window.Images);
+    }
+
+    /// <summary>The edge of a small shadow is sharp on a scaled display, too. A wide one is soft anyway, and takes many steps.</summary>
+    [Theory]
+    [InlineData(5, 2)]
+    [InlineData(30, 1)]
+    public void Small_Shadows_Have_More_Pixels(int blur, int scale)
+    {
+        using var window = new WindowPaint($"<div style=\"{Place};border-radius:9px;box-shadow:inset 0 0 {blur}px #000\"></div>", new SmoothingRenderer());
+
+        Assert.NotEmpty(window.Images);
+        Assert.All(window.Images, image => Assert.Equal(scale, image.Source.Width / image.Destination.Width));
     }
 
     [Fact]
@@ -262,7 +318,7 @@ public sealed class WindowRoundBoxTests
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Direct2D is a part of Windows.");
 
         using var window = new WindowPaint($"<div style=\"{Place};{style}\"></div>", new Direct2DRenderer());
-        foreach (double scale in new[] { 1, 1.25, 1.5, 2 })
+        foreach (double scale in ScalesFor(style))
             window.AssertNearAnImage(scale);
     }
 

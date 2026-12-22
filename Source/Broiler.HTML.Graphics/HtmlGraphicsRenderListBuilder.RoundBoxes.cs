@@ -70,8 +70,8 @@ public static partial class HtmlGraphicsRenderListBuilder
             return;
         }
 
-        // The many steps of a blurred shadow are soft with the pixels of the page, too.
-        int scale = part.Count > 20 || shown.Width * shown.Height > LargeImage ? 1 : ImageScale(renderer);
+        // A wide shadow is soft with the pixels of the page, too. It has many steps, of three items each.
+        int scale = part.Count > 40 || shown.Width * shown.Height > LargeImage ? 1 : ImageScale(renderer);
         var items = new DisplayList { Items = [clip, .. part, new RestoreItem { Bounds = clip.Bounds }] };
         if (!TryDrawWithCorners(list, renderer, images, imageCache, box.Rect, items, visible, scale, opacity))
             DrawAsImage(list, renderer, images, items, shown, scale, opacity);
@@ -82,8 +82,8 @@ public static partial class HtmlGraphicsRenderListBuilder
 
     /// <summary>
     /// Draws a box, or a line inside its edge, in one colour: at once if all corners are alike, and otherwise in four
-    /// quarters, each as though all were like the one in it. Returns <see langword="false"/> if there is no room between the
-    /// corners to divide it.
+    /// quarters, each as though all were like the one in it. Returns <see langword="false"/> if there is no place between
+    /// the corners to divide it at.
     /// </summary>
     private static bool TryDrawWhole(BRenderList list, RoundBox box, float line, BColor color, Action<RectangleF, SizeF, BColor> draw)
     {
@@ -102,13 +102,16 @@ public static partial class HtmlGraphicsRenderListBuilder
         if (!TrySplit(rect.Left + left, rect.Right - right, out float x) || !TrySplit(rect.Top + top, rect.Bottom - bottom, out float y))
             return false;
 
-        // The quarters of an opaque box overlap a little where there is room, so that no seam shows between them.
-        float overlap = color.A == 255 ? 1f : 0f;
-        float toX = Math.Min(x + overlap, rect.Right - right), toY = Math.Min(y + overlap, rect.Bottom - bottom);
-        DrawQuarter(RectangleF.FromLTRB(rect.Left, rect.Top, toX, toY), box.TopLeft, 0f, 0f);
-        DrawQuarter(RectangleF.FromLTRB(x, rect.Top, rect.Right, toY), box.TopRight, -rect.Width, 0f);
+        DrawQuarter(RectangleF.FromLTRB(rect.Left, rect.Top, x, y), box.TopLeft, 0f, 0f);
+        DrawQuarter(RectangleF.FromLTRB(x, rect.Top, rect.Right, y), box.TopRight, -rect.Width, 0f);
         DrawQuarter(RectangleF.FromLTRB(x, y, rect.Right, rect.Bottom), box.BottomRight, -rect.Width, -rect.Height);
-        DrawQuarter(RectangleF.FromLTRB(rect.Left, y, toX, rect.Bottom), box.BottomLeft, 0f, -rect.Height);
+        DrawQuarter(RectangleF.FromLTRB(rect.Left, y, x, rect.Bottom), box.BottomLeft, 0f, -rect.Height);
+        if (line == 0f && color.A == 255)
+        {
+            CoverSeam(list, rect, rect with { X = x, Width = 0f }, color);
+            CoverSeam(list, rect, rect with { Y = y, Height = 0f }, color);
+        }
+
         return true;
 
         float Largest(float one, float other) => Math.Max(line, Math.Max(one, other));
@@ -123,15 +126,26 @@ public static partial class HtmlGraphicsRenderListBuilder
     }
 
     /// <summary>
-    /// A place between two others that lies on the edge of a pixel on most scaled displays too, as every fourth does: at
-    /// 125, 150 and 175 percent.
+    /// Finds a place between two others that lies on the edge of a pixel on most scaled displays too, as every fourth does:
+    /// at 125, 150 and 175 percent. Direct2D smooths the edges of what it draws, and where two parts met within a pixel,
+    /// what is under them would shine through.
     /// </summary>
     private static bool TrySplit(float from, float to, out float place)
     {
         place = MathF.Round((from + to) / 8f) * 4f;
-        if (place < from || place > to)
-            place = (from + to) / 2f;
-        return from <= to;
+        return from <= place && place <= to;
+    }
+
+    /// <summary>
+    /// Paints over the line in which two parts of something opaque meet, if that is within the box and not at its edge.
+    /// Where a transform moves or scales the box, the line may lie within a pixel all the same. Its ends are left out: the
+    /// pixels there may be covered in part, and twice as much of the colour would show.
+    /// </summary>
+    private static void CoverSeam(BRenderList list, RectangleF box, RectangleF line, BColor color)
+    {
+        var strip = line.Width == 0f ? RectangleF.Inflate(line, 1f, -1f) : RectangleF.Inflate(line, -1f, 1f);
+        if (IsDrawable(strip) && box.Contains(strip))
+            list.FillRect(ToRect(strip), color);
     }
 
     /// <summary>
@@ -163,8 +177,8 @@ public static partial class HtmlGraphicsRenderListBuilder
 
     /// <summary>
     /// Draws a part of a box with an image for each corner, and what lies between them, where all edges are straight, with the
-    /// commands for any other box. Returns <see langword="false"/> if the corners leave no room for that, for dashes, which
-    /// run on around a corner, and for what blends.
+    /// commands for any other box. Two corners with no room between them, as at the round end of a button, are one image.
+    /// Returns <see langword="false"/> for dashes, which run on around a corner, and for what blends.
     /// </summary>
     private static bool TryDrawWithCorners(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
         Dictionary<object, BImageHandle> imageCache, RectangleF rect, DisplayList items, RectangleF? visible, int scale, double opacity)
@@ -188,18 +202,11 @@ public static partial class HtmlGraphicsRenderListBuilder
             }
         }
 
-        if (left > right || top > bottom)
-            return false;
-
-        // The corners end where a pixel does on most scaled displays too, if there is room (see TrySplit).
-        if (MathF.Ceiling(left / 4f) * 4f is var nextLeft && MathF.Floor(right / 4f) * 4f is var nextRight && nextLeft <= nextRight)
-            (left, right) = (left > rect.Left ? nextLeft : left, right < rect.Right ? nextRight : right);
-        if (MathF.Ceiling(top / 4f) * 4f is var nextTop && MathF.Floor(bottom / 4f) * 4f is var nextBottom && nextTop <= nextBottom)
-            (top, bottom) = (top > rect.Top ? nextTop : top, bottom < rect.Bottom ? nextBottom : bottom);
-
-        DrawBand(RectangleF.FromLTRB(left, rect.Top, right, top), Border.Top);
-        DrawBand(RectangleF.FromLTRB(rect.Left, top, rect.Right, bottom), Border.Left);
-        DrawBand(RectangleF.FromLTRB(left, bottom, right, rect.Bottom), Border.Bottom);
+        (left, right) = Between(left, right, rect.Left, rect.Right);
+        (top, bottom) = Between(top, bottom, rect.Top, rect.Bottom);
+        DrawBand(RectangleF.FromLTRB(left, rect.Top, right, top), isBesideCorners: true);
+        DrawBand(RectangleF.FromLTRB(rect.Left, top, rect.Right, bottom), isBesideCorners: false);
+        DrawBand(RectangleF.FromLTRB(left, bottom, right, rect.Bottom), isBesideCorners: true);
 
         DrawCorner(RectangleF.FromLTRB(rect.Left, rect.Top, left, top));
         DrawCorner(RectangleF.FromLTRB(right, rect.Top, rect.Right, top));
@@ -215,16 +222,23 @@ public static partial class HtmlGraphicsRenderListBuilder
             bottom = Math.Min(bottom, shape.Rect.Bottom - Math.Max(shape.BottomLeft.Height, shape.BottomRight.Height));
         }
 
+        // The room between two corners, up to where a pixel ends on most scaled displays too (see TrySplit). Without any it
+        // lies at the start, so that the corners there are gone and the others have all of the side.
+        static (float From, float To) Between(float from, float to, float start, float end)
+        {
+            from = from > start ? MathF.Ceiling(from / 4f) * 4f : start;
+            to = to < end ? MathF.Floor(to / 4f) * 4f : end;
+            return from <= to ? (from, to) : (start, start);
+        }
+
         void DrawCorner(RectangleF corner) => DrawAsImage(list, renderer, images, items, VisiblePart(corner, visible), scale, opacity);
 
-        // Of a border the band at the top has that side, the one at the bottom the other, and the one between them the rest.
-        void DrawBand(RectangleF band, Border side)
+        // Between two corners a band has the top or bottom of a border, or both, and the one under them its other sides.
+        void DrawBand(RectangleF band, bool isBesideCorners)
         {
             if (!IsDrawable(VisiblePart(band, visible)))
                 return;
 
-            // What is opaque reaches a little under the corners, so that no seam shows between them.
-            var wide = side == Border.Left ? RectangleF.Inflate(band, 0f, 1f) : RectangleF.Inflate(band, 1f, 0f);
             var outer = new Stack<RectangleF>();
             var clip = VisiblePart(rect, visible);
             foreach (var item in items.Items)
@@ -239,14 +253,15 @@ public static partial class HtmlGraphicsRenderListBuilder
                         clip = outer.Pop();
                         break;
                     case FillRectItem fill:
-                        FillRect(list, RectangleF.Intersect(ToPixels(fill.Bounds), Shown(fill.Color)), fill.Color, opacity);
+                        Fill(ToPixels(fill.Bounds), fill.Color);
                         break;
                     case DrawBorderItem border:
                         var (whole, hole, widths) = (ToPixels(border.Bounds), ToPixels(new RoundBox(border.Bounds).Inset(border.Widths).Rect), border.Widths);
-                        if (side == Border.Top)
+                        if (isBesideCorners)
+                        {
                             DrawSide(true, RectangleF.FromLTRB(whole.Left, whole.Top, whole.Right, hole.Top), border.TopColor, border.TopStyle, widths.Top);
-                        else if (side == Border.Bottom)
                             DrawSide(true, RectangleF.FromLTRB(whole.Left, hole.Bottom, whole.Right, whole.Bottom), border.BottomColor, border.BottomStyle, widths.Bottom);
+                        }
                         else
                         {
                             DrawSide(false, RectangleF.FromLTRB(whole.Left, whole.Top, hole.Left, whole.Bottom), border.LeftColor, border.LeftStyle, widths.Left);
@@ -265,15 +280,30 @@ public static partial class HtmlGraphicsRenderListBuilder
                 }
             }
 
-            RectangleF Shown(BColor color) => RectangleF.Intersect(clip, opacity >= 1 && color.A == 255 ? wide : band);
+            void Fill(RectangleF part, BColor color)
+            {
+                var shown = RectangleF.Intersect(part, RectangleF.Intersect(clip, band));
+                FillRect(list, shown, color, opacity);
+                if (color.A < 255 || opacity < 1)
+                    return;
 
-            // The two lines of a double side go by all of its width, also where only some of that shows.
+                CoverSeam(list, rect, isBesideCorners ? shown with { X = left, Width = 0f } : shown with { Y = top, Height = 0f }, color);
+                CoverSeam(list, rect, isBesideCorners ? shown with { X = right, Width = 0f } : shown with { Y = bottom, Height = 0f }, color);
+            }
+
             void DrawSide(bool isHorizontal, RectangleF part, BColor color, string style, double width)
             {
-                var shown = Shown(color);
-                if (style == "double")
+                var shown = RectangleF.Intersect(clip, band);
+                if (IsSolidFill(style, width))
+                {
+                    Fill(part, color);
+                }
+                else if (part.IntersectsWith(shown))
+                {
+                    // The two lines of a double side go by all of its width, also where only some of that shows.
                     shown = isHorizontal ? shown with { Y = part.Y, Height = part.Height } : shown with { X = part.X, Width = part.Width };
-                DrawBorderSide(list, isHorizontal, RectangleF.Intersect(part, shown), color, style, width, opacity);
+                    DrawBorderSide(list, isHorizontal, RectangleF.Intersect(part, shown), color, style, width, opacity);
+                }
             }
         }
 
