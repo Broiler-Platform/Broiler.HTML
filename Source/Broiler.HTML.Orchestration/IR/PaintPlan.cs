@@ -93,12 +93,13 @@ internal sealed class PaintPlan
         if (isInTopLayer)
             around = Surroundings.Viewport;
 
-        var clip = around.Clip;
+        // A box is clipped by those that contain it, and not by one between it and its containing block (CSS 2.1 §11.1.1).
+        var clip = box.Position switch { "fixed" => around.Fixed, "absolute" => around.Absolute, _ => around.Flow };
         var contentClip = PaintWalker.ClipsOverflow(fragment) ? new Clip(fragment, clip) : clip;
         bool isPositioned = box.Position is "relative" or "absolute" or "fixed" or "sticky";
-        bool holdsFixed = HoldsFixedBoxes(box);
+        bool holdsFixed = HoldsFixedBoxes(box), hasClipPath = IsSet(fragment.Style.ClipPath);
         int? level = LevelOf(box, isPositioned);
-        bool stacks = isInTopLayer || level is not null || holdsFixed || IsSet(fragment.Style.ClipPath) || CreatesStackingContext(box);
+        bool stacks = isInTopLayer || level is not null || holdsFixed || hasClipPath || CreatesStackingContext(box);
 
         Layer? layer = null;
         if (stacks || isPositioned)
@@ -116,8 +117,14 @@ internal sealed class PaintPlan
                 context.Add(layer);
         }
 
+        // Nothing gets out of a clip-path, and so what clips the box itself holds for all that is in it.
+        if (hasClipPath)
+            around = around with { Absolute = clip, Fixed = clip };
+
         var inside = new Surroundings(
-            contentClip,
+            Flow: contentClip,
+            Absolute: isPositioned || holdsFixed || IsPartOfPositionedInline(box) ? contentClip : around.Absolute,
+            Fixed: holdsFixed ? contentClip : around.Fixed,
             ScrollsWithPage: around.ScrollsWithPage && !holdsFixed && layer?.IsFixed != true,
             TextFilledBy: PaintWalker.IsClippedToText(fragment) ? [.. around.TextFilledBy, fragment] : around.TextFilledBy);
 
@@ -165,16 +172,25 @@ internal sealed class PaintPlan
             || IsSet(box.Filter)
             || box.IsNestedViewportRoot);
 
+    /// <summary>
+    /// Whether a box was taken out of a positioned inline box, because a block inside splits that in two. It still
+    /// contains what is positioned in it.
+    /// </summary>
+    private static bool IsPartOfPositionedInline(CssBox box) =>
+        box.SplitPositionedAncestor?.Position is "relative" or "absolute" or "fixed" or "sticky";
+
     private static bool IsSet(string? value, string initial = "none") =>
         !string.IsNullOrEmpty(value) && !value.Equals(initial, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What holds inside a box.</summary>
-    /// <param name="Clip">What clips it.</param>
+    /// <param name="Flow">What clips the boxes in the flow and those moved within it.</param>
+    /// <param name="Absolute">What clips <c>position: absolute</c> boxes.</param>
+    /// <param name="Fixed">What clips <c>position: fixed</c> boxes.</param>
     /// <param name="ScrollsWithPage">Whether a fixed box in it has to be kept in its place when the page is scrolled.</param>
     /// <param name="TextFilledBy">The boxes whose background shows through the text, from the outside in.</param>
-    private readonly record struct Surroundings(Clip? Clip, bool ScrollsWithPage, Fragment[] TextFilledBy)
+    private readonly record struct Surroundings(Clip? Flow, Clip? Absolute, Clip? Fixed, bool ScrollsWithPage, Fragment[] TextFilledBy)
     {
-        public static readonly Surroundings Viewport = new(null, ScrollsWithPage: true, []);
+        public static readonly Surroundings Viewport = new(null, null, null, ScrollsWithPage: true, []);
     }
 
     /// <summary>A box that clips what overflows it, and the next one around that clips the same content.</summary>
@@ -217,6 +233,12 @@ internal sealed class PaintPlan
 
         public Clip? ContentClip { get; } = contentClip;
 
+        /// <summary>
+        /// What clips everything in it. That is less than <see cref="Clip"/> where a box in it is contained by one further
+        /// out than what clips it.
+        /// </summary>
+        public Clip? CommonClip { get; private set; } = clip;
+
         /// <summary>Whether the positioned boxes in it are painted with it, and not in the stacking context around it.</summary>
         public bool IsStackingContext { get; init; }
 
@@ -234,8 +256,13 @@ internal sealed class PaintPlan
         /// <summary>To be called when all layers have been added.</summary>
         public void Complete()
         {
+            if (_layers is null)
+                return;
+
             // Among those on the same level, the order in the document counts, which this keeps.
-            _layers = _layers is null ? null : [.. _layers.OrderBy(static layer => layer.Level)];
+            _layers = [.. _layers.OrderBy(static layer => layer.Level)];
+            foreach (var layer in _layers)
+                CommonClip = Clip.Common(CommonClip, layer.CommonClip);
         }
     }
 }

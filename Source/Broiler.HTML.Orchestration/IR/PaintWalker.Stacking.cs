@@ -95,7 +95,7 @@ internal static partial class PaintWalker
     /// <summary>Paints a box that is painted by itself, in its turn within its stacking context.</summary>
     private static void PaintLayer(PaintPlan.Layer layer, List<DisplayItem> items, Page page)
     {
-        page.Clips.MoveTo(layer.Clip);
+        page.Clips.MoveTo(layer.CommonClip);
 
         TextBackground? textBackground = null;
         foreach (var box in layer.TextFilledBy)
@@ -112,8 +112,8 @@ internal static partial class PaintWalker
     }
 
     /// <summary>
-    /// Clips boxes that are painted one after another, each by the boxes it is in. A clip that two share is not left in
-    /// between.
+    /// Clips boxes that are painted one after another. Each has clips of its own, as it may be contained by a box that is
+    /// further out than its parent. A clip that two share is not left in between.
     /// </summary>
     private sealed class ClipState(List<DisplayItem> items)
     {
@@ -298,6 +298,10 @@ internal static partial class PaintWalker
         if (clipPathClipped)
             items.Add(clipPathItem);
 
+        // What clips all of a stacking context lies around it. The rest does not hold for each box in it.
+        if (layer is not null)
+            page.Clips.MoveTo(layer.Clip);
+
         // CSS2.1 §14.2: Background and borders are part of the element's
         // own rendering and are NOT clipped by the element's overflow.
         // They must be emitted before the overflow clip.
@@ -406,7 +410,7 @@ internal static partial class PaintWalker
             PaintLayer(layer.Layers[next], items, page);
 
         if (layer is { IsStackingContext: true })
-            page.Clips.MoveTo(layer.Clip);
+            page.Clips.MoveTo(layer.CommonClip);
         if (clipPathClipped)
             items.Add(new RestoreItem { Bounds = bounds });
 
