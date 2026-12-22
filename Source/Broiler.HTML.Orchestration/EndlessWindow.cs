@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Broiler.CSS;
 using Broiler.HTML.Orchestration.IR;
@@ -37,6 +38,9 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
     /// <summary>A maximum that no page reaches.</summary>
     private const string NoLimit = "89999px";
 
+    /// <summary>So far above the page that nothing in a box there is on it.</summary>
+    private const string AbovePage = "-89999px";
+
     private static readonly Property
         Height = new(static box => box.Height, static (box, value) => box.Height = value),
         // Layout turns a box whose lines run down only when it is through with it. Until then, the height of that is a width.
@@ -57,14 +61,17 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
     /// <summary>What the boxes had before, in the order in which it was changed.</summary>
     private readonly List<(CssBox Box, Property Property, string Value)> _changes = [];
 
-    /// <summary>Whether something has been changed that goes by the window, and not only by the height of another box.</summary>
+    /// <summary>Whether something has been changed that shows and goes by the window, and not only by the height of another box.</summary>
     private bool _isWindowNeeded;
 
-    /// <summary>The boxes that have their height from the window, and how tall their content is in one of the usual height.</summary>
-    private readonly Dictionary<CssBox, double> _tall = [];
+    /// <summary>
+    /// The boxes that have their height from the window, and how tall their content is in one of the usual height. If a box has it
+    /// only since it is a part of the height of a placed box, this is that box.
+    /// </summary>
+    private readonly Dictionary<CssBox, (double Height, PlacedBox? By)> _tall = [];
 
-    /// <summary>The boxes that are at least as tall as the window, or a part of it.</summary>
-    private readonly HashSet<CssBox> _atLeastTall = [];
+    /// <summary>The boxes that are at least as tall as the window, or a part of it. See <see cref="_tall"/>.</summary>
+    private readonly Dictionary<CssBox, PlacedBox?> _atLeastTall = [];
 
     /// <summary>The boxes that keep their height since it goes with their width, as that of a square does.</summary>
     private readonly HashSet<CssBox> _shapes = [];
@@ -84,7 +91,9 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
         Open(usual: null);
         if (!IsNeeded)
         {
-            Close();
+            LeaveOthers(static _ => false);
+            _growing.Clear();
+            _hasBoxesAtEnd = false;
         }
         else if (_placed.Count > 0 || _growing.Count > 0)
         {
@@ -107,8 +116,15 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
     private void Open(PaintPlan? usual)
     {
         Visit(root);
-        var shrunk = BoxesThatMayShrink();
-        LeaveOthers(place => shrunk.Contains(place.Frame!));
+
+        // Once a box has its place, those in it may have theirs.
+        HashSet<CssBox> shrunk;
+        do
+            shrunk = BoxesThatMayShrink();
+        while (LeaveOthers(place => shrunk.Contains(place.Frame!)));
+        foreach (var box in _growing.Keys.Where(box => !shrunk.Contains(box.ParentBox!)).ToList())
+            _growing.Remove(box);
+
         if (usual is not null)
             LookAtPlaced(usual);
         foreach (var (box, place) in _placed)
@@ -135,7 +151,10 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
     private void Visit(CssBox box)
     {
         if (box.Display == CssConstants.None)
+        {
+            TakeFromHidden(box);
             return;
+        }
 
         var around = _place;
         if (PlaceOf(box) is { } place)
@@ -186,7 +205,7 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
         {
             if (GoesByWindow(height, isInTallBox))
             {
-                _tall[box] = Math.Max(0, LengthOf(box, height, whole ?? 0) + EdgesNotInHeight(box) - EdgesOf(box));
+                _tall[box] = (Math.Max(0, LengthOf(box, height, whole ?? 0) + EdgesNotInHeight(box) - EdgesOf(box)), GoesByWindow(height) ? null : _place);
 
                 // What a placed box gets in the end is never less than what is in this one.
                 if (isInFilling && height.Trim() == "100%")
@@ -197,7 +216,7 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
 
             if (GoesByWindow(minHeight, isInTallBox && !isInFilling))
             {
-                _atLeastTall.Add(box);
+                _atLeastTall[box] = GoesByWindow(minHeight) ? null : _place;
                 string rest = WithoutWindow(minHeight, isInTallBox, "0px");
                 Change(box, MinHeight, LengthOf(box, rest, whole: 100) > 0 ? rest : CssConstants.Auto);
             }
@@ -217,6 +236,20 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
         {
             _growing[box] = box.Size.Height;
         }
+    }
+
+    /// <summary>
+    /// Keeps a box that does not show, such as a dialog that has yet to open, from making the page any longer. Layout lets that go
+    /// on as far as the box would reach with all that is in it.
+    /// </summary>
+    private void TakeFromHidden(CssBox box)
+    {
+        Change(box, Top, box.Position is CssConstants.Absolute or CssConstants.Fixed ? AbovePage : CssConstants.Auto);
+        Change(box, Bottom, CssConstants.Auto);
+        if (box.MinHeight != "0")
+            Change(box, MinHeight, CssConstants.Auto);
+        if (!IsVertical(box))
+            Change(box, Height, CssConstants.Auto);
     }
 
     /// <summary>Lets a box be as tall as its content.</summary>
@@ -311,7 +344,7 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
     private double? WholeOf(CssBox box)
     {
         var around = ContainerOf(box);
-        return around.ParentBox is null ? UsualHeight : _tall.TryGetValue(around, out double height) ? height : null;
+        return around.ParentBox is null ? UsualHeight : _tall.TryGetValue(around, out var tall) ? tall.Height : null;
     }
 
     /// <summary>The box that percentages of a box in the flow go by. It is none of those that only layout knows of.</summary>
@@ -375,7 +408,7 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
 
         _place?.Changes.Add(_changes.Count);
         _changes.Add((box, property, before));
-        _isWindowNeeded |= _place is not { Frame: not null } || GoesByWindow(before);
+        _isWindowNeeded |= box.Display != CssConstants.None && (_place is not { Frame: not null } || GoesByWindow(before));
         property.Set(box, value);
     }
 

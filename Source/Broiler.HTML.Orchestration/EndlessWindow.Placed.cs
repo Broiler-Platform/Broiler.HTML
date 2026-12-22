@@ -102,7 +102,7 @@ internal sealed partial class EndlessWindow
             IsStretched = top is not null && bottom is not null && height is null && !isVertical && !box.IsReplaced
                 && box.AlignSelf is null or "" or CssConstants.Auto or CssConstants.Normal or "stretch",
             UsualFrame = frame is null ? UsualHeight
-                : _tall.TryGetValue(frame, out double tall) ? tall + PaddingsOf(frame)
+                : _tall.TryGetValue(frame, out var tall) ? tall.Height + PaddingsOf(frame)
                 : InnerHeightOf(frame),
         };
     }
@@ -119,8 +119,8 @@ internal sealed partial class EndlessWindow
 
         if (place.IsStretched)
         {
-            _tall[box] = Math.Max(0, place.UsualFrame - LengthOf(box, place.Top!, place.UsualFrame) - LengthOf(box, place.Bottom!, place.UsualFrame)
-                - box.ActualMarginTop - box.ActualMarginBottom - EdgesOf(box));
+            double insets = LengthOf(box, place.Top!, place.UsualFrame) + LengthOf(box, place.Bottom!, place.UsualFrame);
+            _tall[box] = (Math.Max(0, place.UsualFrame - insets - box.ActualMarginTop - box.ActualMarginBottom - EdgesOf(box)), place);
             LetContentCount(box);
         }
 
@@ -175,8 +175,7 @@ internal sealed partial class EndlessWindow
     private void EndWithPage(float? height)
     {
         bool isAnyWaiting = _placed.Count > 0 || _hasBoxesAtEnd;
-        LeaveOthers(place => _tall.ContainsKey(place.Frame!) || _atLeastTall.Contains(place.Frame!)
-            || (place.Around is not { IsLeft: true } && InnerHeightOf(place.Frame!) < place.UsualFrame - 0.5));
+        LeaveOthers(place => IsTall(place.Frame!) || (place.Around is not { IsLeft: true } && InnerHeightOf(place.Frame!) < place.UsualFrame - 0.5));
         var plan = page.LookAtPage();
         for (bool isLast = false; ; isLast = true)
         {
@@ -209,13 +208,13 @@ internal sealed partial class EndlessWindow
     private HashSet<CssBox> BoxesThatMayShrink()
     {
         var shrunk = new HashSet<CssBox>();
-        if (_placed.Count > 0)
+        if (_placed.Count > 0 || _growing.Count > 0)
             Visit(root, isStretched: false);
         return shrunk;
 
         bool Visit(CssBox box, bool isStretched)
         {
-            bool isTall = isStretched || _tall.ContainsKey(box) || _atLeastTall.Contains(box) || FillsWindow(box);
+            bool isTall = isStretched || IsTall(box) || FillsWindow(box);
             bool stretches = box.Display is "flex" or "inline-flex" or "grid" or "inline-grid"
                 || box.Display?.Contains("table", StringComparison.Ordinal) == true;
             bool holdsOne = false;
@@ -234,12 +233,18 @@ internal sealed partial class EndlessWindow
         }
     }
 
+    /// <summary>Whether a box has its height, or its least height, from the window.</summary>
+    private bool IsTall(CssBox box) =>
+        (_tall.TryGetValue(box, out var tall) && tall.By is not { IsLeft: true })
+        || (_atLeastTall.TryGetValue(box, out var by) && by is not { IsLeft: true });
+
     /// <summary>
     /// Gives their place back to the boxes in a frame that is as tall as it would be in a window with a height. That window has
     /// nothing to do with them.
     /// </summary>
     /// <param name="hasShrunk">Whether the frame of a box may be less tall than it would be there.</param>
-    private void LeaveOthers(Predicate<PlacedBox> hasShrunk)
+    /// <returns>Whether there are any.</returns>
+    private bool LeaveOthers(Predicate<PlacedBox> hasShrunk)
     {
         var placed = _placed.ToList();
         _placed.Clear();
@@ -252,7 +257,6 @@ internal sealed partial class EndlessWindow
             }
 
             place.IsLeft = true;
-            _tall.Remove(box);
             for (int i = place.Changes.Count - 1; i >= 0; i--)
             {
                 // What goes by the window itself, and not by the frame, stays as it is.
@@ -261,10 +265,10 @@ internal sealed partial class EndlessWindow
                     continue;
 
                 property.Set(changed, value);
-                _tall.Remove(changed);
-                _atLeastTall.Remove(changed);
             }
         }
+
+        return _placed.Count < placed.Count;
     }
 
     /// <summary>

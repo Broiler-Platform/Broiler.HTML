@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Numerics;
 using System.Text.RegularExpressions;
 using Broiler.HTML.Image;
+using Broiler.Layout.Diagnostics;
 using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Tests;
@@ -266,11 +267,23 @@ public sealed class EndlessWindowTests
         }
     }
 
-    /// <summary>The page does not get longer for what is not to be seen in a window with a height either.</summary>
+    /// <summary>
+    /// The page does not get longer for what is not to be seen in a window with a height either: a dialog or a menu that is closed,
+    /// transparent, or beside the window.
+    /// </summary>
     [Theory]
     [InlineData("position:fixed;inset:0;visibility:hidden")]
     [InlineData("position:fixed;inset:0;opacity:0")]
     [InlineData("position:fixed;inset:0;display:none")]
+    [InlineData("position:fixed;top:0;height:100%;display:none")]
+    [InlineData("position:absolute;inset:0;display:none")]
+    [InlineData("position:absolute;top:0;height:100%;display:none")]
+    [InlineData("position:absolute;top:50%;display:none")]
+    [InlineData("position:absolute;display:none")]
+    [InlineData("position:relative;top:100vh;display:none")]
+    [InlineData("height:100vh;display:none")]
+    [InlineData("min-height:100vh;display:none")]
+    [InlineData("height:5000px;display:none")]
     [InlineData("position:fixed;top:0;left:-300px;width:300px;height:100vh")]
     [InlineData("position:fixed;top:0;left:0;width:300px;height:100vh;transform:translateX(-100%)")]
     [InlineData("position:fixed;top:100%;height:50vh")]
@@ -291,6 +304,7 @@ public sealed class EndlessWindowTests
     [InlineData("<div class=k style=\"height:auto\">Text<div id=a style=\"position:absolute;top:100%\">LINES</div></div>")]
     [InlineData("<div class=k style=\"display:flex;flex-direction:column\"><div id=a style=\"flex:1;height:0\">LINES</div></div>")]
     [InlineData("<div class=k><div id=a style=\"height:100%\"></div></div>")]
+    [InlineData("<div class=k><div style=\"position:absolute;inset:0\"><div id=a style=\"position:absolute;bottom:0;height:50%\">Text</div></div></div>")]
     public void Other_Boxes_Stay_As_They_Are(string body)
     {
         body = body.Replace("LINES", Lines);
@@ -299,6 +313,31 @@ public sealed class EndlessWindowTests
 
         Assert.Equal(Box(plain, "a"), Box(tall, "a"));
         Assert.Equal(plain.ActualSize, tall.ActualSize);
+    }
+
+    /// <summary>Only a page with boxes that wait for the end of the window takes more than one layout.</summary>
+    [Theory]
+    [InlineData("", 1)]
+    [InlineData("html,body{height:100%}.w{min-height:100vh}.m{max-height:50vh}", 1)]
+    [InlineData(".w{height:100vh;display:flex;flex-direction:column}", 1)]
+    [InlineData(".f{position:fixed;bottom:0}", 3)]
+    public void Other_Pages_Are_Laid_Out_Once(string css, int layouts)
+    {
+        const string Body = "<div class=w><div class=m><div style=\"position:relative;height:90px\"><div style=\"position:absolute;inset:0\">Card"
+            + "<b style=\"position:absolute;bottom:0\">new</b></div></div></div></div><div style=\"display:flex;flex-direction:column\">"
+            + "<p style=\"flex:1;height:50px\">Text</p></div><div style=\"display:none;position:absolute;inset:0\">Dialog</div><p class=f>Footer</p>";
+        LayoutPassCounter.Enabled = true;
+        try
+        {
+            LayoutPassCounter.Reset();
+            using var container = LaidOut(Page(css, Body), new SizeF(800, 0));
+
+            Assert.Equal(layouts, LayoutPassCounter.Passes);
+        }
+        finally
+        {
+            LayoutPassCounter.Enabled = false;
+        }
     }
 
     /// <summary>A page without a doctype fills the window in browsers. That is no reason for it to be any taller here.</summary>
