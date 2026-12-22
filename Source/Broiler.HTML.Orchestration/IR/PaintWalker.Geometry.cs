@@ -167,12 +167,25 @@ internal static partial class PaintWalker
         return borderBoxRect;
     }
 
+    /// <summary>
+    /// The widths of a box's borders. CSS gives a hidden one none, the layout the width that is declared for it.
+    /// </summary>
+    private static BoxEdges GetUsedBorder(Fragment fragment)
+    {
+        var (style, border) = (fragment.Style, fragment.Border);
+        return new BoxEdges(
+            HasBorder(style.BorderTopStyle, border.Top) ? border.Top : 0,
+            HasBorder(style.BorderRightStyle, border.Right) ? border.Right : 0,
+            HasBorder(style.BorderBottomStyle, border.Bottom) ? border.Bottom : 0,
+            HasBorder(style.BorderLeftStyle, border.Left) ? border.Left : 0);
+    }
+
     private static RectangleF GetBackgroundPositioningAreaRect(RectangleF borderBoxRect, Fragment fragment, string backgroundOrigin)
     {
         if (string.IsNullOrEmpty(backgroundOrigin) ||
             backgroundOrigin.Equals("padding-box", StringComparison.OrdinalIgnoreCase))
         {
-            var border = fragment.Border;
+            var border = GetUsedBorder(fragment);
             return new RectangleF(
                 borderBoxRect.X + (float)border.Left,
                 borderBoxRect.Y + (float)border.Top,
@@ -185,7 +198,7 @@ internal static partial class PaintWalker
 
         if (backgroundOrigin.Equals("content-box", StringComparison.OrdinalIgnoreCase))
         {
-            var border = fragment.Border;
+            var border = GetUsedBorder(fragment);
             var padding = fragment.Padding;
             return new RectangleF(
                 borderBoxRect.X + (float)border.Left + (float)padding.Left,

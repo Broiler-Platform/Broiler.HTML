@@ -40,6 +40,8 @@ public sealed class BackgroundOriginTests
 
     public static TheoryData<string> Gradients => new(Images);
 
+    public static TheoryData<string> GradientsAndAPicture => new([.. Images, $"url({TestContent.Picture()})"]);
+
     /// <summary>A gradient is the size of the box it lies in, and looks there as in a box of that size without a border.</summary>
     [Theory]
     [MemberData(nameof(Gradients))]
@@ -226,6 +228,22 @@ public sealed class BackgroundOriginTests
 
             AssertTiled(gradient, area, ofRoot, new Rectangle(0, 0, Width, Height));
             AssertSame(ofRoot, ofBody, new Rectangle(0, 0, Width, Height));
+        }
+    }
+
+    /// <summary>
+    /// A hidden border has no width, whatever is declared for it, so that the padding box begins where the border box
+    /// does. A picture was placed as if it had one.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(GradientsAndAPicture))]
+    public void A_Hidden_Border_Takes_No_Room(string image)
+    {
+        foreach (string origin in Boxes.Keys)
+        {
+            using var hidden = Paint(Framed($"border-style:hidden;background-image:{image};background-origin:{origin}"));
+            using var none = Paint(Framed($"border-style:none;background-image:{image};background-origin:{origin}"));
+            AssertSame(none, hidden, new Rectangle(0, 0, Width, Height));
         }
     }
 
