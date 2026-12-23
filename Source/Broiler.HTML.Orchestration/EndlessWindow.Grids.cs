@@ -117,8 +117,11 @@ internal sealed partial class EndlessWindow
     /// </summary>
     private bool HasNothingToShare(CssBox grid)
     {
-        // Layout shares out a percentage only once it is a length.
-        if (Given(grid.Height)?.Contains('%') == false)
+        // The window has nothing to do with a height that the page gives, or with a part of one.
+        var sized = grid;
+        while (sized.ParentBox is not null && Given(sized.Height)?.Contains('%') == true)
+            sized = ContainerOf(sized);
+        if (Given(sized.Height) is not null)
             return false;
 
         for (CssBox? box = grid; box is not null; box = box.ParentBox)

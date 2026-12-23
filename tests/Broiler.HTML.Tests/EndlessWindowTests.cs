@@ -368,6 +368,7 @@ public sealed class EndlessWindowTests
     [InlineData("<div class=k><div id=a style=\"height:100%\"></div></div>")]
     [InlineData("<div class=k><div style=\"position:absolute;inset:0\"><div id=a style=\"position:absolute;bottom:0;height:50%\">Text</div></div></div>")]
     [InlineData("<div class=k style=\"display:grid;grid-template-rows:20px minmax(0,1fr)\"><div>Head</div><div id=a>LINES</div></div>")]
+    [InlineData("<div class=k><div style=\"height:100%;display:grid;grid-template-rows:20px minmax(0,1fr) 20px\"><div>Head</div><div>LINES</div><div id=a>Foot</div></div></div>")]
     [InlineData("<div class=k style=\"height:auto;display:grid;grid-template-rows:20px minmax(0,0fr)\"><div>Head</div><div id=a style=\"min-height:0\">Closed</div></div>")]
     public void Other_Boxes_Stay_As_They_Are(string body)
     {
