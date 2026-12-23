@@ -255,11 +255,16 @@ public static partial class HtmlGraphicsRenderListBuilder
         bool bottomLeft = IsMitred(item.BottomColor, item.BottomStyle, widths.Bottom, item.LeftColor, item.LeftStyle, widths.Left, opacity);
         bool bottomRight = IsMitred(item.BottomColor, item.BottomStyle, widths.Bottom, item.RightColor, item.RightStyle, widths.Right, opacity);
 
-        // A side stops short of a mitred corner, which is drawn on its own below.
+        // A side stops short of a mitred corner, which is drawn on its own below. Where one lets something through, the corner
+        // belongs to the horizontal side alone, or it would be darker.
+        float rightStart = topRight || IsSeeThrough(item.TopColor, item.TopStyle, widths.Top, item.RightColor, item.RightStyle, widths.Right, opacity) ? top : 0;
+        float rightEnd = bottomRight || IsSeeThrough(item.BottomColor, item.BottomStyle, widths.Bottom, item.RightColor, item.RightStyle, widths.Right, opacity) ? bottom : 0;
+        float leftStart = topLeft || IsSeeThrough(item.TopColor, item.TopStyle, widths.Top, item.LeftColor, item.LeftStyle, widths.Left, opacity) ? top : 0;
+        float leftEnd = bottomLeft || IsSeeThrough(item.BottomColor, item.BottomStyle, widths.Bottom, item.LeftColor, item.LeftStyle, widths.Left, opacity) ? bottom : 0;
         DrawBorderSide(list, isHorizontal: true, RectangleF.FromLTRB(bounds.Left + (topLeft ? left : 0), bounds.Top, bounds.Right - (topRight ? right : 0), bounds.Top + top), item.TopColor, item.TopStyle, widths.Top, opacity);
-        DrawBorderSide(list, isHorizontal: false, RectangleF.FromLTRB(bounds.Right - right, bounds.Top + (topRight ? top : 0), bounds.Right, bounds.Bottom - (bottomRight ? bottom : 0)), item.RightColor, item.RightStyle, widths.Right, opacity);
+        DrawBorderSide(list, isHorizontal: false, RectangleF.FromLTRB(bounds.Right - right, bounds.Top + rightStart, bounds.Right, bounds.Bottom - rightEnd), item.RightColor, item.RightStyle, widths.Right, opacity);
         DrawBorderSide(list, isHorizontal: true, RectangleF.FromLTRB(bounds.Left + (bottomLeft ? left : 0), bounds.Bottom - bottom, bounds.Right - (bottomRight ? right : 0), bounds.Bottom), item.BottomColor, item.BottomStyle, widths.Bottom, opacity);
-        DrawBorderSide(list, isHorizontal: false, RectangleF.FromLTRB(bounds.Left, bounds.Top + (topLeft ? top : 0), bounds.Left + left, bounds.Bottom - (bottomLeft ? bottom : 0)), item.LeftColor, item.LeftStyle, widths.Left, opacity);
+        DrawBorderSide(list, isHorizontal: false, RectangleF.FromLTRB(bounds.Left, bounds.Top + leftStart, bounds.Left + left, bounds.Bottom - leftEnd), item.LeftColor, item.LeftStyle, widths.Left, opacity);
 
         if (topLeft)
             DrawMitredCorner(list, RectangleF.FromLTRB(bounds.Left, bounds.Top, bounds.Left + left, bounds.Top + top),
@@ -284,15 +289,22 @@ public static partial class HtmlGraphicsRenderListBuilder
     /// Each side used to be a rectangle the full length of its edge, so at a corner the side drawn
     /// last covered the other. Acid2's nose is two boxes of nothing but borders, a black side between
     /// two yellow ones, whose joins draw a black diamond; Broiler drew a black square. A corner whose
-    /// sides agree keeps the overlapping rectangles, which look the same and need no triangle, and a
-    /// translucent one keeps them too, since the mitre is drawn over a filled corner and would
-    /// composite twice.
+    /// sides agree keeps the overlapping rectangles, which look the same and need no triangle. One
+    /// that lets something through has no mitre either, which is drawn over a filled corner and
+    /// would composite twice: it belongs to the horizontal side.
     /// </remarks>
     private static bool IsMitred(BColor horizontalColor, string horizontalStyle, double horizontalWidth,
         BColor verticalColor, string verticalStyle, double verticalWidth, double opacity) =>
         opacity >= 1
         && horizontalColor != verticalColor
         && horizontalColor.A == 255 && verticalColor.A == 255
+        && IsSolidFill(horizontalStyle, horizontalWidth)
+        && IsSolidFill(verticalStyle, verticalWidth);
+
+    /// <summary>Whether something shows through a corner that both of its sides would fill.</summary>
+    private static bool IsSeeThrough(BColor horizontalColor, string horizontalStyle, double horizontalWidth,
+        BColor verticalColor, string verticalStyle, double verticalWidth, double opacity) =>
+        (opacity < 1 || horizontalColor.A < 255 || verticalColor.A < 255)
         && IsSolidFill(horizontalStyle, horizontalWidth)
         && IsSolidFill(verticalStyle, verticalWidth);
 

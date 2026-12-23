@@ -72,4 +72,13 @@ public sealed class BorderJoinTests
         Assert.Empty(renderList.RenderList.Commands.OfType<BRenderCommand.FillTriangle>());
         Assert.NotEmpty(renderList.RenderList.Commands.OfType<BRenderCommand.FillRect>());
     }
+
+    /// <summary>A border that lets something through is as dark in its corners as on its sides, as it is in an image.</summary>
+    [Theory]
+    [InlineData("border:6px solid rgba(50,100,200,.5)")]
+    [InlineData("border:6px solid #36c;opacity:.5")]
+    [InlineData("border:6px solid rgba(50,100,200,.5);border-width:3px 9px 0 5px")]
+    [InlineData("border:6px solid rgba(50,100,200,.5);border-width:0 9px 4px 0")]
+    public void A_See_Through_Border_Is_Not_Darker_In_Its_Corners(string style) => WindowPaint.AssertLikeAnImage(
+        $"<div style=\"margin:9px;width:60px;height:40px;{style}\"></div>");
 }
