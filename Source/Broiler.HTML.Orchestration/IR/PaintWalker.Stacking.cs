@@ -94,8 +94,9 @@ internal static partial class PaintWalker
     /// it paints those that belong to it as well.
     /// </summary>
     /// <param name="layer">The box as one that is painted by itself, if it is.</param>
+    /// <param name="isPartOfTable">Whether the outlines in it are left to the table.</param>
     private static void PaintFragment(
-        Fragment fragment, List<DisplayItem> items, Page page, PaintPlan.Layer? layer = null, TextBackground? textBackground = null, bool asInlineContent = false)
+        Fragment fragment, List<DisplayItem> items, Page page, PaintPlan.Layer? layer = null, TextBackground? textBackground = null, bool asInlineContent = false, bool isPartOfTable = false)
     {
         var style = fragment.Style;
         var viewport = page.Viewport;
@@ -259,16 +260,9 @@ internal static partial class PaintWalker
         if (clip is not null)
             items.Add(new RestoreItem { Bounds = bounds });
 
-        // CSS UI §2: the outline is painted just outside the border edge, over the
-        // element's own content and in-flow descendants, and is not clipped by the
-        // element's own overflow — so emit it after children and the clip restore.
-        // A menu that hangs from the box lies over it, as in browsers.
-        if (paintsOwnBox && HasOutline(style))
-        {
-            if (layer is not null)
-                page.Clips.MoveTo(layer.Clip);
-            EmitOutline(fragment, items);
-        }
+        // A menu that hangs from the box lies over its outline, as in browsers.
+        if (!isPartOfTable && !(asInlineContent && IsInlineBox(fragment)))
+            EmitOutlines(fragment, items, page, layer);
 
         // Steps 8 and 9: the other boxes that are painted by themselves, by z-index and then in tree order.
         for (; next < layer?.Layers.Count; next++)
@@ -577,12 +571,6 @@ internal static partial class PaintWalker
 
         if (clip is not null)
             items.Add(new RestoreItem { Bounds = bounds });
-
-        // CSS UI §2: the outline paints just outside the border edge, over the
-        // element's content and in-flow descendants, and is not clipped by the
-        // element's own overflow — emitted after children and the clip restore.
-        if (isVisible && HasOutline(style))
-            EmitOutline(fragment, items);
     }
 
     /// <summary>
@@ -612,7 +600,7 @@ internal static partial class PaintWalker
         foreach (var child in table.Children)
         {
             if (!IsColumnOrGroup(child) && !page.Plan.IsLayer(child))
-                PaintFragment(child, items, page, textBackground: textBackground);
+                PaintFragment(child, items, page, textBackground: textBackground, isPartOfTable: true);
         }
 
         static bool IsColumnOrGroup(Fragment child) => child.Style.Display is "table-column" or "table-column-group";

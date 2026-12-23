@@ -136,6 +136,7 @@ internal sealed partial class PaintPlan
 
         if (PaintWalker.HasRadius(fragment.Style))
             _roundBoxes[box] = fragment;
+        AddOutline(box, fragment);
         HasFloats |= fragment.Style.Float is "left" or "right";
 
         bool isPositioned = box.Position is "relative" or "absolute" or "fixed" or "sticky";

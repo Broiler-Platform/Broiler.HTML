@@ -2199,6 +2199,10 @@ internal sealed class LayoutTreeBuilder
         var standIn = CssBoxHelper.CreateBlock(parentBox, baseUrl, inlineBox.HtmlTag, before: block);
         standIn.InheritStyle(inlineBox);
         standIn.IsBlockifiedInlineSplit = true;
+        standIn.OutlineStyle = inlineBox.OutlineStyle;
+        standIn.OutlineWidth = inlineBox.OutlineWidth;
+        standIn.OutlineColor = inlineBox.OutlineColor;
+        standIn.OutlineOffset = inlineBox.OutlineOffset;
         block.ParentBox = standIn;
     }
 
@@ -2275,8 +2279,8 @@ internal sealed class LayoutTreeBuilder
         if (inlineBox.Boxes.Count > 0)
             (rightBox ??= CopyInto(parentBox)).SetAllBoxes(inlineBox);
 
-        // The block leads where a link around it does.
-        bool needsStandIn = inlineBox.IsClickable && !parentBox.Boxes[1].IsBrElement;
+        // The block leads where a link around it does, and an automatic outline goes around it as well.
+        bool needsStandIn = (inlineBox.IsClickable || inlineBox.OutlineStyle.Equals("auto", StringComparison.OrdinalIgnoreCase)) && !parentBox.Boxes[1].IsBrElement;
         if (needsStandIn)
             PutStandInAround(parentBox.Boxes[1], inlineBox, baseUrl);
 
