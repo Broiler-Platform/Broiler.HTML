@@ -93,6 +93,7 @@ public sealed class BlockInInlineTests
     [InlineData("one <span>two <div style=\"position:absolute\">out</div>three<div>four</div></span>", "one:0 two:0 out:1 three:0 four:1")]
     [InlineData("<p>one</p>two <span style=\"position:relative\">three <div style=\"position:absolute;top:0;left:0\">out</div>four<div>five</div></span>", "one:0 two:1 three:1 out:1 four:1 five:2")]
     [InlineData("<p>one</p><span style=\"position:relative\">two<div>three<b style=\"position:absolute;top:0;left:90px\">out</b></div></span>four", "one:0 two:1 three:2 out:1 four:3")]
+    [InlineData("<p>one</p><span style=\"position:sticky\">two<div>three<b style=\"position:absolute;top:0;left:90px\">out</b></div></span>four", "one:0 two:1 three:2 out:1 four:3")]
     [InlineData("<p>one</p><span style=\"position:relative\"><div>two<div style=\"position:absolute\">out</div></div><div>three</div></span>", "one:0 two:1 out:2 three:2")]
     public void What_Is_Positioned_Has_Its_Place(string page, string lines)
     {
