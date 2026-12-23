@@ -107,12 +107,12 @@ internal sealed class LayoutTreeBuilder
 
         _documentIndependentStyleSet = styleSet;
         _htmlContainer = htmlContainer;
+        var viewport = htmlContainer.ViewportSize;
         using (Broiler.Layout.Diagnostics.RenderStageTrace.Measure(Broiler.Layout.Diagnostics.RenderStageTrace.SubStages.CssParse))
-            CascadeParseStyles(root, ref styleSet);
+            CascadeParseStyles(root, new ApplicableSheets(root, viewport), ref styleSet);
 
         // Resolve every stylesheet, inline declaration, generated pseudo-element,
         // animation, and ::selection rule through the shared model and style engine.
-        var viewport = htmlContainer.ViewportSize;
         var canonicalDocument = SharedRendererCascade.FindCanonicalDocument(root);
         // :target of the fragment the host navigated to, and :visited of the links it has been to, when
         // the host says (RendererSelectorState); the markup's stamps otherwise.
@@ -212,11 +212,12 @@ internal sealed class LayoutTreeBuilder
         var container = _htmlContainer
             ?? throw new InvalidOperationException("A nested document is styled only while a tree is prepared.");
 
+        var viewport = container.ViewportSize;
+        var sheets = new ApplicableSheets(nestedRoot, viewport);
         foreach (var child in nestedRoot.Boxes)
-            CascadeParseStyles(child, ref styleSet);
+            CascadeParseStyles(child, sheets, ref styleSet);
 
         var baseUrl = nestedRoot.BaseUrl;
-        var viewport = container.ViewportSize;
         var document = FindNestedCanonicalDocument(nestedRoot);
         var selectorState = RendererSelectorState.For(container, document: null, baseUrl);
         var engine = SharedRendererCascade.BuildEngine(document, styleSet, (int)viewport.Width, (int)viewport.Height, selectorState, BodyColors.StyleSheetOf(nestedRoot));
@@ -257,7 +258,7 @@ internal sealed class LayoutTreeBuilder
         return nestedRoot.SourceElement?.OwnerDocument;
     }
 
-    private void CascadeParseStyles(CssBox box, ref HtmlStyleSet styleSet)
+    private void CascadeParseStyles(CssBox box, ApplicableSheets sheets, ref HtmlStyleSet styleSet)
     {
         // A nested browsing context's sub-document is another document, and its <style> and
         // <link rel=stylesheet> style that document only (CSSOM §6.1, "document or shadow root
@@ -295,16 +296,21 @@ internal sealed class LayoutTreeBuilder
                 box.HtmlTag.Name.Equals("link", StringComparison.OrdinalIgnoreCase) &&
                 ContainsStylesheetRel(box.GetAttribute("rel", string.Empty)))
             {
+                // It is loaded in any case, as in browsers: what does not apply now may do so on paper, or in a wider window.
                 _stylesheetLoader.LoadStylesheet(box.GetAttribute("href", string.Empty), (Dictionary<string, string>)box.HtmlTag.Attributes, out string? stylesheet, out Broiler.CSS.CssStyleSheet? stylesheetModel);
-                if (stylesheet != null)
-                    styleSet = styleSet.AppendAuthorStyleSheet(new Broiler.CSS.CssParser().ParseStyleSheet(stylesheet));
-                else if (stylesheetModel != null)
-                    styleSet = styleSet.AppendAuthorStyleSheet(stylesheetModel);
+                if (sheets.Contains(box.HtmlTag))
+                {
+                    if (stylesheet != null)
+                        styleSet = styleSet.AppendAuthorStyleSheet(new Broiler.CSS.CssParser().ParseStyleSheet(stylesheet));
+                    else if (stylesheetModel != null)
+                        styleSet = styleSet.AppendAuthorStyleSheet(stylesheetModel);
+                }
             }
 
             // Check for the <style> tag
             if (!sheetDisabled &&
-                box.HtmlTag.Name.Equals("style", StringComparison.OrdinalIgnoreCase) && box.Boxes.Count > 0)
+                box.HtmlTag.Name.Equals("style", StringComparison.OrdinalIgnoreCase) && box.Boxes.Count > 0 &&
+                sheets.Contains(box.HtmlTag))
             {
                 foreach (var child in box.Boxes)
                     styleSet = styleSet.AppendAuthorStyleSheet(
@@ -313,7 +319,7 @@ internal sealed class LayoutTreeBuilder
         }
 
         foreach (var childBox in box.Boxes)
-            CascadeParseStyles(childBox, ref styleSet);
+            CascadeParseStyles(childBox, sheets, ref styleSet);
     }
 
 

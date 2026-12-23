@@ -90,6 +90,12 @@ The `StylesheetLoad` and `ImageLoad` events, `data:` URLs, local files and the o
 
 Without a transport (`HtmlRender`, the command-line tool, the WPT runner), the renderer loads through process-wide clients that send the Broiler User-Agent and follow redirects as before, but send and store no cookies.
 
+### Which style sheets apply
+
+All style sheets of a page that are not `disabled` are loaded, as in browsers. Those apply whose `media` matches, and whose `title`, if they have one, is that of the page's preferred set. An `alternate stylesheet` outside of that set is off. Sheets for print apply within a `CssPagedMedia.Pin` of Broiler.CSS.Dom. The renderer runs no scripts, but a sheet that its `onload` handler switches on applies, as in `media="print" onload="this.media='all'"`.
+
+What `media` and `@media` say about the width and height is compared with `HtmlContainer.MaxSize` when the document is set. If that changes, `RestyleDocument` compares again. Another layout alone does not.
+
 ## Build and validation
 
 Run the repository build from the repository root:
