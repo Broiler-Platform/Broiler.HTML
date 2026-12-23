@@ -179,9 +179,21 @@ public sealed class EndlessWindowTests
     [InlineData("<div id=a style=\"height:50vh;background:#eee\"></div>", 0)]
     [InlineData("<div id=a style=\"width:50vmin;height:50vmin\"></div>", 300)]
     [InlineData("<div id=a style=\"width:20vh;height:20vh;border-radius:50%\">Text</div>", 120)]
+    [InlineData("<div id=a style=\"height:100vh;display:grid;grid-template:1fr 1fr/1fr 1fr\">BACK BACK BACK BACK</div>", 600)]
+    [InlineData("<div id=a style=\"height:100vh;display:grid;grid-template:repeat(2,minmax(0,1fr))/1fr\"><div>BACK</div><div style=\"height:100%;background:url(PICTURE)\"></div></div>", 600)]
+    [InlineData("<div id=a style=\"min-height:50vh;display:flex\">BACK BACK</div>", 300)]
+    [InlineData("<div id=a style=\"height:100vh;display:flex;flex-direction:column\"><div style=\"height:90px\">Text</div>BACK</div>", 600)]
+    [InlineData("<div id=a style=\"height:calc(100vh - 100px);position:relative\"><div style=\"position:absolute;inset:0;background:url(PICTURE)\"></div></div>", 500)]
+    [InlineData("<div id=a style=\"height:100vh;position:relative\"><div style=\"position:absolute;inset:0;display:flex\">BACK</div></div>", 600)]
+    [InlineData("<div id=a style=\"position:fixed;inset:0;background:url(PICTURE)\"></div>", 600)]
+    [InlineData("<div id=a style=\"height:100vh;display:flex\"><div style=\"height:90px\">Text</div>BACK</div>", 90)]
+    [InlineData("<div id=a style=\"height:100vh;display:flex;flex-direction:column\"><div style=\"height:90px\">Text</div><div style=\"background:url(PICTURE)\"></div></div>", 90)]
+    [InlineData("<div id=a style=\"height:100vh;display:flex;align-items:center\"><div style=\"height:90px\">Text</div><div style=\"background:url(PICTURE)\"></div></div>", 90)]
+    [InlineData("<div id=a style=\"height:100vh;display:grid;grid-template:repeat(2,minmax(0,1fr))/1fr 1fr\">FULL FULL FULL FULL</div>", 400)]
     public void Pictures_And_Spaces_Are_As_In_A_Usual_Window(string body, float height)
     {
         const string Picture = "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22900%22 height=%22450%22/%3E";
+        body = body.Replace("BACK", "<div style=\"flex:1;background:url(PICTURE)\"></div>").Replace("FULL", "<img style=\"width:100%;height:100%\" src=\"PICTURE\">");
         using var container = LaidOut(Page(string.Empty, body.Replace("PICTURE", Picture)), new SizeF(800, 0));
 
         Assert.Equal(height, Box(container, "a").Height, 0.5f);
@@ -254,6 +266,15 @@ public sealed class EndlessWindowTests
     [InlineData(".s{height:100vh}.c{margin-top:-100vh}", "<div class=s>Text behind</div><div class=c>LINES</div>")]
     [InlineData(".s{height:50vh}.c{position:relative;top:-10vh}", "<div class=s>Hero</div><div class=c>Card</div>")]
     [InlineData("textarea{height:50vh}", "<textarea>One\nTwo</textarea>")]
+    [InlineData(".a{height:100vh;display:grid;grid-template-rows:auto minmax(0,1fr) auto}", "<div class=a><header>Head</header><div>LINES</div><footer>Foot</footer></div>")]
+    [InlineData(".a{min-height:100vh;display:grid;grid-template-rows:auto minmax(100px,1fr) 20px}", "<div class=a><header>Head</header><div>LINES</div><footer>Foot</footer></div>")]
+    [InlineData(".a{height:100vh;display:grid;grid-template-rows:repeat(3,minmax(0,1fr))}", "<div class=a><div>One</div><div>LINES</div><div>Three</div></div>Text")]
+    [InlineData(".a{height:100vh;display:grid;grid-auto-rows:minmax(0,1fr)}", "<div class=a><div>One</div><div>LINES</div><div>Three</div></div>Text")]
+    [InlineData("html,body,.a{height:100%}.a{display:grid;grid-template-rows:minmax(0,1fr) auto}p{margin:0}", "<div class=a><div>LINES</div><footer>Foot</footer></div>")]
+    [InlineData(".a{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr)}", "<div class=a><header>Head</header><div>LINES</div></div>")]
+    [InlineData(".a{height:100vh;display:flex}.m{display:grid;grid-template-rows:auto minmax(0,1fr) auto}p{margin:0}", "<div class=a><nav>Menu</nav><div class=m><b>Head</b><div>LINES</div><b>Foot</b></div></div>")]
+    [InlineData(".d{max-height:90dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto}", "<div class=d><b>Title</b><div>LINES</div><b>Close</b></div>")]
+    [InlineData(".o{position:fixed;inset:0;display:flex;align-items:center}.d{display:grid;grid-template-rows:auto minmax(0,1fr) auto}", "<div class=o><div><div class=d><b>Title</b><div>LINES</div><b>Close</b></div></div></div>")]
     public void Nothing_Is_Lost(string css, string body)
     {
         foreach (string doctype in (string[])["<!DOCTYPE html>", ""])
@@ -295,6 +316,47 @@ public sealed class EndlessWindowTests
         Assert.Equal(90, container.ActualSize.Height);
     }
 
+    /// <summary>
+    /// The rows of a grid are as tall as what is in them if there is no height that they could share. Its columns, its other rows and
+    /// the width of the image are those of a grid with a height.
+    /// </summary>
+    [Theory]
+    [InlineData("", "WORDS")]
+    [InlineData("*{box-sizing:border-box}.a{padding:8px}", "WORDS")]
+    [InlineData("main{overflow:auto}", "WORDS")]
+    [InlineData("main{width:100%;padding:0;border:0}", "<p>WORDS</p>")]
+    [InlineData(".a{display:inline-grid}", "WORDS")]
+    [InlineData(".a{max-width:500px}", "WORDS")]
+    [InlineData(".b{display:flex}.a{flex:1}", "WORDS")]
+    [InlineData("", "<img style=\"max-width:100%\" src=\"data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22900%22 height=%22450%22/%3E\">")]
+    [InlineData(".c{display:grid;height:100%;grid-template:minmax(0,1fr) auto/1fr 1fr}", "<div class=c><p>WORDS</p><p>WORDS</p><b>End</b></div>")]
+    public void A_Grid_Keeps_Its_Columns(string css, string content)
+    {
+        content = content.Replace("WORDS", string.Join(' ', Enumerable.Range(1, 300).Select(static i => $"word{i}")));
+        string html = Page(".a{height:100vh;display:grid;grid-template:60px minmax(0,1fr) 40px/200px minmax(0,1fr)}header,footer{grid-column:1/3}"
+            + $"main{{padding:5px;border:2px solid}}{css}",
+            $"<div class=b><div class=a id=a><header id=h>Head</header><nav id=n>Menu</nav><main id=m>{content}</main><footer id=f>Foot</footer></div></div>");
+        string[] panes = ["a", "h", "n", "m", "f"];
+        using var container = LaidOut(html, new SizeF(800, 0));
+        var inEndless = panes.Select(id => Box(container, id)).ToList();
+        using var known = LaidOut(html, new SizeF(800, 600));
+        var inKnown = panes.Select(id => Box(known, id)).ToList();
+
+        Assert.Empty(WordsThatCannotBeRead(container));
+        Assert.Equal(inKnown.Select(static box => (box.Left, box.Width)), inEndless.Select(static box => (box.Left, box.Width)));
+        Assert.Equal((60, 40), (inEndless[1].Height, inEndless[4].Height));
+        Assert.Equal((inEndless[1].Bottom, inEndless[3].Bottom), (inEndless[3].Top, inEndless[4].Top));
+        Assert.Equal(ImageOf(html.Replace("100vh", "600px")).Width, ImageOf(html).Width);
+
+        container.MaxSize = new SizeF(800, 600);
+        container.PerformLayout();
+        Assert.Equal(inKnown, panes.Select(id => Box(container, id)));
+
+        container.MaxSize = new SizeF(800, 0);
+        container.PerformLayout();
+        Assert.Equal(inEndless, panes.Select(id => Box(container, id)));
+    }
+
     /// <summary>What the height of the window has nothing to do with is where it always is.</summary>
     [Theory]
     [InlineData("<div class=k><div id=a style=\"position:absolute;bottom:0;height:50%\">Text</div></div>")]
@@ -305,6 +367,8 @@ public sealed class EndlessWindowTests
     [InlineData("<div class=k style=\"display:flex;flex-direction:column\"><div id=a style=\"flex:1;height:0\">LINES</div></div>")]
     [InlineData("<div class=k><div id=a style=\"height:100%\"></div></div>")]
     [InlineData("<div class=k><div style=\"position:absolute;inset:0\"><div id=a style=\"position:absolute;bottom:0;height:50%\">Text</div></div></div>")]
+    [InlineData("<div class=k style=\"display:grid;grid-template-rows:20px minmax(0,1fr)\"><div>Head</div><div id=a>LINES</div></div>")]
+    [InlineData("<div class=k style=\"height:auto;display:grid;grid-template-rows:20px minmax(0,0fr)\"><div>Head</div><div id=a style=\"min-height:0\">Closed</div></div>")]
     public void Other_Boxes_Stay_As_They_Are(string body)
     {
         body = body.Replace("LINES", Lines);
@@ -315,11 +379,16 @@ public sealed class EndlessWindowTests
         Assert.Equal(plain.ActualSize, tall.ActualSize);
     }
 
-    /// <summary>Only a page with boxes that wait for the end of the window takes more than one layout.</summary>
+    /// <summary>
+    /// Only a page with boxes that wait for the end of the window takes more than one layout, or with a grid whose rows would share
+    /// its height.
+    /// </summary>
     [Theory]
     [InlineData("", 1)]
     [InlineData("html,body{height:100%}.w{min-height:100vh}.m{max-height:50vh}", 1)]
     [InlineData(".w{height:100vh;display:flex;flex-direction:column}", 1)]
+    [InlineData(".w{height:500px;display:grid;grid-template-rows:minmax(0,1fr)}.f{min-height:10vh}", 1)]
+    [InlineData(".w{height:100vh;display:grid;grid-template-rows:minmax(0,1fr)}", 2)]
     [InlineData(".f{position:fixed;bottom:0}", 3)]
     public void Other_Pages_Are_Laid_Out_Once(string css, int layouts)
     {

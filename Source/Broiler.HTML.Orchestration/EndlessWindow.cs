@@ -27,7 +27,7 @@ namespace Broiler.HTML.Orchestration;
 /// </para>
 /// <para>
 /// Boxes that are placed in the window, such as a footer at its end, get their place when the page has its height. They are in
-/// EndlessWindow.Placed.cs.
+/// EndlessWindow.Placed.cs. The rows of grids are in EndlessWindow.Grids.cs.
 /// </para>
 /// </remarks>
 internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, string? writingMode)
@@ -50,10 +50,7 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
         MinHeight = new(static box => box.MinHeight, static (box, value) => box.MinHeight = value),
         MaxHeight = new(static box => box.MaxHeight, static (box, value) => box.MaxHeight = value),
         Contain = new(static box => box.Contain, static (box, value) => box.Contain = value),
-        LineHeight = new(static box => box.LineHeight, static (box, value) => box.LineHeight = value),
-        FlexBasis = new(static box => box.FlexBasis, static (box, value) => box.FlexBasis = value),
-        GridTemplateRows = new(static box => box.GridTemplateRows, static (box, value) => box.GridTemplateRows = value),
-        GridAutoRows = new(static box => box.GridAutoRows, static (box, value) => box.GridAutoRows = value);
+        LineHeight = new(static box => box.LineHeight, static (box, value) => box.LineHeight = value);
 
     /// <summary>The lengths that go by the height of the window. In vertical text, <c>vi</c> is one of them, and not <c>vb</c>.</summary>
     private readonly Regex _lengths = CssWritingMode.IsVertical(writingMode) ? LengthsInVerticalPage() : LengthsInPage();
@@ -71,7 +68,7 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
     private readonly Dictionary<CssBox, (double Height, PlacedBox? By)> _tall = [];
 
     /// <summary>The boxes that are at least as tall as the window, or a part of it. See <see cref="_tall"/>.</summary>
-    private readonly Dictionary<CssBox, PlacedBox?> _atLeastTall = [];
+    private readonly Dictionary<CssBox, (double Height, PlacedBox? By)> _atLeastTall = [];
 
     /// <summary>The boxes that keep their height since it goes with their width, as that of a square does.</summary>
     private readonly HashSet<CssBox> _shapes = [];
@@ -81,6 +78,9 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
     /// usual height.
     /// </summary>
     private readonly Dictionary<CssBox, double> _growing = [];
+
+    /// <summary>The boxes in the flow with nothing in them but a picture for their background.</summary>
+    private readonly List<CssBox> _backdrops = [];
 
     /// <summary>Lays the page out in this window.</summary>
     public void LayOut()
@@ -92,7 +92,9 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
         if (!IsNeeded)
         {
             LeaveOthers(static _ => false);
+            _sharing.Clear();
             _growing.Clear();
+            _backdrops.Clear();
             _hasBoxesAtEnd = false;
         }
         else if (_placed.Count > 0 || _growing.Count > 0)
@@ -104,8 +106,16 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
         }
 
         page.LayOutPage(height);
-        if (_placed.Count > 0 || _shapes.Count > 0 || _growing.Count > 0 || _hasBoxesAtEnd)
+        float width = page.ActualSize.Width;
+        bool isHeld = LetRowsCount();
+        if (isHeld)
+            page.LayOutPage(height, isAgain: true);
+        if (_placed.Count > 0 || _shapes.Count > 0 || _growing.Count > 0 || _backdrops.Count > 0 || _hasBoxesAtEnd)
             EndWithPage(height);
+
+        // A width that a box has been given would make the page as wide, too.
+        if (isHeld)
+            page.ActualSize = page.ActualSize with { Width = width };
     }
 
     /// <summary>Whether there is anything on the page that goes by the height of the window.</summary>
@@ -143,6 +153,8 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
         _atLeastTall.Clear();
         _shapes.Clear();
         _growing.Clear();
+        _backdrops.Clear();
+        _sharing.Clear();
         _placed.Clear();
         _filling.Clear();
         _hasBoxesAtEnd = false;
@@ -194,8 +206,13 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
         string height = HeightOf(box).Get(box), minHeight = box.MinHeight;
         if (IsPicture(box))
         {
+            // In a grid, a percentage is a part of the row, and not of the grid.
+            if (ContainerOf(box).Display is "grid" or "inline-grid")
+                whole = null;
             Settle(box, Height, whole);
             Settle(box, MinHeight, whole);
+            if (IsBackdrop(box))
+                _backdrops.Add(box);
         }
         else if (IsShape(box))
         {
@@ -205,7 +222,7 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
         {
             if (GoesByWindow(height, isInTallBox))
             {
-                _tall[box] = (Math.Max(0, LengthOf(box, height, whole ?? 0) + EdgesNotInHeight(box) - EdgesOf(box)), GoesByWindow(height) ? null : _place);
+                _tall[box] = (ContentHeight(height), GoesByWindow(height) ? null : _place);
 
                 // What a placed box gets in the end is never less than what is in this one.
                 if (isInFilling && height.Trim() == "100%")
@@ -216,7 +233,7 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
 
             if (GoesByWindow(minHeight, isInTallBox && !isInFilling))
             {
-                _atLeastTall[box] = GoesByWindow(minHeight) ? null : _place;
+                _atLeastTall[box] = (ContentHeight(minHeight), GoesByWindow(minHeight) ? null : _place);
                 string rest = WithoutWindow(minHeight, isInTallBox, "0px");
                 Change(box, MinHeight, LengthOf(box, rest, whole: 100) > 0 ? rest : CssConstants.Auto);
             }
@@ -231,11 +248,10 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
             Change(box, MaxHeight, LengthOf(box, rest, whole: 100) > 0 ? rest : NoLimit);
         }
 
-        if (IsInColumn(box) && Given(box.Height) is not null
-            && double.TryParse(box.FlexGrow, NumberStyles.Float, CultureInfo.InvariantCulture, out double grow) && grow > 0)
-        {
+        if (IsInColumn(box) && Given(box.Height) is not null && Grows(box))
             _growing[box] = box.Size.Height;
-        }
+
+        double ContentHeight(string length) => Math.Max(0, LengthOf(box, length, whole ?? 0) + EdgesNotInHeight(box) - EdgesOf(box));
     }
 
     /// <summary>
@@ -284,17 +300,6 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
             Change(box, property, Pixels(LengthOf(box, length, height)));
     }
 
-    /// <summary>Lets the rows of a grid and the boxes in a column be as tall as their content if they go by the window.</summary>
-    private void TakeTracks(CssBox box)
-    {
-        if (GoesByWindow(box.GridTemplateRows))
-            Change(box, GridTemplateRows, RowsOfContent(box.GridTemplateRows));
-        if (GoesByWindow(box.GridAutoRows))
-            Change(box, GridAutoRows, RowsOfContent(box.GridAutoRows));
-        if (GoesByWindow(box.FlexBasis) && IsInColumn(box))
-            Change(box, FlexBasis, CssConstants.Auto);
-    }
-
     /// <summary>
     /// Leaves a box in its place that goes up by a part of the window, to lie over the end of the box before it. That one is not
     /// so tall any more, and there would be other things under this box, or it would be off the page.
@@ -326,9 +331,12 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
     private static bool IsPicture(CssBox box) =>
         box.IsReplaced
         || box.HtmlTag?.Name.ToLowerInvariant() is "select" or "progress" or "meter"
-        || (box.Boxes.Count == 0 && box.Words.TrueForAll(static word => word.IsSpaces)
-            && box.Position is not (CssConstants.Absolute or CssConstants.Fixed)
-            && box.BackgroundImage?.Contains("url(", StringComparison.OrdinalIgnoreCase) == true);
+        || (box.Position is not (CssConstants.Absolute or CssConstants.Fixed) && IsBackdrop(box));
+
+    /// <summary>Whether there is nothing in a box but a picture for its background.</summary>
+    private static bool IsBackdrop(CssBox box) =>
+        box.Boxes.Count == 0 && box.Words.TrueForAll(static word => word.IsSpaces)
+        && box.BackgroundImage?.Contains("url(", StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>
     /// Whether a box is a square, a circle or the like: its width goes by the height or the shorter side of the window, too. Its
@@ -365,12 +373,6 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
         return isInTallBox ? Percentages().Replace(rest, ofWindow) : rest;
     }
 
-    private string RowsOfContent(string rows)
-    {
-        rows = Calculations().Replace(rows, match => _lengths.IsMatch(match.Value) ? CssConstants.Auto : match.Value);
-        return _lengths.Replace(rows, CssConstants.Auto).Replace("fit-content(auto)", CssConstants.Auto, StringComparison.OrdinalIgnoreCase);
-    }
-
     /// <param name="isInTallBox">Whether percentages go by the window.</param>
     private bool GoesByWindow(string? length, bool isInTallBox = false) =>
         !string.IsNullOrEmpty(length)
@@ -392,13 +394,18 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
     private static bool IsInColumn(CssBox box) =>
         box.ParentBox is { Display: "flex" or "inline-flex", FlexDirection: "column" or "column-reverse" };
 
+    /// <summary>Whether a box in a row or a column gets a share of what is left there.</summary>
+    private static bool Grows(CssBox box) =>
+        double.TryParse(box.FlexGrow, NumberStyles.Float, CultureInfo.InvariantCulture, out double grow) && grow > 0;
+
     /// <summary>The borders and the padding above and below the content of a box.</summary>
     private static double EdgesOf(CssBox box) =>
         box.ActualBorderTopWidth + box.ActualPaddingTop + box.ActualPaddingBottom + box.ActualBorderBottomWidth;
 
     /// <summary>The same, unless the <c>height</c> of the box includes them.</summary>
-    private static double EdgesNotInHeight(CssBox box) =>
-        string.Equals(box.BoxSizing, "border-box", StringComparison.OrdinalIgnoreCase) ? 0 : EdgesOf(box);
+    private static double EdgesNotInHeight(CssBox box) => IsBorderBox(box) ? 0 : EdgesOf(box);
+
+    private static bool IsBorderBox(CssBox box) => string.Equals(box.BoxSizing, "border-box", StringComparison.OrdinalIgnoreCase);
 
     private void Change(CssBox box, Property property, string value)
     {

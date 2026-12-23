@@ -183,7 +183,7 @@ internal sealed partial class EndlessWindow
             for (int round = 0; round < 4 && MakeRoom(plan); round++)
                 plan = LayOutAgain();
 
-            if (!isAnyWaiting)
+            if (!isAnyWaiting && _raised.Count == 0)
                 return;
 
             End = Place(plan);
@@ -215,9 +215,7 @@ internal sealed partial class EndlessWindow
         bool Visit(CssBox box, bool isStretched)
         {
             bool isTall = isStretched || IsTall(box) || FillsWindow(box);
-            bool stretches = box.Display is "flex" or "inline-flex" or "grid" or "inline-grid"
-                || box.Display?.Contains("table", StringComparison.Ordinal) == true;
-            bool holdsOne = false;
+            bool stretches = Stretches(box), holdsOne = false;
             foreach (var child in box.Boxes)
                 holdsOne |= Visit(child, isTall && stretches) && child.Position is not (CssConstants.Absolute or CssConstants.Fixed);
 
@@ -234,9 +232,14 @@ internal sealed partial class EndlessWindow
     }
 
     /// <summary>Whether a box has its height, or its least height, from the window.</summary>
-    private bool IsTall(CssBox box) =>
-        (_tall.TryGetValue(box, out var tall) && tall.By is not { IsLeft: true })
-        || (_atLeastTall.TryGetValue(box, out var by) && by is not { IsLeft: true });
+    private bool IsTall(CssBox box) => UsualHeightOf(box) is not null;
+
+    /// <summary>How tall the content of a box is in a window of the usual height. It is null if the box does not go by the window.</summary>
+    private double? UsualHeightOf(CssBox box)
+    {
+        double? height = _tall.TryGetValue(box, out var tall) && tall.By is not { IsLeft: true } ? tall.Height : null;
+        return _atLeastTall.TryGetValue(box, out var least) && least.By is not { IsLeft: true } ? Math.Max(height ?? 0, least.Height) : height;
+    }
 
     /// <summary>
     /// Gives their place back to the boxes in a frame that is as tall as it would be in a window with a height. That window has
@@ -284,6 +287,8 @@ internal sealed partial class EndlessWindow
             var frame = inFrame.Key;
             var contents = ContentsOf(frame, plan);
             double height = InnerHeightOf(frame), room = inFrame.Max(placed => RoomFor(placed.Key, placed.Value, height, contents));
+            if (IsBehindNothing(inFrame, contents))
+                room = Math.Max(room, inFrame.First().Value.UsualFrame);
             if (room <= height + 0.5)
                 continue;
 
@@ -306,8 +311,21 @@ internal sealed partial class EndlessWindow
                 Change(box, Height, CssConstants.Auto);
         }
 
+        foreach (var backdrop in _backdrops)
+        {
+            if (backdrop.Size.Height < 0.5 && TallAround(backdrop) is { } around && !_raised.Contains(around))
+                Raise(around, UsualHeightOf(around)!.Value + PaddingsOf(around));
+        }
+
         return _changes.Count > before;
     }
+
+    /// <summary>
+    /// Whether there are only pictures in the background of a frame, and nothing before them. They would not show if it were as
+    /// tall as its content.
+    /// </summary>
+    private static bool IsBehindNothing(IEnumerable<KeyValuePair<CssBox, PlacedBox>> inFrame, Contents contents) =>
+        contents.Words.Count == 0 && inFrame.Any(static placed => placed.Value.Shows && IsBackdrop(placed.Key));
 
     /// <summary>Makes a frame at least so tall between its borders.</summary>
     private void Raise(CssBox frame, double height)
@@ -321,11 +339,12 @@ internal sealed partial class EndlessWindow
     private float Place(PaintPlan plan)
     {
         double end = page.Location.Y + page.ActualSize.Height, window = Math.Max(end, _leastHeight);
-        if (_placed.Values.Any(static place => place.Frame is null))
+        var inWindow = _placed.Where(static placed => placed.Value.Frame is null).ToList();
+        if (inWindow.Count > 0)
         {
             var contents = ContentsOf(frame: null, plan);
-            window = Math.Max(window, _placed.Where(static placed => placed.Value.Frame is null)
-                .Max(placed => RoomFor(placed.Key, placed.Value, end, contents)));
+            window = Math.Max(window, IsBehindNothing(inWindow, contents) ? UsualHeight : 0);
+            window = Math.Max(window, inWindow.Max(placed => RoomFor(placed.Key, placed.Value, end, contents)));
         }
 
         foreach (var (box, place) in _placed)
