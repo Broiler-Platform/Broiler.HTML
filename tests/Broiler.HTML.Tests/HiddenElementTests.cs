@@ -20,6 +20,8 @@ public sealed class HiddenElementTests
     [InlineData("<b>a</b>\n_\t<b>b</b>", "<b>a</b> <b>b</b>")]
     [InlineData("<b>a</b>__ <b>b</b>", "<b>a</b> <b>b</b>")]
     [InlineData("<b>a</b>_<b>b</b>", "<b>a</b><b>b</b>")]
+    [InlineData("<b>a</b> _&nbsp;<b>b</b>", "<b>a</b> &nbsp;<b>b</b>")]
+    [InlineData("<b>a</b> _&emsp;<b>b</b>", "<b>a</b> &emsp;<b>b</b>")]
     [InlineData("a _ <b>b</b>", "a <b>b</b>")]
     [InlineData("<b>a</b> _ b", "<b>a</b> b")]
     [InlineData("<i>a_ </i>b", "<i>a </i>b")]

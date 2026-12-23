@@ -2081,10 +2081,13 @@ internal sealed class LayoutTreeBuilder
             {
                 bool isOwnLineEmpty = true;
                 CorrectLineBreaksBlocks(childBox, ref isOwnLineEmpty);
-                if (!isOutOfFlow)
-                    isLineEmpty = !isOnLineWhole;
 
-                // After a line break that white-space keeps, the line that the float is on is a new one.
+                // After a line break that white-space keeps, a new line begins. Layout has made it already after one that is all
+                // there is on its line.
+                if (!isOutOfFlow)
+                    isLineEmpty = !isOnLineWhole || (InlineRuns.EndsInLine(childBox) == false && !(isLineEmpty && childBox.Words.Count == 1));
+
+                // The line that a float is on is a new one after it, too.
                 else if (childBox.Float != CssConstants.None && i > 0 && InlineRuns.EndsInLine(box.Boxes[i - 1]) == false)
                     isLineEmpty = true;
             }
