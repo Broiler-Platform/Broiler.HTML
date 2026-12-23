@@ -36,6 +36,7 @@ public sealed class LineBreakAndWrapperTests
     [InlineData("<i><br>a</i><br>b", 2)]
     [InlineData("<i><br>a</i><br><br>b", 3)]
     [InlineData("<i>a<br></i><br>b", 2)]
+    [InlineData("<i><br></i><u>a</u><br>b", 2)]
     [InlineData("a<br><i><br></i><i><u><br>c</u></i>b", 3)]
     [InlineData("<i><div>d</div>a</i><br>b", 2)]
     [InlineData("<i>a<div>d</div></i><br>b", 3)]

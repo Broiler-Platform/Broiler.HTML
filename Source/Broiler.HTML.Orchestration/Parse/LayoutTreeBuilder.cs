@@ -2019,96 +2019,63 @@ internal sealed class LayoutTreeBuilder
 
     /// <summary>
     /// Returns whether <paramref name="box"/> is an atomic inline-level box
-    /// (<c>inline-block</c>, <c>inline-flex</c>, or <c>inline-grid</c>).  Such a
+    /// (<c>inline-block</c>, <c>inline-flex</c>, <c>inline-grid</c> or <c>inline-table</c>).  Such a
     /// box participates in the inline formatting context — it occupies the
     /// current line — so for <c>&lt;br&gt;</c> empty-line accounting it counts
     /// as inline content, not as a preceding block.
     /// </summary>
     private static bool IsAtomicInlineLevel(CssBox box)
-        => box.Display == CssConstants.InlineBlock
-           || box.Display == "inline-flex"
-           || box.Display == "inline-grid";
+        => box.Display is CssConstants.InlineBlock or "inline-flex" or "inline-grid" or "inline-table";
 
-    private static void CorrectBlockInsideInline(CssBox box, Uri baseUrl)
+    /// <summary>
+    /// Breaks the inline boxes with a block in them around it (CSS2.1 §9.2.1.1), wherever their lines are. Layout has no place for a
+    /// block in an inline box, and would drop it.
+    /// </summary>
+    /// <param name="isOnLine">Whether the box stands on a line itself, or in a box that does.</param>
+    private static void CorrectBlockInsideInline(CssBox box, Uri baseUrl, bool isOnLine = false)
     {
         try
         {
-            // CSS Flexbox §4 / CSS Grid §7: All direct children of a
-            // flex/grid container become flex/grid items — they must NOT
-            // be rearranged by the block-inside-inline correction (which
-            // wraps block children in anonymous boxes and merges them).
-            //
-            // CSS2.1 §9.2.1.1 / §10.3.9: Inline-block boxes establish a
-            // new block formatting context for their children.  Block-level
-            // children inside an inline-block are valid and must NOT be
-            // split out by the block-inside-inline correction.  Without
-            // this skip, <span style="display:inline-block"> containing a
-            // <span style="display:block"> is incorrectly unwrapped,
-            // causing the block child to expand to the full container width
-            // instead of being constrained by the inline-block's
-            // shrink-to-fit sizing (e.g. Google.de button wrappers).
-            if (box.Display is "flex" or "inline-flex" or "grid" or "inline-grid"
-                or CssConstants.InlineBlock)
+            // The children of a flex box or grid are on no line, but items (CSS Flexbox 1 §4, CSS Grid 1 §6).
+            bool holdsItems = box.Display is "flex" or "inline-flex" or "grid" or "inline-grid";
+            if (!holdsItems && box.Display != CssConstants.Inline)
             {
-                // Still recurse into children — the children themselves
-                // may contain nested inline contexts that need correction.
-                foreach (var childBox in box.Boxes)
-                    CorrectBlockInsideInline(childBox, baseUrl);
-                return;
-            }
-
-            if (LayoutBoxUtils.ContainsInlinesOnly(box) && !ContainsInlinesOnlyDeep(box))
-            {
-                var tempRightBox = CorrectBlockInsideInlineImp(box, baseUrl);
-                while (tempRightBox != null)
+                // Layout copes with line breaks in an inline box by itself where the lines are in a box that stands on a line.
+                if (box.Boxes.Exists(child => child.IsInline && !StaysOnLine(child, breaksCount: !isOnLine)))
                 {
-                    // loop on the created temp right box for the fixed box until no more need (optimization remove recursion)
-                    CssBox? newTempRightBox = null;
-                    if (LayoutBoxUtils.ContainsInlinesOnly(tempRightBox) && !ContainsInlinesOnlyDeep(tempRightBox))
-                        newTempRightBox = CorrectBlockInsideInlineImp(tempRightBox, baseUrl);
-
-                    var tempParent = tempRightBox.ParentBox ?? throw new InvalidOperationException("Split box has no parent box.");
-                    tempParent.SetAllBoxes(tempRightBox);
-                    tempRightBox.ParentBox = null;
-                    tempRightBox = newTempRightBox;
+                    if (ContainsVariantBoxes(box))
+                        WrapInlineRuns(box, baseUrl);
+                    else
+                        BreakInlineBoxes(box, baseUrl);
                 }
             }
 
-            if (!LayoutBoxUtils.ContainsInlinesOnly(box))
-            {
-                foreach (var childBox in box.Boxes)
-                    CorrectBlockInsideInline(childBox, baseUrl);
-            }
-            else
-            {
-                // A box whose only children are floats reaches here: ContainsInlinesOnly counts
-                // a float as inline-compatible (CSS2.1 §9.5) so it answers true, and
-                // ContainsInlinesOnlyDeep skips floats outright so the split never fires either
-                // -- the float's whole subtree was left uncorrected. A float establishes its own
-                // block formatting context, so correct it on its own. Acid1's <form> lives
-                // inside a floated <li> exactly like this, and the two block <p>s inside that
-                // inline form never got their anonymous blocks: the form's subtree -- both
-                // radio-button lines -- laid out at zero size and painted nothing.
-                //
-                // Absolutely positioned children are deliberately NOT descended into: both
-                // ContainsInlinesOnlyDeep and ContainsVariantBoxes treat them as transparent to
-                // the inline context (their static position is resolved during inline layout),
-                // and correcting inside one changes the inline bounding box the anchor pass
-                // reads as its containing block.
-                var floats = new List<CssBox>();
-                foreach (var childBox in box.Boxes)
-                {
-                    if (childBox.Float != CssConstants.None)
-                        floats.Add(childBox);
-                }
-
-                foreach (var childBox in floats)
-                    CorrectBlockInsideInline(childBox, baseUrl);
-            }
+            // What stands on a line may have lines of its own: an inline block, for example, or a float.
+            bool hasLines = !holdsItems && LayoutBoxUtils.ContainsInlinesOnly(box);
+            foreach (var childBox in box.Boxes)
+                CorrectBlockInsideInline(childBox, baseUrl, isOnLine || (hasLines && childBox.Float == CssConstants.None));
         }
         catch (Exception ex)
         {
             ((IHtmlContainerInt)box.ContainerInt).ReportError(HtmlRenderErrorType.HtmlParsing, "Failed in block inside inline box correction", ex);
+        }
+    }
+
+    /// <summary>Breaks the inline boxes in a box that has nothing else in it.</summary>
+    private static void BreakInlineBoxes(CssBox box, Uri baseUrl)
+    {
+        var tempRightBox = CorrectBlockInsideInlineImp(box, baseUrl);
+        while (tempRightBox != null)
+        {
+            // loop on the created temp right box for the fixed box until no more need (optimization remove recursion)
+            CssBox? newTempRightBox = null;
+            if (LayoutBoxUtils.ContainsInlinesOnly(tempRightBox) && !ContainsInlinesOnlyDeep(tempRightBox))
+                newTempRightBox = CorrectBlockInsideInlineImp(tempRightBox, baseUrl);
+
+            var tempParent = tempRightBox.ParentBox ?? throw new InvalidOperationException("Split box has no parent box.");
+            tempParent.SetAllBoxes(tempRightBox);
+            tempRightBox.ParentBox = null;
+            tempRightBox = newTempRightBox;
         }
     }
 
@@ -2137,7 +2104,7 @@ internal sealed class LayoutTreeBuilder
             box.IsBlockifiedInlineSplit = true;
         }
 
-        if (box.Boxes.Count > 1 || box.Boxes[0].Boxes.Count > 1)
+        if (!HasNothingButABlock(box))
         {
             var leftBlock = CssBoxHelper.CreateBlock(box, baseUrl);
 
@@ -2146,12 +2113,7 @@ internal sealed class LayoutTreeBuilder
             // fold leftBlock (appended last, so it becomes box.Boxes[0] only once
             // every real child is consumed) into itself: that would detach the
             // whole subtree and leave box.Boxes empty.
-            // CSS2.1 §9.2.1.1/§10.3.9: fold atomic inlines (inline-block/-flex/-grid) into
-            // the leading run too — they are inline-level content that establishes its own
-            // BFC, so they must not be mis-selected as the block to split around (which dissolved
-            // the inline-block and dropped its box when it had a display:none sibling).
-            while (box.Boxes[0] != leftBlock
-                   && (IsAtomicInlineLevel(box.Boxes[0]) || ContainsInlinesOnlyDeep(box.Boxes[0])))
+            while (box.Boxes[0] != leftBlock && StaysOnLine(box.Boxes[0]))
                 box.Boxes[0].ParentBox = leftBlock;
 
             // If every child folded into leftBlock (only leftBlock remains) there
@@ -2179,7 +2141,7 @@ internal sealed class LayoutTreeBuilder
             var splitBox = box.Boxes[1];
             splitBox.ParentBox = null;
 
-            CorrectBlockSplitBadBoxCore(box, splitBox, leftBlock, baseUrl, splitAncestor);
+            BreakAroundBlock(box, splitBox, leftBlock, baseUrl, splitAncestor);
 
             // remove block that did not get any inner elements
             if (leftBlock.Boxes.Count < 1)
@@ -2216,6 +2178,44 @@ internal sealed class LayoutTreeBuilder
     }
 
     /// <summary>
+    /// Whether a box can stay on a line as it is, because no block in it breaks that. Those in an inline block do not
+    /// (CSS2.1 §9.2.1.1), nor does what is out of the flow, or not displayed at all.
+    /// </summary>
+    /// <param name="breaksCount">Whether a line break counts as a block.</param>
+    private static bool StaysOnLine(CssBox box, bool breaksCount = true) =>
+        IsAtomicInlineLevel(box)
+        || box.Float != CssConstants.None
+        || box.Position is CssConstants.Absolute or CssConstants.Fixed
+        || box.Display == CssConstants.None
+        || (box.IsInline && ContainsInlinesOnlyDeep(box, breaksCount));
+
+    /// <summary>
+    /// Puts a box around a block that was taken out of an inline box, and stands for that. Without a place on any line it shows
+    /// nothing by itself.
+    /// </summary>
+    private static void PutStandInAround(CssBox block, CssBox inlineBox, Uri baseUrl)
+    {
+        var parentBox = block.ParentBox ?? throw new InvalidOperationException("Block has no parent box.");
+        var standIn = CssBoxHelper.CreateBlock(parentBox, baseUrl, inlineBox.HtmlTag, before: block);
+        standIn.InheritStyle(inlineBox);
+        standIn.IsBlockifiedInlineSplit = true;
+        block.ParentBox = standIn;
+    }
+
+    /// <summary>Whether a block is all there is in a box, even if inline boxes lie around it, which have nothing else in them.</summary>
+    private static bool HasNothingButABlock(CssBox box)
+    {
+        while (box.Boxes.Count == 1)
+        {
+            box = box.Boxes[0];
+            if (!box.IsInline)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Recursively propagate <see cref="CssBox.SplitPositionedAncestor"/>
     /// down through a subtree that was hoisted out of a positioned inline
     /// by the block-inside-inline correction.  Stops recursing when it
@@ -2235,101 +2235,83 @@ internal sealed class LayoutTreeBuilder
     }
 
     /// <summary>
-    /// Core implementation of block-inside-inline split.  <paramref name="posAncestor"/>
-    /// tracks the closest positioned ancestor that was stripped away during
-    /// recursive splitting so that hoisted blocks can carry a
-    /// <see cref="CssBox.SplitPositionedAncestor"/> reference.
+    /// Breaks an inline box around the first block in it (CSS2.1 §9.2.1.1). What comes before the block goes into a copy of the
+    /// box, and what comes after it into another. An inline box in it that has the block inside is broken alike, and its copies
+    /// lie in those of the box around it.
     /// </summary>
-    private static void CorrectBlockSplitBadBoxCore(CssBox parentBox, CssBox badBox, CssBox leftBlock, Uri baseUrl, CssBox? posAncestor)
+    /// <param name="parentBox">Takes the block in as its second child, after the one that holds <paramref name="left"/>.</param>
+    /// <param name="left">Takes the first copy in.</param>
+    /// <param name="posAncestor">
+    /// The closest positioned box around, which the block no longer lies in, but refers to with
+    /// <see cref="CssBox.SplitPositionedAncestor"/>.
+    /// </param>
+    /// <returns>The second copy, right after the block, or null if nothing comes after it.</returns>
+    private static CssBox? BreakAroundBlock(CssBox parentBox, CssBox inlineBox, CssBox left, Uri baseUrl, CssBox? posAncestor)
     {
-        // If the box being split is positioned, it becomes the reference
-        // for any blocks hoisted out of its subtree.
-        if (badBox.Position is CssConstants.Relative or CssConstants.Absolute or CssConstants.Fixed)
-            posAncestor = badBox;
+        if (inlineBox.Position is CssConstants.Relative or CssConstants.Absolute or CssConstants.Fixed)
+            posAncestor = inlineBox;
 
-        CssBox? leftbox = null;
-        while (badBox.Boxes[0].IsInline && ContainsInlinesOnlyDeep(badBox.Boxes[0]))
+        var leftBox = CopyInto(left);
+        while (StaysOnLine(inlineBox.Boxes[0]))
+            inlineBox.Boxes[0].ParentBox = leftBox;
+
+        CssBox? rightBox = null;
+        var splitBox = inlineBox.Boxes[0];
+        if (splitBox.IsInline)
         {
-            if (leftbox == null)
-            {
-                // if there is no elements in the left box there is no reason to keep it
-                leftbox = CssBoxHelper.CreateBox(leftBlock, baseUrl, badBox.HtmlTag);
-                leftbox.InheritStyle(badBox, true);
-            }
-            badBox.Boxes[0].ParentBox = leftbox;
-        }
-
-        // If badBox is the positioned ancestor being split, register the
-        // left-side copy as a fragment so GetInlineBoundingBox can find it.
-        if (leftbox != null && posAncestor == badBox)
-            posAncestor.AddSplitFragment(leftbox);
-
-        var splitBox = badBox.Boxes[0];
-        if (!ContainsInlinesOnlyDeep(splitBox))
-        {
-            CorrectBlockSplitBadBoxCore(parentBox, splitBox, leftBlock, baseUrl, posAncestor);
+            var innerRightBox = BreakAroundBlock(parentBox, splitBox, leftBox, baseUrl, posAncestor);
             splitBox.ParentBox = null;
+            if (innerRightBox != null)
+                innerRightBox.ParentBox = rightBox = CopyInto(parentBox);
         }
         else
         {
             splitBox.ParentBox = parentBox;
-            // The block being hoisted to parentBox was originally a
-            // descendant of a positioned inline.  Record the link.
+            splitBox.SetBeforeBox(parentBox.Boxes[1]);
             if (posAncestor != null)
                 PropagateSplitPositionedAncestor(splitBox, posAncestor);
         }
 
-        if (badBox.Boxes.Count > 0)
+        if (inlineBox.Boxes.Count > 0)
+            (rightBox ??= CopyInto(parentBox)).SetAllBoxes(inlineBox);
+
+        // The block leads where a link around it does.
+        bool needsStandIn = inlineBox.IsClickable && !parentBox.Boxes[1].IsBrElement;
+        if (needsStandIn)
+            PutStandInAround(parentBox.Boxes[1], inlineBox, baseUrl);
+
+        // An empty copy is of no use, except for a box that would have none at all: it still is in the document, and what looks
+        // at the element and not at its content needs one. `<body style="display:inline;background:green">` around one <p> gives
+        // the canvas its background (CSS Backgrounds §2.11.2).
+        if (leftBox.Boxes.Count == 0 && (rightBox != null || needsStandIn || inlineBox.HtmlTag == null))
+            leftBox.ParentBox = null;
+
+        if (rightBox != null)
         {
-            CssBox rightBox;
-            if (splitBox.ParentBox != null || parentBox.Boxes.Count < 3)
-            {
-                rightBox = CssBoxHelper.CreateBox(parentBox, baseUrl, badBox.HtmlTag);
-                rightBox.InheritStyle(badBox, true);
-
-                if (parentBox.Boxes.Count > 2)
-                    rightBox.SetBeforeBox(parentBox.Boxes[1]);
-
-                if (splitBox.ParentBox != null)
-                    splitBox.SetBeforeBox(rightBox);
-            }
-            else
-            {
-                rightBox = parentBox.Boxes[2];
-            }
-
-            rightBox.SetAllBoxes(badBox);
-
-            // Register the right-side copy as a fragment of the
-            // positioned ancestor so GetInlineBoundingBox includes it.
-            if (posAncestor == badBox)
-                posAncestor.AddSplitFragment(rightBox);
-
-            // Also tag the right-side anonymous block.
+            rightBox.SetBeforeBox(parentBox.Boxes[2]);
             if (posAncestor != null)
                 PropagateSplitPositionedAncestor(rightBox, posAncestor);
         }
-        // CSS2.1 §9.2.1.1: breaking an inline box around a block replaces it with copies of
-        // itself on either side of the block — which is what leftbox and rightBox above are.
-        // When the block was the inline box's *only* content there is nothing on either side
-        // and neither copy is made, and the element was then left with no box at all: it is
-        // detached from its parent before the split and nothing re-attaches it. It still exists
-        // in the document, and everything keyed to the element rather than to its content still
-        // needs a box to read. A <body> broken this way is the canvas background's only source
-        // (CSS Backgrounds §2.11.2), so `<body style="display:inline;background:green">` holding
-        // one <p> rendered a white page instead of a green one.
-        if (leftbox == null && badBox.Boxes.Count == 0 && badBox.HtmlTag != null
-            && splitBox.ParentBox != null)
+
+        // The box contains positioned ones with all of its copies.
+        if (posAncestor == inlineBox)
         {
-            var emptyCopy = CssBoxHelper.CreateBox(leftBlock, baseUrl, badBox.HtmlTag);
-            emptyCopy.InheritStyle(badBox, true);
+            if (leftBox.Boxes.Count > 0)
+                posAncestor.AddSplitFragment(leftBox);
+            if (rightBox != null)
+                posAncestor.AddSplitFragment(rightBox);
         }
 
-        else if (splitBox.ParentBox != null && parentBox.Boxes.Count > 1)
+        return rightBox;
+
+        CssBox CopyInto(CssBox parent)
         {
-            splitBox.SetBeforeBox(parentBox.Boxes[1]);
-            if (splitBox.HtmlTag != null && splitBox.HtmlTag.Name == "br" && (leftbox != null || leftBlock.Boxes.Count > 1))
-                splitBox.Display = CssConstants.Inline;
+            var copy = CssBoxHelper.CreateBox(parent, baseUrl, inlineBox.HtmlTag);
+            copy.InheritStyle(inlineBox, true);
+            // InheritStyle leaves these out.
+            copy.ZIndex = inlineBox.ZIndex;
+            copy.WillChange = inlineBox.WillChange;
+            return copy;
         }
     }
 
@@ -2343,36 +2325,13 @@ internal sealed class LayoutTreeBuilder
         // block formatting context — their children (block or inline) are
         // laid out internally and must not be rearranged by this
         // correction.
+        //
+        // An inline box is broken around the blocks in it (CorrectBlockInsideInline).
         if (box.Display is not ("flex" or "inline-flex" or "grid" or "inline-grid"
-                or CssConstants.InlineBlock)
+                or CssConstants.InlineBlock or CssConstants.Inline)
             && ContainsVariantBoxes(box))
         {
-            // The corrected children are collected in a list of their own. A box that changes its
-            // parent is searched for in the list it leaves, which was quadratic for a long list of
-            // siblings; here that list is empty by then.
-            var children = box.Boxes.ToArray();
-            var corrected = new List<CssBox>(children.Length);
-            CssBox? wrapper = null;
-            foreach (var childBox in children)
-            {
-                if (!childBox.IsInline)
-                {
-                    corrected.Add(childBox);
-                    wrapper = null;
-                    continue;
-                }
-
-                if (wrapper == null)
-                {
-                    corrected.Add(wrapper = CssBoxHelper.CreateBlock(box, baseUrl));
-                    box.Boxes.Clear();
-                }
-
-                childBox.ParentBox = wrapper;
-            }
-
-            box.Boxes.Clear();
-            box.Boxes.AddRange(corrected);
+            WrapInlineRuns(box, baseUrl);
         }
 
         if (!LayoutBoxUtils.ContainsInlinesOnly(box))
@@ -2403,7 +2362,38 @@ internal sealed class LayoutTreeBuilder
         }
     }
 
-    private static bool ContainsInlinesOnlyDeep(CssBox box)
+    /// <summary>Puts each run of inline boxes between the blocks in a box into a block of its own (CSS2.1 §9.2.1.1).</summary>
+    private static void WrapInlineRuns(CssBox box, Uri baseUrl)
+    {
+        // The corrected children are collected in a list of their own. A box that changes its
+        // parent is searched for in the list it leaves, which was quadratic for a long list of
+        // siblings; here that list is empty by then.
+        var children = box.Boxes.ToArray();
+        var corrected = new List<CssBox>(children.Length);
+        CssBox? wrapper = null;
+        foreach (var childBox in children)
+        {
+            if (!childBox.IsInline)
+            {
+                corrected.Add(childBox);
+                wrapper = null;
+                continue;
+            }
+
+            if (wrapper == null)
+            {
+                corrected.Add(wrapper = CssBoxHelper.CreateBlock(box, baseUrl));
+                box.Boxes.Clear();
+            }
+
+            childBox.ParentBox = wrapper;
+        }
+
+        box.Boxes.Clear();
+        box.Boxes.AddRange(corrected);
+    }
+
+    private static bool ContainsInlinesOnlyDeep(CssBox box, bool breaksCount = true)
     {
         foreach (var childBox in box.Boxes)
         {
@@ -2434,7 +2424,11 @@ internal sealed class LayoutTreeBuilder
                 continue;
 
             if (!childBox.IsInline)
+            {
+                if (!breaksCount && childBox.IsBrElement)
+                    continue;
                 return false;
+            }
 
             // CSS2.1 §9.2.1.1 / §10.3.9: Inline-block boxes establish a
             // new block formatting context.  Their block-level children are
@@ -2444,13 +2438,12 @@ internal sealed class LayoutTreeBuilder
             // inline-block> containing <span display:block> does not
             // trigger the block-inside-inline correction on the parent.
             //
-            // Same applies to flex/grid containers — their children are
-            // laid out internally and must not be inspected here.
-            if (childBox.Display is CssConstants.InlineBlock
-                or "flex" or "inline-flex" or "grid" or "inline-grid")
+            // Same applies to flex/grid containers and tables — their children
+            // are laid out internally and must not be inspected here.
+            if (IsAtomicInlineLevel(childBox))
                 continue;
 
-            if (!ContainsInlinesOnlyDeep(childBox))
+            if (!ContainsInlinesOnlyDeep(childBox, breaksCount))
                 return false;
         }
 
