@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Drawing;
 using Broiler.Graphics.Color;
 using Broiler.Graphics.Geometry;
@@ -151,93 +150,6 @@ public sealed class WebFontDrawingTests
     /// Whether it has a box for the characters it lacks, half an em wide and high, as most fonts do. The space for
     /// them is a full em in any case.
     /// </param>
-    internal static byte[] SquareGlyphFont(bool box = false)
-    {
-        var tables = new List<(string Tag, byte[] Data)>();
-
-        byte[] head = new byte[54];
-        BinaryPrimitives.WriteUInt32BigEndian(head.AsSpan(0), 0x00010000);
-        BinaryPrimitives.WriteUInt16BigEndian(head.AsSpan(18), 1000);
-        tables.Add(("head", head));
-
-        byte[] hhea = new byte[36];
-        BinaryPrimitives.WriteUInt32BigEndian(hhea.AsSpan(0), 0x00010000);
-        BinaryPrimitives.WriteInt16BigEndian(hhea.AsSpan(4), 800);
-        BinaryPrimitives.WriteInt16BigEndian(hhea.AsSpan(6), -200);
-        BinaryPrimitives.WriteUInt16BigEndian(hhea.AsSpan(34), 2);
-        tables.Add(("hhea", hhea));
-
-        byte[] maxp = new byte[6];
-        BinaryPrimitives.WriteUInt32BigEndian(maxp.AsSpan(0), 0x00005000);
-        BinaryPrimitives.WriteUInt16BigEndian(maxp.AsSpan(4), 2);
-        tables.Add(("maxp", maxp));
-
-        byte[] hmtx = new byte[8];
-        BinaryPrimitives.WriteUInt16BigEndian(hmtx.AsSpan(0), 1000);
-        BinaryPrimitives.WriteUInt16BigEndian(hmtx.AsSpan(4), 1000);
-        tables.Add(("hmtx", hmtx));
-
-        // One (3,1) subtable, format 6, mapping 'X' to glyph 1.
-        byte[] cmap = new byte[24];
-        BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(2), 1);
-        BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(4), 3);
-        BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(6), 1);
-        BinaryPrimitives.WriteUInt32BigEndian(cmap.AsSpan(8), 12);
-        BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(12), 6);
-        BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(14), 12);
-        BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(18), 'X');
-        BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(20), 1);
-        BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(22), 1);
-        tables.Add(("cmap", cmap));
-
-        // Glyph 0 is empty, or the box; glyph 1 is the square.
-        byte[] missing = box ? Rectangle(500, 0, 500) : [];
-        byte[] glyf = [.. missing, .. Rectangle(1000, -200, 800)];
-        tables.Add(("glyf", glyf));
-
-        byte[] loca = new byte[6];
-        BinaryPrimitives.WriteUInt16BigEndian(loca.AsSpan(2), (ushort)(missing.Length / 2));
-        BinaryPrimitives.WriteUInt16BigEndian(loca.AsSpan(4), (ushort)(glyf.Length / 2));
-        tables.Add(("loca", loca));
-
-        tables.Sort(static (left, right) => string.CompareOrdinal(left.Tag, right.Tag));
-
-        int directory = 12 + (tables.Count * 16);
-        int total = directory + tables.Sum(static table => (table.Data.Length + 3) & ~3);
-        byte[] sfnt = new byte[total];
-        BinaryPrimitives.WriteUInt32BigEndian(sfnt.AsSpan(0), 0x00010000);
-        BinaryPrimitives.WriteUInt16BigEndian(sfnt.AsSpan(4), (ushort)tables.Count);
-
-        int record = 12;
-        int offset = directory;
-        foreach ((string tag, byte[] data) in tables)
-        {
-            for (int i = 0; i < 4; i++)
-                sfnt[record + i] = (byte)tag[i];
-            BinaryPrimitives.WriteUInt32BigEndian(sfnt.AsSpan(record + 8), (uint)offset);
-            BinaryPrimitives.WriteUInt32BigEndian(sfnt.AsSpan(record + 12), (uint)data.Length);
-            data.CopyTo(sfnt.AsSpan(offset));
-            record += 16;
-            offset += (data.Length + 3) & ~3;
-        }
-
-        return sfnt;
-    }
-
-    /// <summary>A glyph with one clockwise contour: on-curve points, 16-bit coordinate deltas.</summary>
-    private static byte[] Rectangle(short width, short bottom, short top)
-    {
-        byte[] glyph = new byte[36];
-        BinaryPrimitives.WriteInt16BigEndian(glyph.AsSpan(0), 1);
-        BinaryPrimitives.WriteInt16BigEndian(glyph.AsSpan(4), bottom);
-        BinaryPrimitives.WriteInt16BigEndian(glyph.AsSpan(6), width);
-        BinaryPrimitives.WriteInt16BigEndian(glyph.AsSpan(8), top);
-        BinaryPrimitives.WriteUInt16BigEndian(glyph.AsSpan(10), 3);
-        for (int i = 0; i < 4; i++)
-            glyph[14 + i] = 0x01;
-        short[] deltas = [0, 0, width, 0, bottom, (short)(top - bottom), 0, (short)(bottom - top)];
-        for (int i = 0; i < deltas.Length; i++)
-            BinaryPrimitives.WriteInt16BigEndian(glyph.AsSpan(18 + (i * 2)), deltas[i]);
-        return glyph;
-    }
+    internal static byte[] SquareGlyphFont(bool box = false) => RectangleFont.Build(
+        box ? new('\0', 1000, 0, 0, 500, 500) : null, new RectangleFont.Glyph('X', 1000, 0, -200, 1000, 800));
 }

@@ -198,20 +198,76 @@ internal sealed class DomUtils
                 if (word.OwnerBox.Visibility != CssConstants.Visible)
                     continue;
 
-                var rect = word.Rectangle;
-                if (rect.Contains(location))
+                if (word.Rectangle.Contains(location))
                     return word;
 
                 // Add the word spacing to the word, so a sentence has no holes in it when the mouse moves. That is only for
                 // where no other word is: there is none between the two words of "well-known", and a wide one reaches over
                 // several words.
-                rect.Width += (float)word.OwnerBox.ActualWordSpacing;
-                if (rect.Contains(location) && (before == null || word.Right > before.Right))
+                if (WithSpaceAfter(word).Contains(location) && (before == null || BehindEnd(word) < BehindEnd(before)))
                     before = word;
             }
         }
 
         return null;
+
+        double BehindEnd(CssRect word) => word.OffsetOf(location) - word.Extent;
+    }
+
+    /// <summary>The place of a word and of the space after it, which is below it in a vertical line, or above it if the line goes up.</summary>
+    private static RectangleF WithSpaceAfter(CssRect word)
+    {
+        RectangleF place = word.Rectangle;
+        float space = (float)word.OwnerBox.ActualWordSpacing;
+        return word.Vertical switch
+        {
+            null => place with { Width = place.Width + space },
+            { RotationDeg: < 0 } => place with { Y = place.Y - space, Height = place.Height + space },
+            _ => place with { Height = place.Height + space },
+        };
+    }
+
+    /// <summary>
+    /// The word closest to a point between or beside vertical lines: on the line closest to it, the last word that starts
+    /// above the point, or the first one. Null where the text is not vertical.
+    /// </summary>
+    public static CssRect? GetNearestVerticalWord(CssBox box, PointF location)
+    {
+        foreach (CssBox child in box.Boxes)
+        {
+            if (GetNearestVerticalWord(child, location) is { } inner)
+                return inner;
+        }
+
+        if (!CssBoxProperties.IsVerticalWritingMode(box.WritingMode) || !box.Bounds.Contains(location))
+            return null;
+
+        CssRect? nearest = null;
+        double distance = double.MaxValue;
+        Search(box);
+        return nearest;
+
+        void Search(CssBox within)
+        {
+            foreach (CssLineBox line in within.LineBoxes)
+            {
+                foreach (CssRect word in line.Words)
+                {
+                    if (word.Vertical is null)
+                        continue;
+
+                    double toLine = Math.Max(0, Math.Max(word.Left - location.X, location.X - word.Right));
+                    if (toLine < distance || (toLine == distance && word.OffsetOf(location) >= 0))
+                    {
+                        nearest = word;
+                        distance = toLine;
+                    }
+                }
+            }
+
+            foreach (CssBox child in within.Boxes)
+                Search(child);
+        }
     }
 
     public static CssLineBox GetCssLineBoxByWord(CssRect word)
