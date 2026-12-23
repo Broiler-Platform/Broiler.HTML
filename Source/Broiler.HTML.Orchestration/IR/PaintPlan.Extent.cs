@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Linq;
 using System.Numerics;
+using Broiler.Layout.Engine;
 using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Orchestration.IR;
@@ -101,6 +102,12 @@ internal sealed partial class PaintPlan
             }
         }
     }
+
+    /// <summary>Whether a transform of its own moves a box.</summary>
+    public bool IsMoved(CssBox box) => _layers.TryGetValue(box, out var layer) && !layer.Transform.IsIdentity;
+
+    /// <summary>Where something in a box lies when the transform of that box has moved it.</summary>
+    public RectangleF Moved(CssBox box, RectangleF place) => IsMoved(box) ? BoxTransform.PlaceOf(place, _layers[box].Transform) : place;
 
     internal sealed partial class Layer
     {

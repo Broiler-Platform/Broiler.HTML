@@ -41,6 +41,8 @@ These APIs are the current foundation for public-suite integration and regressio
 
 Use this assembly when you need deterministic image output, fixture generation, or compliance-image comparisons.
 
+The auto-sized methods have no window whose height a page could go by. A page that asks for `height: 100vh`, `min-height: 100vh` or 100% of the window is as tall as its content there, and a `max-height` in such units sets no limit. What is placed at the end of the window, such as a fixed footer, is at the end of the page. Other lengths that go by the height of the window, such as font sizes and paddings, and the height of pictures are those of a window 600 pixels high. Media queries see a window without an end. A container lays pages out like this if its `MaxSize` has no height and its `PageSize` is the default one.
+
 A character that the font of a text lacks is taken from an installed font that has it, so such text depends on the machine. For the same image everywhere, set `BSystemFontFiles.ReplaceMissingCharacters` of Broiler.Graphics to `false` before the first page is rendered. The font's own box is drawn then.
 
 ### Visual comparison
