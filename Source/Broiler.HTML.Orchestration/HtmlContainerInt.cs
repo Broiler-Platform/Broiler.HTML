@@ -2138,14 +2138,23 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         if (!IsTextArea(box))
             (box.HtmlTag ?? throw new InvalidOperationException("Form input box has no HTML tag.")).SetAttribute("value", value);
 
-        box.SetGeneratedTextContent(value);
-
         // Typing sets the control's dirty value (HTML §4.10.5.4, §4.10.11), which FormState holds and
         // the projection shows, so styling the document again (RestyleDocument) keeps it. It used to be
         // written into the element's value attribute, or a textarea's text: its default value, which
         // the document's own selectors, a form reset and a script's getAttribute all read.
         if (box.SourceElement is { } element)
+        {
             FormState.SetDirtyValue(element, value);
+
+            // With the first character a placeholder goes, and after the last one it comes back.
+            if (box.Boxes.Exists(static child => child is PlaceholderBox) || FieldPlaceholder.TextOf(element, FormState) is not null)
+            {
+                RestyleDocument();
+                return;
+            }
+        }
+
+        box.SetGeneratedTextContent(value);
     }
 
     /// <summary>

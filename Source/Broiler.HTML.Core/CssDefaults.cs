@@ -103,6 +103,10 @@ internal static class CssDefaults
            textarea start tag, but Broiler.Dom.Html keeps it, so content that starts on the
            line after the tag paints an empty first line. */
         textarea         { min-width: 170px; min-height: 3em; white-space: pre-wrap; }
+        /* The text of an empty field, as Chromium has it: grey on a light and on a dark page, and with all of its
+           spaces. Where it is in the field is up to FieldPlaceholder. */
+        ::placeholder    { color: rgb(117, 117, 117) }
+        input::placeholder { white-space: pre }
         /* HTML §15.3.10 (Form controls) resets text properties of these, so they do not have those of the
            page around them. word-spacing is the only one here yet, see docs/roadmap.md for the others. */
         button, textarea,

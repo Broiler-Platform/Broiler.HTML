@@ -485,6 +485,9 @@ internal sealed class LayoutTreeBuilder
         // during iteration.
         if (box.HtmlTag != null && (hasBeforeRules || hasAfterRules || box.IsBrElement))
             ApplyPseudoElementBoxes(box, engine, baseUrl, hasBeforeRules, hasAfterRules);
+
+        if (engine != null && _htmlContainer != null && box.SourceElement is { } element)
+            FieldPlaceholder.Append(box, element, _htmlContainer.FormState, engine, baseUrl);
     }
 
     /// <summary>

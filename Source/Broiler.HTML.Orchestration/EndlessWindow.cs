@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Broiler.CSS;
+using Broiler.HTML.Dom.Utils;
 using Broiler.HTML.Orchestration.IR;
 using Broiler.Layout.Engine;
 
@@ -162,6 +163,10 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
 
     private void Visit(CssBox box)
     {
+        // A field is as tall with a placeholder as without.
+        if (box is PlaceholderBox)
+            return;
+
         if (box.Display == CssConstants.None)
         {
             TakeFromHidden(box);
