@@ -492,7 +492,7 @@ internal sealed class InlineBreaker
         /// </summary>
         public CssBox Box => box;
 
-        public bool IsPositioned => box.Position == CssConstants.Relative;
+        public bool IsPositioned => box.IsPositioned;
 
         public bool IsRightToLeft => box.Direction == "rtl";
 
