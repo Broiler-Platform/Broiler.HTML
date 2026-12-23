@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using Broiler.Graphics;
 using Broiler.Graphics.Color;
+using Broiler.HTML.Orchestration.Parse;
 using Broiler.Layout.IR;
 using Bevel = Broiler.Layout.Engine.BorderBevel;
 
@@ -474,6 +475,7 @@ internal static partial class PaintWalker
         if (string.IsNullOrEmpty(fragment.SvgContent))
             return;
 
+        string svg = SvgPresentation.ApplyToFile(fragment.SvgContent);
         foreach (var content in ContentEdgesOf(fragment, clip))
         {
             var r = content.Rect;
@@ -486,7 +488,7 @@ internal static partial class PaintWalker
             // Pass the box's effective CSS zoom so a view-box-less SVG's raw user-unit geometry scales
             // with the box (a view-boxed SVG is unaffected — its scale derives from the zoomed bounds).
             // 1.0 while the native-zoom engine is off, so this is inert by default.
-            items.AddRange(SvgRenderer.RenderSvgContent(fragment.SvgContent, r, fragment.Style.EffectiveZoom));
+            items.AddRange(SvgRenderer.RenderSvgContent(svg, r, fragment.Style.EffectiveZoom));
 
             if (content.IsRound)
                 items.Add(new RestoreItem { Bounds = r });

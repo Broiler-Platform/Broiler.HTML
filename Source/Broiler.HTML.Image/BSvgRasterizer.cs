@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Broiler.Graphics.Color;
 using Broiler.HTML.Orchestration.IR;
+using Broiler.HTML.Orchestration.Parse;
 using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Image;
@@ -147,7 +148,7 @@ public static class BSvgRasterizer
         // this bitmap by the same raster backend the inline path uses. See issue #1627.
         var bounds = new RectangleF(0, 0, width, height);
         using var graphics = bitmap.OpenGraphics(bounds);
-        SvgImageRaster.Render(svgContent, bounds, RGraphicsRasterBackend.Instance, graphics);
+        SvgImageRaster.Render(SvgPresentation.ApplyToFile(svgContent), bounds, RGraphicsRasterBackend.Instance, graphics);
 
         return bitmap;
     }
