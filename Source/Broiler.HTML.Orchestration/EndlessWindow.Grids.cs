@@ -158,8 +158,9 @@ internal sealed partial class EndlessWindow
             && (Given(box.AlignSelf) ?? around.AlignItems) is null or "" or CssConstants.Normal or "stretch";
     }
 
+    /// <summary>Rows as tall as what is in each. With equal shares of no height, all would be as tall as the tallest one.</summary>
     private static string RowsThatCount(CssBox grid, string rows) => SharingRows().Replace(rows ?? string.Empty, match =>
-        LengthOf(grid, match.Groups["least"].Value) > 0 ? $"minmax({match.Groups["least"].Value}, auto)" : match.Groups["share"].Value);
+        LengthOf(grid, match.Groups["least"].Value) > 0 ? $"minmax({match.Groups["least"].Value}, auto)" : CssConstants.Auto);
 
     /// <summary>Whether layout makes the boxes in a box as tall as that, or as the tallest of them.</summary>
     private static bool Stretches(CssBox box) =>
