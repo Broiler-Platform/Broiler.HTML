@@ -2,6 +2,7 @@ using System.Drawing;
 using Broiler.Graphics.Color;
 using Broiler.Graphics.Geometry;
 using Broiler.Graphics.Rendering;
+using Broiler.Graphics.Text;
 using Broiler.HTML.Graphics;
 using Broiler.HTML.Image;
 using Broiler.Layout.IR;
@@ -76,10 +77,13 @@ public sealed class VerticalTextTests : IDisposable
     /// <summary>Installed fonts are higher than an em here, unlike those of a page.</summary>
     [Theory]
     [InlineData("Lp")]
+    [InlineData("©")]
     [InlineData("国。「")]
     public void A_Window_And_An_Image_Agree_On_Installed_Fonts(string text)
     {
-        Assert.SkipUnless(!OperatingSystem.IsLinux() || Directory.EnumerateFiles("/usr/share/fonts", "*.ttf", SearchOption.AllDirectories).Any(), "No fonts are installed.");
+        // For a character that no font has, a window draws a question mark, and an image a box.
+        BFontFace blank = BFontFace.Load(RectangleFont.Build(missing: null, new RectangleFont.Glyph(' ', 250, 0, 0, 0, 0)))!;
+        Assert.SkipUnless(text.All(character => blank.GetRunOutline($"{character}", Em, default).Count > 0), "No installed font has these characters.");
 
         Open(text, "font-family:sans-serif");
 
