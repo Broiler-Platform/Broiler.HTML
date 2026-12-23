@@ -47,16 +47,18 @@ internal static partial class CurrentColor
 
     /// <summary>
     /// Names the keyword in a declaration that gives borders or an outline no colour. The style engine would take black, or the
-    /// colour of another rule. It takes the first colour in a shorthand, so the keyword does not matter after another one.
+    /// colour of another rule. It takes the first colour in a shorthand, so the keyword does not matter after another one. If there
+    /// is a variable, that is mostly the colour. Later versions of the engine turn down a shorthand that has two then.
     /// </summary>
     public static CssDeclaration[]? NameIn(CssDeclaration declaration)
     {
         string name = declaration.Name, value = declaration.Value.Text;
         bool isReset = Resets.Contains(value), isInherited = value.Equals("inherit", StringComparison.OrdinalIgnoreCase);
+        bool isComplete = isInherited || BackgroundSyntax.HasVariable(value);
         if (Shorthands.TryGetValue(name, out string[]? names))
         {
             return [.. names.SelectMany<string, CssDeclaration>(name =>
-                isReset ? [With(name, value), With(name + "-color", Keyword)] : [With(name, isInherited ? value : $"{value} {Keyword}")])];
+                isReset ? [With(name, value), With(name + "-color", Keyword)] : [With(name, isComplete ? value : $"{value} {Keyword}")])];
         }
 
         bool isColor = name.StartsWith("border-", StringComparison.OrdinalIgnoreCase) && name.EndsWith("-color", StringComparison.OrdinalIgnoreCase);

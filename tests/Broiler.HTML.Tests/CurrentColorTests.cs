@@ -56,6 +56,13 @@ public sealed class CurrentColorTests
     [InlineData("color:rgba(0,170,119,.5);border:4px solid;background:currentColor", "border:4px solid rgba(0,170,119,.5);background:rgba(0,170,119,.5)")]
     public void It_Is_That_Of_The_Text(string style, string writtenOut) => AssertAlike(Page(writtenOut), Page(style));
 
+    /// <summary>A variable may be the colour. Later versions of the style engine turn down a border with two of them.</summary>
+    [Theory]
+    [InlineData("border:1px solid var(--c)")]
+    [InlineData("border-top:var(--w) solid var(--c,red)")]
+    [InlineData("outline:1px solid var(--c)")]
+    public void A_Border_With_A_Variable_Stays_As_It_Is(string style) => Assert.Equal(style, DeclarationRewriter.Rewrite(style));
+
     /// <summary>Where it comes from: rules that win or lose, the parent, or the box itself.</summary>
     [Theory]
     [InlineData(".a{border:3px solid}", "", Green)]
