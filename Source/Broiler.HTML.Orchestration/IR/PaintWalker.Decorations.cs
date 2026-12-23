@@ -319,7 +319,8 @@ internal static partial class PaintWalker
     }
 
     /// <summary>Paints a border that is the same on all sides, inside the edge of <paramref name="outer"/>.</summary>
-    private static void EmitFrame(List<DisplayItem> items, RoundBox outer, double width, BColor color, string style = "solid")
+    /// <param name="bottomRight">The colour of the sides at the bottom and on the right, if they have another one.</param>
+    private static void EmitFrame(List<DisplayItem> items, RoundBox outer, double width, BColor color, string style = "solid", BColor? bottomRight = null)
     {
         if (outer.IsRound)
             items.Add(outer.ToClip());
@@ -329,8 +330,8 @@ internal static partial class PaintWalker
             Bounds = outer.Rect,
             Widths = new BoxEdges(width, width, width, width),
             TopColor = color,
-            RightColor = color,
-            BottomColor = color,
+            RightColor = bottomRight ?? color,
+            BottomColor = bottomRight ?? color,
             LeftColor = color,
             Style = style,
             TopStyle = style,
@@ -633,31 +634,6 @@ internal static partial class PaintWalker
                     CornerSw = ring.BottomLeft.Width,
                 });
             }
-        }
-    }
-
-    private static bool HasOutline(ComputedStyle style) => style.OutlineWidth > 0
-        && !string.IsNullOrEmpty(style.OutlineStyle)
-        && !style.OutlineStyle.Equals("none", StringComparison.OrdinalIgnoreCase)
-        && !style.OutlineStyle.Equals("hidden", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// CSS UI §2: paints the element's outline just outside the border edge,
-    /// separated by <c>outline-offset</c>. The outline takes no layout space, so it
-    /// is drawn as a uniform border on the border-box inflated by
-    /// <c>outline-offset + outline-width</c> (the band between that rect's edge and
-    /// the offset gap is exactly the outline).
-    /// </summary>
-    private static void EmitOutline(Fragment fragment, List<DisplayItem> items)
-    {
-        var style = fragment.Style;
-
-        // 'auto' (focus ring) has no defined appearance here; render it solid.
-        string drawStyle = style.OutlineStyle.Equals("auto", StringComparison.OrdinalIgnoreCase) ? "solid" : style.OutlineStyle;
-        foreach (var part in PartsOf(fragment))
-        {
-            var inner = ShapeOf(fragment, part).Outset((float)style.OutlineOffset);
-            EmitFrame(items, inner.Grow((float)style.OutlineWidth, keepsSquare: true), style.OutlineWidth, style.ActualOutlineColor, drawStyle);
         }
     }
 

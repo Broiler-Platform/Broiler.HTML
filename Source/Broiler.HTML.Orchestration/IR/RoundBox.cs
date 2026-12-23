@@ -91,6 +91,14 @@ internal readonly record struct RoundBox(RectangleF Rect, SizeF TopLeft = defaul
         SizeF More(SizeF corner) => keepsSquare && !IsCorner(corner) ? default : new(Math.Max(0f, corner.Width + by), Math.Max(0f, corner.Height + by));
     }
 
+    /// <summary>The same box with corners at least this round, even if there is not enough room.</summary>
+    public RoundBox Rounder(float least)
+    {
+        return new RoundBox(Rect, More(TopLeft), More(TopRight), More(BottomRight), More(BottomLeft));
+
+        SizeF More(SizeF corner) => new(Math.Max(least, corner.Width), Math.Max(least, corner.Height));
+    }
+
     /// <summary>The same box with only those corners round that a rectangle reaches into, beyond where they are cut away.</summary>
     public RoundBox WithCornersReachedBy(RectangleF rect)
     {
