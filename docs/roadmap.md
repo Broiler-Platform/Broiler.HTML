@@ -124,6 +124,8 @@ where the parser or layout cannot yet support the spec rule, or where legacy rul
   line. `pre` already does this; `listing` and `textarea` do it since they got their
   §15.3.3 and §15.3.10 `white-space` rules. Fix it in Broiler.Dom.Html's tree builder, not
   here: a renderer-side strip would drop a second line feed once the parser is fixed.
+  Until then `FieldPlaceholder` takes a `textarea` that has nothing but a line feed for
+  empty, and shows its placeholder. That goes with the fix.
   Then add a `layout` case whose `pre`, `listing` and `textarea` content starts on the
   line after the tag.
 - **`pre` legacy sizing.** `pre` keeps `font-size: 10pt; margin-top: 15px` and has no
