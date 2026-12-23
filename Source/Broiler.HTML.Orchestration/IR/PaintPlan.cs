@@ -147,6 +147,7 @@ internal sealed partial class PaintPlan
         // §11.1.1). So one in the top layer goes with the page unless it is fixed in the window.
         var (clip, placedBy) = box.Position switch { "fixed" => around.Fixed, "absolute" => around.Absolute, _ => around.Flow };
         var mover = MoverOf(box, fragment, placedBy);
+        _movesBoxes |= mover is not null;
         var contentClip = clip;
         bool hasWidth = around.HasWidth || HasOwnWidth(box);
         if (ClipShapeOf(box, fragment, hasWidth) is { } shape)
