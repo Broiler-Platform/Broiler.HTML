@@ -1370,14 +1370,8 @@ internal sealed class LayoutTreeBuilder
             if (childBox is CssBoxImage && childBox.Display == CssConstants.Block
                 && !Broiler.Layout.Engine.FlexGridItemBlockification.IsRowFlexItem(childBox))
             {
-                // Asked before the reparent, while the image is still the flex container's own
-                // child: the predicate reads the *element's* width, margins and alignment, which
-                // are what §9.4 step 11 turns on, and the wrapper about to be inserted has none of
-                // them.
-                bool fillsStretchedItem =
-                    Broiler.Layout.Engine.FlexGridItemBlockification.IsStretchedColumnFlexItem(childBox);
-
                 var block = CssBoxHelper.CreateBlock(box, baseUrl, before: childBox);
+                ImageBlock.HandOver(box, block, childBox);
                 childBox.ParentBox = block;
                 childBox.Display = CssConstants.Inline;
 
@@ -1389,42 +1383,6 @@ internal sealed class LayoutTreeBuilder
                 // are exactly that, against `-001` and `-002` where the image really is inline and
                 // its name really must be ignored.
                 block.Page = childBox.Page;
-
-                // CSS2.1 §10.3.4: a block-level replaced element resolves its
-                // horizontal margins with the non-replaced-block rules, so
-                // `margin-left/right:auto` can center it or push it to one side.
-                // The image is painted as an inline replaced word inside this
-                // anonymous block wrapper, and auto side-margins on an *inline*
-                // replaced box compute to 0 — so without help the image is stuck
-                // flush-left (WPT c43-rpl-bbx-001: `width:50%; margin-left:auto`
-                // must be flush right). When the replaced element has a definite
-                // width and an auto side-margin, hand the block-level width and
-                // horizontal margins to the WRAPPER (which runs the block
-                // auto-margin resolution) and let the inline image fill it.
-                bool hasAutoSideMargin = childBox.MarginLeft == CssConstants.Auto
-                                      || childBox.MarginRight == CssConstants.Auto;
-                bool hasDefiniteWidth = !string.IsNullOrEmpty(childBox.Width)
-                                      && childBox.Width != CssConstants.Auto;
-                if (hasAutoSideMargin && hasDefiniteWidth)
-                {
-                    block.Width = childBox.Width;
-                    block.MarginLeft = childBox.MarginLeft;
-                    block.MarginRight = childBox.MarginRight;
-                    block.MaxWidth = childBox.MaxWidth;
-                    block.MinWidth = childBox.MinWidth;
-                    childBox.Width = "100%";
-                    childBox.MarginLeft = "0";
-                    childBox.MarginRight = "0";
-                }
-
-                // A column flex item's stretch lands on the wrapper, and to the spec the image
-                // *is* the item — so it has to fill what was stretched, or it keeps an `auto`
-                // width and falls back to the 300x150 default object size. The predicate lives
-                // beside IsRowFlexItem so the two readings of "what is the item" cannot drift.
-                else if (fillsStretchedItem)
-                {
-                    childBox.Width = "100%";
-                }
             }
             else
             {
