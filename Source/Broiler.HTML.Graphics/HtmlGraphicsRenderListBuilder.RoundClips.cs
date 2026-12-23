@@ -86,7 +86,7 @@ public static partial class HtmlGraphicsRenderListBuilder
 
             // What is an image anyway stays one, and so does what is turned, as it can be divided nowhere.
             var (box, grid) = (BoxAround(way, shown), new PixelGrid(_around[index].ToPage));
-            var parts = grid.IsTurned || item is BlendedBackgroundItem
+            var parts = grid.IsTurned || item is BlendedBackgroundItem or PathsItem
                 ? [(RectangleF.Intersect(shape.Rect, RectangleF.FromLTRB(MathF.Floor(box.Left), MathF.Floor(box.Top), MathF.Ceiling(box.Right), MathF.Ceiling(box.Bottom))), true)]
                 : PartsOf(shape, grid, box);
 

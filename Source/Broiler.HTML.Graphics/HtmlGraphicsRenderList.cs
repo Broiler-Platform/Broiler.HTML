@@ -187,6 +187,10 @@ public static partial class HtmlGraphicsRenderListBuilder
                 case BlendedBackgroundItem background:
                     DrawAsImage(list, renderer, images, background.Items, VisiblePart(background.Bounds, visible), scale: 1, opacity);
                     break;
+                case PathsItem paths:
+                    var pathArea = VisiblePart(paths.Bounds, visible);
+                    DrawAsImage(list, renderer, images, paths.Items, pathArea, pathArea.Width * pathArea.Height > LargeImage ? 1 : ImageScale(renderer), opacity);
+                    break;
                 case BlendModeItem:
                 case RestoreBlendModeItem:
                     // A blend layer needs a compositing group, which BRenderList has no command

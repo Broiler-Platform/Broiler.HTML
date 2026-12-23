@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 using Broiler.Graphics.Geometry;
 using Broiler.Graphics.Rendering;
@@ -28,6 +29,15 @@ public static partial class HtmlGraphicsRenderListBuilder
     }
 
     /// <summary>
+    /// Paths and lines of an SVG that follow each other. A render list has no paths, and no ends for lines, so that an image shows
+    /// them.
+    /// </summary>
+    private sealed class PathsItem : DisplayItem
+    {
+        public required DisplayList Items { get; init; }
+    }
+
+    /// <summary>
     /// The items of a page in the form in which they are drawn: some together, some divided, and without those that a clip
     /// hides that has no room.
     /// </summary>
@@ -51,7 +61,7 @@ public static partial class HtmlGraphicsRenderListBuilder
         }
 
         public static IReadOnlyList<DisplayItem> Of(IReadOnlyList<DisplayItem> items, IBroilerRenderer renderer) =>
-            items.Any(static item => item is BlendModeItem || IsRoundClip(item) || IsEmptyClip(item)) ? new Arrangement(items, renderer).Arrange() : items;
+            items.Any(static item => item is BlendModeItem || IsPath(item) || IsRoundClip(item) || IsEmptyClip(item)) ? new Arrangement(items, renderer).Arrange() : items;
 
         private List<DisplayItem> Arrange()
         {
@@ -73,6 +83,23 @@ public static partial class HtmlGraphicsRenderListBuilder
                     case BlendModeItem when FindBlendedBackground(items, index) is { } background:
                         AddDivided(new BlendedBackgroundItem { Bounds = BoundsOf(background), Items = background }, index, background.Items.Count + 2);
                         index += background.Items.Count + 1;
+                        break;
+                    case DrawSvgPolygonItem or DrawSvgPolylineItem or DrawSvgLineItem when around.DrawsImages:
+                        List<DisplayItem> paths = [.. items.Skip(index).TakeWhile(IsPath)];
+                        var area = paths.Select(RGraphicsRasterBackend.ReachOf).Aggregate(RectangleF.Union);
+
+                        // Long lines by themselves, as those of a diagram, are sharper without an image.
+                        if (area.Width * area.Height > LargeImage && paths.TrueForAll(static path => path is DrawSvgLineItem))
+                        {
+                            for (int line = 0; line < paths.Count; line++)
+                                AddDivided(paths[line], index + line, 1);
+                        }
+                        else
+                        {
+                            AddDivided(new PathsItem { Bounds = area, Items = new DisplayList { Items = paths } }, index, paths.Count);
+                        }
+
+                        index += paths.Count - 1;
                         break;
                     case ClipItem clip when around.DrawsImages && IsRoundClip(clip):
                         // The straight edges lie where the pixels of the images are.
@@ -111,6 +138,8 @@ public static partial class HtmlGraphicsRenderListBuilder
             return _arranged;
         }
     }
+
+    private static bool IsPath(DisplayItem item) => item is DrawSvgPolygonItem or DrawSvgPolylineItem or DrawSvgLineItem;
 
     private static bool IsEmptyClip(DisplayItem item) => item is ClipItem { ClipRect: { Width: <= 0f } or { Height: <= 0f } };
 

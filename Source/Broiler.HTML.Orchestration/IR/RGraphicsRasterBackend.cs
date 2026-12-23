@@ -282,8 +282,23 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                 svg.Bounds.X + Math.Max(svg.X1, svg.X2),
                 svg.Bounds.Y + Math.Max(svg.Y1, svg.Y2)),
             svg.StrokeWidth + 1f),
+        DrawSvgPolygonItem { Points.Count: > 0 } svg => AreaAround(svg.Points, svg.Bounds, svg.StrokeWidth),
+        DrawSvgPolylineItem { Points.Count: > 0 } svg => AreaAround(svg.Points, svg.Bounds, svg.StrokeWidth),
         _ => null,
     };
+
+    /// <param name="points">Those of a shape in an SVG, whose place is that of its <paramref name="bounds"/>.</param>
+    private static RectangleF AreaAround(IReadOnlyList<PointF> points, RectangleF bounds, float strokeWidth)
+    {
+        float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue;
+        foreach (var point in points)
+        {
+            (left, right) = (Math.Min(left, point.X), Math.Max(right, point.X));
+            (top, bottom) = (Math.Min(top, point.Y), Math.Max(bottom, point.Y));
+        }
+
+        return Inflate(RectangleF.FromLTRB(bounds.X + left, bounds.Y + top, bounds.X + right, bounds.Y + bottom), strokeWidth + 1f);
+    }
 
     /// <summary>
     /// How far a border can draw outside its box: dashes and dots have round ends, which reach half the
