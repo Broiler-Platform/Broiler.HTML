@@ -186,6 +186,7 @@ internal sealed class LayoutTreeBuilder
 
             bool isLineEmpty = true;
             CorrectLineBreaksBlocks(root, ref isLineEmpty);
+            InlineRuns.WrapBesideImages(root, baseUrl);
             CorrectInlineBoxesParent(root, baseUrl);
             CorrectBlockInsideInline(root, baseUrl);
             CorrectInlineBoxesParent(root, baseUrl);
@@ -493,7 +494,7 @@ internal sealed class LayoutTreeBuilder
             ApplyPseudoElementBoxes(box, engine, baseUrl, hasBeforeRules, hasAfterRules);
 
         if (engine != null && _htmlContainer != null && box.SourceElement is { } element)
-            FieldPlaceholder.Append(box, element, _htmlContainer.FormState, engine, baseUrl);
+            FieldContent.Arrange(box, element, _htmlContainer.FormState, engine, baseUrl);
     }
 
     /// <summary>
@@ -1023,18 +1024,6 @@ internal sealed class LayoutTreeBuilder
                         box.Height = TranslateLength(value);
                     else if (tag.Name.Equals(HtmlConstants.Font, StringComparison.OrdinalIgnoreCase))
                         box.FontSize = TranslateFontSize(value) ?? box.FontSize;
-                    else if (tag.Name.Equals(HtmlConstants.Input, StringComparison.OrdinalIgnoreCase))
-                    {
-                        // HTML5 §4.10.5.3.7: The size attribute on <input>
-                        // specifies the visible width in average-character
-                        // units.  Approximate using ~8px per character
-                        // (roughly 1ex at 13.3333px Arial, matching
-                        // Chromium's default rendering of size=20 → ~173px).
-                        const double AvgCharWidthPx = 8.05;
-                        const double InputPaddingBorderPx = 12; // padding + border on both sides
-                        if (int.TryParse(value, out int chars) && chars > 0)
-                            box.Width = $"{chars * AvgCharWidthPx + InputPaddingBorderPx}px";
-                    }
                     break;
                 case HtmlConstants.Valign:
                     box.VerticalAlign = value.Trim().ToLowerInvariant();
@@ -1301,44 +1290,22 @@ internal sealed class LayoutTreeBuilder
     /// The white space that collapses (CSS Text 3 §4.1). <see cref="char.IsWhiteSpace(char)"/> has more: a no-break
     /// space or an em space is text, and a line that holds nothing else is as tall as any other.
     /// </summary>
-    private const string CollapsibleWhiteSpace = " \t\n\f\r";
+    internal const string CollapsibleWhiteSpace = " \t\n\f\r";
 
     /// <summary>
-    /// Whether spaces of any kind are dropped in <paramref name="box"/>, before <paramref name="after"/>. Browsers' parsers
+    /// Whether spaces of any kind are dropped at <paramref name="index"/> of <paramref name="box"/>. Browsers' parsers
     /// move text out of a table. Broiler.Dom.Html leaves a no-break space there, where it would be a cell and push the
     /// others aside. And a fieldset has a legend only if that is the first box in it.
     /// </summary>
-    private static bool DropsSpaces(CssBox box, CssBox? after) => box.HtmlTag?.Name switch
+    private static bool DropsSpaces(CssBox box, int index) => box.HtmlTag?.Name switch
     {
         HtmlConstants.Table or HtmlConstants.Thead or HtmlConstants.Tbody or HtmlConstants.Tfoot or HtmlConstants.Tr => true,
-        "fieldset" => after?.HtmlTag?.Name == "legend",
+        "fieldset" => index + 1 < box.Boxes.Count && box.Boxes[index + 1].HtmlTag?.Name == "legend",
         _ => false,
     };
 
-    /// <summary>
-    /// Whether the white space at <paramref name="index"/> of <paramref name="box"/> is on a line: between two inline
-    /// boxes, or beside one at the edge of an inline box. A hidden box, such as a &lt;script&gt;, is passed over. There is
-    /// one space at most on the two sides of it.
-    /// </summary>
-    /// <param name="after">The next box that is not hidden.</param>
-    private static bool IsSpaceOnLine(CssBox box, int index, CssBox? after)
-    {
-        int previous = index - 1;
-        while (previous >= 0 && box.Boxes[previous].Display == CssConstants.None)
-            previous--;
-
-        var before = previous >= 0 ? box.Boxes[previous] : null;
-        if (before == null || after == null)
-            return box.IsInline && (before ?? after) is { IsInline: true };
-
-        bool hasSpace = (previous < index - 1 && before.Text.Span is [.., var end] && CollapsibleWhiteSpace.Contains(end))
-            || (after != box.Boxes[index + 1] && after.Text.Span is [var start, ..] && CollapsibleWhiteSpace.Contains(start));
-        return before.IsInline && after.IsInline && !hasSpace;
-    }
-
     private static void CorrectTextBoxes(CssBox box)
     {
-        CssBox? after = null;
         for (int i = box.Boxes.Count - 1; i >= 0; i--)
         {
             var childBox = box.Boxes[i];
@@ -1346,7 +1313,7 @@ internal sealed class LayoutTreeBuilder
             {
                 // is the box has text
                 var text = childBox.Text.Span;
-                var keepBox = text.IndexOfAnyExcept(CollapsibleWhiteSpace) >= 0 && !(text.IsWhiteSpace() && DropsSpaces(box, after));
+                var keepBox = text.IndexOfAnyExcept(CollapsibleWhiteSpace) >= 0 && !(text.IsWhiteSpace() && DropsSpaces(box, i));
 
                 // is the box is pre-formatted
                 keepBox = keepBox || childBox.WhiteSpace == CssConstants.Pre || childBox.WhiteSpace == CssConstants.PreWrap;
@@ -1354,8 +1321,14 @@ internal sealed class LayoutTreeBuilder
                 // is the box is only one in the parent
                 keepBox = keepBox || box.Boxes.Count == 1;
 
-                // is it a whitespace between two words
-                keepBox = keepBox || IsSpaceOnLine(box, i, after);
+                // is it a whitespace between two inline boxes
+                keepBox = keepBox || (i > 0 && i < box.Boxes.Count - 1 && box.Boxes[i - 1].IsInline && box.Boxes[i + 1].IsInline);
+
+                // is first/last box where is in inline box and it's next/previous box is inline
+                keepBox = keepBox || (i == 0 && box.Boxes.Count > 1 && box.Boxes[1].IsInline && box.IsInline) || (i == box.Boxes.Count - 1 && box.Boxes.Count > 1 && box.Boxes[i - 1].IsInline && box.IsInline);
+
+                // is it a whitespace between two words, with a float beside it
+                keepBox = keepBox || InlineRuns.PartsWords(box, i);
 
                 if (keepBox)
                 {
@@ -1366,7 +1339,6 @@ internal sealed class LayoutTreeBuilder
                 {
                     // remove text box that has no 
                     box.Boxes.RemoveAt(i);
-                    continue;
                 }
             }
             else
@@ -1374,9 +1346,6 @@ internal sealed class LayoutTreeBuilder
                 // recursive
                 CorrectTextBoxes(childBox);
             }
-
-            if (childBox.Display != CssConstants.None)
-                after = childBox;
         }
     }
 
@@ -1391,7 +1360,10 @@ internal sealed class LayoutTreeBuilder
             // keep the width it was declared with. See FlexGridItemBlockification.IsRowFlexItem,
             // which is where that decision and the blockification that creates this `block`
             // display live together.
-            if (childBox is CssBoxImage && childBox.Display == CssConstants.Block
+            //
+            // Nor is a float in text. The wrapper would be a block that parts the text, and the
+            // float would be on the next line.
+            if (childBox is CssBoxImage && childBox.Display == CssConstants.Block && !InlineRuns.IsFloatInText(childBox)
                 && !Broiler.Layout.Engine.FlexGridItemBlockification.IsRowFlexItem(childBox))
             {
                 // Asked before the reparent, while the image is still the flex container's own
@@ -2076,15 +2048,19 @@ internal sealed class LayoutTreeBuilder
         }
     }
 
+    /// <summary>The height of a <c>&lt;br&gt;</c> that makes an empty line. Layout makes a line's height of it.</summary>
+    internal const string EmptyLineHeight = ".95em";
+
     /// <summary>
-    /// Makes line breaks blocks, which part the lines around them. One that has nothing before it on its line makes an empty line,
-    /// and layout gives it the height of one by the mark that it gets here.
+    /// Makes blocks of line breaks, which part the lines around them. One with nothing before it on its line makes an empty line,
+    /// and gets the height of one.
     /// </summary>
-    /// <param name="isLineEmpty">Whether nothing stands on the line that the box begins on, and then on the one it ends on.</param>
+    /// <param name="isLineEmpty">Whether nothing is on the line that the box begins on, and then on the one it ends on.</param>
     private static void CorrectLineBreaksBlocks(CssBox box, ref bool isLineEmpty)
     {
-        foreach (var childBox in box.Boxes)
+        for (int i = 0; i < box.Boxes.Count; i++)
         {
+            var childBox = box.Boxes[i];
             if (childBox.Display == CssConstants.None)
                 continue;
 
@@ -2092,20 +2068,25 @@ internal sealed class LayoutTreeBuilder
             {
                 childBox.Display = CssConstants.Block;
                 if (isLineEmpty)
-                    childBox.Height = ".95em"; // TODO:a check the height to min-height when it is supported
+                    childBox.Height = EmptyLineHeight; // TODO:a check the height to min-height when it is supported
                 isLineEmpty = true;
                 continue;
             }
 
-            // What is out of the flow is on no line around it, and all that stands on one like a letter has lines of its own.
+            // A float or a positioned box is on none of the lines around it (CSS2.1 §9.5, §9.6). What is on one whole, as an
+            // inline block is, or below it, as a block is, has lines of its own like them.
             bool isOutOfFlow = childBox.Float != CssConstants.None || childBox.Position is CssConstants.Absolute or CssConstants.Fixed;
-            bool isLetter = childBox.Words.Count > 0 || IsAtomicInlineLevel(childBox);
-            if (isOutOfFlow || isLetter || !childBox.IsInline)
+            bool isOnLineWhole = childBox.Words.Count > 0 || IsAtomicInlineLevel(childBox);
+            if (isOutOfFlow || isOnLineWhole || !childBox.IsInline)
             {
                 bool isOwnLineEmpty = true;
                 CorrectLineBreaksBlocks(childBox, ref isOwnLineEmpty);
                 if (!isOutOfFlow)
-                    isLineEmpty = !isLetter;
+                    isLineEmpty = !isOnLineWhole;
+
+                // After a line break that white-space keeps, the line that the float is on is a new one.
+                else if (childBox.Float != CssConstants.None && i > 0 && InlineRuns.EndsInLine(box.Boxes[i - 1]) == false)
+                    isLineEmpty = true;
             }
             else
             {
@@ -2207,33 +2188,7 @@ internal sealed class LayoutTreeBuilder
                 or CssConstants.InlineBlock)
             && ContainsVariantBoxes(box))
         {
-            // The corrected children are collected in a list of their own. A box that changes its
-            // parent is searched for in the list it leaves, which was quadratic for a long list of
-            // siblings; here that list is empty by then.
-            var children = box.Boxes.ToArray();
-            var corrected = new List<CssBox>(children.Length);
-            CssBox? wrapper = null;
-            foreach (var childBox in children)
-            {
-                // A hidden box, such as a <script>, does not end the line it is in (see ContainsVariantBoxes).
-                if (!childBox.IsInline && (wrapper == null || childBox.Display != CssConstants.None))
-                {
-                    corrected.Add(childBox);
-                    wrapper = null;
-                    continue;
-                }
-
-                if (wrapper == null)
-                {
-                    corrected.Add(wrapper = CssBoxHelper.CreateBlock(box, baseUrl));
-                    box.Boxes.Clear();
-                }
-
-                childBox.ParentBox = wrapper;
-            }
-
-            box.Boxes.Clear();
-            box.Boxes.AddRange(corrected);
+            InlineRuns.Wrap(box, baseUrl);
         }
 
         if (!LayoutBoxUtils.ContainsInlinesOnly(box))
@@ -2268,7 +2223,7 @@ internal sealed class LayoutTreeBuilder
         }
     }
 
-    private static bool ContainsVariantBoxes(CssBox box)
+    internal static bool ContainsVariantBoxes(CssBox box)
     {
         bool hasBlock = false;
         bool hasInline = false;

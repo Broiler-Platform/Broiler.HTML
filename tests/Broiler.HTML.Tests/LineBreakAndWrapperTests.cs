@@ -15,7 +15,7 @@ public sealed class LineBreakAndWrapperTests
     /// <summary>
     /// How many lines are above the "b". A <c>&lt;br&gt;</c> after text or an inline block ends that line;
     /// at the start of a block, after a block or after another <c>&lt;br&gt;</c> it makes an empty one; an
-    /// absolutely positioned box beside it changes nothing.
+    /// absolutely positioned box, a float or a hidden box beside it changes nothing.
     /// </summary>
     [Theory]
     [InlineData("b", 0)]
@@ -46,6 +46,11 @@ public sealed class LineBreakAndWrapperTests
     [InlineData("a<br style=\"display:none\"> b", 0)]
     [InlineData("<ul style=\"margin:0\"><li>a<li><br>b</ul>", 2)]
     [InlineData("<table style=\"border-spacing:0\"><tr><td style=\"padding:0\">a<td style=\"padding:0\"><br>b</table>", 1)]
+    [InlineData("a<i style=\"float:right\">x</i><br>b", 1)]
+    [InlineData("a<br><i style=\"float:right\">x</i><br>b", 2)]
+    [InlineData("a<br><b><br></b>b", 2)]
+    [InlineData("<b>a<br></b><br>b", 2)]
+    [InlineData("a <br style=\"display:none\">b", 0)]
     public void A_Line_Break_Ends_A_Line_Or_Makes_An_Empty_One(string body, int linesAbove)
     {
         var words = Words(body);
