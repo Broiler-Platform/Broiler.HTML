@@ -4,12 +4,13 @@ using System.Drawing;
 using System.Numerics;
 using Broiler.Graphics.Adapters;
 using Broiler.Graphics.Color;
+using Broiler.HTML.Core;
 using Broiler.HTML.Orchestration.IR;
 using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Image.Adapters;
 
-internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBoundsCullingSurface, IRadialGradientSurface, ITextFillSurface, IRoundBorderSurface, ITransformLayerSurface
+internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBoundsCullingSurface, IRadialGradientSurface, ITextFillSurface, IRoundBorderSurface, ITransformLayerSurface, ITextInkMeasurer
 {
     private readonly Func<object> _canvasFactory;
     private readonly BCanvas? _rasterCanvas;
@@ -188,6 +189,8 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
 
     public override void MeasureString(string str, BFont font, double maxWidth, out int charFit, out double charFitWidth) =>
         _textShaper.MeasureString((FontAdapter)font, str, maxWidth, out charFit, out charFitWidth);
+
+    public RectangleF MeasureInk(string text, BFont font) => _textShaper.MeasureInk((FontAdapter)font, text);
 
     public override void DrawString(string str, BFont font, BColor color, PointF point, SizeF size, bool rtl)
     {

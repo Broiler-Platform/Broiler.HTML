@@ -5,6 +5,7 @@ using System.Drawing;
 using System.IO;
 using Broiler.Graphics;
 using Broiler.Graphics.Color;
+using Broiler.Graphics.Geometry;
 using Broiler.Graphics.Text;
 using Broiler.HTML.Image.Adapters;
 
@@ -293,6 +294,26 @@ internal sealed class TrueTypeTextShaper : ITextShaper
         charFitWidth = stubFit * glyphWidth;
     }
 
+    public RectangleF MeasureInk(FontAdapter font, string text)
+    {
+        if (!TryGetFont(font, out var ttf, out float scale))
+            return RectangleF.Empty;
+
+        float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue;
+        foreach (PointF[] contour in BFontFace.For(ttf)!.GetRunOutline(text, scale * ttf.UnitsPerEm, new BPoint(0, 0), baseline: 0))
+        {
+            foreach (PointF point in contour)
+            {
+                left = Math.Min(left, point.X);
+                top = Math.Min(top, point.Y);
+                right = Math.Max(right, point.X);
+                bottom = Math.Max(bottom, point.Y);
+            }
+        }
+
+        return left <= right ? RectangleF.FromLTRB(left, top, right, bottom) : RectangleF.Empty;
+    }
+
     public bool TryDrawString(BCanvas canvas, FontAdapter font, string text, BColor color, PointF point, float glyphRotationDeg = 0f)
     {
         if (!string.IsNullOrEmpty(text) && TryGetFont(font, out var ttf, out float scale)
@@ -360,12 +381,11 @@ internal sealed class TrueTypeTextShaper : ITextShaper
         float penX = point.X;
         float baselineY = point.Y + baseline;
 
-        // PROTOTYPE Stage 2: text-orientation:mixed rotates each glyph 90°
-        // clockwise about the centre of its em box.  The layout transform has
-        // already stacked the per-glyph cells down the column, so rotating each
-        // glyph in place yields sideways vertical text.
+        // A run on its side in a vertical line is turned as a whole, about the middle of the square
+        // that is as wide as the font is high (InlineFragment.GlyphRotationDeg). Its baseline is at
+        // 0.8 of that height (LayoutBaseline).
         bool rotate = glyphRotationDeg != 0f;
-        float emHalf = (ttf.Ascender - ttf.Descender) * scale * 0.5f;
+        float emHalf = baseline / 0.8f * 0.5f;
         float pivotX = point.X + emHalf;
         float pivotY = point.Y + emHalf;
 

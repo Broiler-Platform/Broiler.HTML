@@ -141,6 +141,13 @@ where the parser or layout cannot yet support the spec rule, or where legacy rul
   padding and border added). Nothing here sets it, so every author height or width on a
   button measures its content. Check the button-like `input` types and `select` in the same
   pass, and change Broiler.CSS.Dom's `CssUserAgentDefaults` with it.
+- **Controls inherit text properties of the page.** §15.3.10 resets `letter-spacing`,
+  `line-height`, `text-transform`, `text-indent` and `text-shadow` of `button`, `input`,
+  `select` and `textarea` with their `word-spacing`, which is the only one reset here.
+  Compared with Chromium, resetting `text-transform` and `text-indent` moved no control
+  further from it. `line-height` has to wait for buttons that centre their content: with a
+  page's `line-height: 2`, the text of a 30px tall button is in its middle now, and would be
+  5px higher. Broiler.Layout has no `letter-spacing`.
 
 Exit gate:
 

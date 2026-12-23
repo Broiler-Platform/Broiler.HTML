@@ -668,7 +668,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                 var shadowOrigin = new PointF(
                     origin.X + item.TextShadowOffsetX,
                     origin.Y + item.TextShadowOffsetY);
-                g.DrawString(item.Text, font, item.TextShadowColor, shadowOrigin, size, item.IsRtl);
+                DrawTurnedString(g, item, font, item.TextShadowColor, shadowOrigin, size);
             }
 
             if (item.GradientStops is { Count: > 0 } and not TextBackground)
@@ -679,19 +679,22 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
             }
             else
             {
-                // PROTOTYPE (vertical flow, Stage 2): publish the requested
-                // glyph rotation for the shaper, then reset it so unrelated
-                // draws stay upright.
-                VerticalGlyphContext.RotationDeg = item.GlyphRotationDeg;
-                try
-                {
-                    g.DrawString(item.Text, font, item.Color, origin, size, item.IsRtl);
-                }
-                finally
-                {
-                    VerticalGlyphContext.RotationDeg = 0f;
-                }
+                DrawTurnedString(g, item, font, item.Color, origin, size);
             }
+        }
+    }
+
+    /// <summary>Draws the text of a run, turned as far as it says. The shaper is told through a static, which is reset for the runs after it.</summary>
+    private static void DrawTurnedString(BGraphics g, DrawTextItem item, BFont font, BColor color, PointF origin, SizeF size)
+    {
+        VerticalGlyphContext.RotationDeg = item.GlyphRotationDeg;
+        try
+        {
+            g.DrawString(item.Text, font, color, origin, size, item.IsRtl);
+        }
+        finally
+        {
+            VerticalGlyphContext.RotationDeg = 0f;
         }
     }
 

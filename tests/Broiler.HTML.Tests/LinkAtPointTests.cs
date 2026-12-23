@@ -88,6 +88,24 @@ public sealed class LinkAtPointTests
         Assert.All(links, static link => Assert.True(link.Rectangle is { Width: > 0, Height: > 0 }, $"{link.Rectangle} is empty."));
     }
 
+    /// <summary>
+    /// It is found by its <c>id</c> where the first of its parts is that has something in it, and not before the block, on a line
+    /// without anything.
+    /// </summary>
+    [Theory]
+    [InlineData("<a id=\"x\" href=\"/1\"><div style=\"height:30px\"></div>text</a>", 0, 200, 30)]
+    [InlineData("<a id=\"x\" href=\"/1\" style=\"position:relative\"><div style=\"height:30px\"></div>text</a>", 0, 200, 30)]
+    [InlineData("<div style=\"height:9px\"></div><a id=\"x\"><b><div style=\"height:30px\"></div></b></a>text", 9, 200, 30)]
+    [InlineData("<div style=\"height:80px\"><a id=\"x\" style=\"border-left:3px solid\"><div style=\"height:50%\"></div></a>text</div>", 0, 0, 0)]
+    [InlineData("<a><b id=\"x\" style=\"display:none\">hidden</b><div>text</div>text</a>", 0, 0, 0)]
+    public void A_Broken_Element_Is_Found_Where_Its_Content_Is(string body, int top, int width, int height)
+    {
+        using var container = TiledPaint.Lay(body, 200, 100);
+
+        var place = Assert.NotNull(container.GetElementRectangle("x"));
+        Assert.Equal((top, width, height), ((int)place.Y, (int)place.Width, (int)place.Height));
+    }
+
     /// <summary>An <c>a</c> without an <c>href</c> is no link. It was one, with an empty target: the page's own URL.</summary>
     [Fact]
     public void An_A_Without_Href_Is_No_Link()

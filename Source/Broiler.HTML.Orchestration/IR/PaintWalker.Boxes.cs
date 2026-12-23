@@ -78,20 +78,21 @@ internal static partial class PaintWalker
     /// <summary>The border box of a part with its round corners. Rows and columns have none (CSS Backgrounds 3, "Effect on Tables").</summary>
     private static RoundBox ShapeOf(Fragment fragment, BoxPart part)
     {
+        const string Infinity = "infinity";
         var style = fragment.Style;
         if (TableTrack.IsOne(fragment))
             return new RoundBox(part.Rect);
 
-        var (topLeft, topRight, bottomRight, bottomLeft) = RadiiOf(style);
         return new RoundBox(
             part.Rect,
-            part.HasLeft ? Corner(topLeft, style.ActualCornerNw) : default,
-            part.HasRight ? Corner(topRight, style.ActualCornerNe) : default,
-            part.HasRight ? Corner(bottomRight, style.ActualCornerSe) : default,
-            part.HasLeft ? Corner(bottomLeft, style.ActualCornerSw) : default).Fit();
+            part.HasLeft ? Corner(style.CornerNwRadiusRaw, style.ActualCornerNw) : default,
+            part.HasRight ? Corner(style.CornerNeRadiusRaw, style.ActualCornerNe) : default,
+            part.HasRight ? Corner(style.CornerSeRadiusRaw, style.ActualCornerSe) : default,
+            part.HasLeft ? Corner(style.CornerSwRadiusRaw, style.ActualCornerSw) : default).Fit();
 
-        // Layout works out the radius across if it is a length. It has no size for an inline box that a percentage could go
-        // by, and does not look into functions.
+        // Layout works out the radius across, with the size that the font really has. Here only the declared one is known, and
+        // a monospace font without one is 13px. But layout has no size for an inline box that a percentage could go by, and
+        // the calculator of lengths does not know infinity.
         SizeF Corner(string? radii, double across)
         {
             if (string.IsNullOrWhiteSpace(radii) || radii == "0")
@@ -99,49 +100,42 @@ internal static partial class PaintWalker
 
             var values = SplitOnTopLevelSpaces(radii);
             string horizontal = values[0], vertical = values[^1];
-            bool isLength = !horizontal.Contains('%') && !horizontal.Contains('(');
             double resolved = Resolve(horizontal, part.Rect.Width);
-            if (!isLength)
+            if (horizontal.Contains('%') || horizontal.Contains(Infinity, StringComparison.OrdinalIgnoreCase))
                 across = resolved;
 
-            // The length that layout worked out includes the zoom of the page, which the other one needs as well.
+            // In the same unit, one is as many times the other as its number is, and so by the same font.
             double down = Resolve(vertical, part.Rect.Height);
-            if (isLength && resolved > 0 && !vertical.Contains('%'))
+            if (resolved > 0 && !vertical.Contains('%') && UnitOf(vertical).SequenceEqual(UnitOf(horizontal)))
                 down *= across / resolved;
             return new SizeF(Limited(across), Limited(down));
         }
 
-        double Resolve(string value, float side) => CssLengthParser.IsValidLength(value)
-            ? CssLengthParser.ParseLength(value, side, GetPositionEmSize(style), defaultUnit: null)
-            : 0;
+        // The unit of a length, or all of a function.
+        static ReadOnlySpan<char> UnitOf(string value) => value.AsSpan().TrimStart("+-.0123456789");
+
+        double Resolve(string value, float side)
+        {
+            // Others make round ends of infinity: `calc(infinity * 1px)`.
+            value = value.Replace(Infinity, "1000000", StringComparison.OrdinalIgnoreCase);
+            if (!CssLengthParser.IsValidLength(value))
+                return 0;
+
+            // The sides are those of the zoomed box. Lengths have yet to be zoomed, and so has the font.
+            double emSize = GetPositionEmSize(style) * style.EffectiveZoom;
+            CssLengthParser.SetElementZoom(style.EffectiveZoom, 1);
+            try
+            {
+                return CssLengthParser.ParseLength(value, side, emSize, defaultUnit: null);
+            }
+            finally
+            {
+                CssLengthParser.SetElementZoom(1, 1);
+            }
+        }
 
         // Larger ones than any box come out the same, and can still be added up.
         static float Limited(double radius) => (float)Math.Clamp(radius, 0, 1e6);
-    }
-
-    /// <summary>
-    /// The radii of the corners as declared, clockwise from the top left. The style engine splits a <c>border-radius</c> at
-    /// every space, also in a function: <c>calc(1em - 2px)</c> comes as three values for the four corners. Such a one is put
-    /// together again. Its calculator does not know <c>infinity</c> either, which others make round ends of.
-    /// </summary>
-    private static (string? TopLeft, string? TopRight, string? BottomRight, string? BottomLeft) RadiiOf(ComputedStyle style)
-    {
-        string? topLeft = style.CornerNwRadiusRaw, topRight = style.CornerNeRadiusRaw, bottomRight = style.CornerSeRadiusRaw, bottomLeft = style.CornerSwRadiusRaw;
-        if (topLeft is not null && topLeft.Count(static c => c == '(') != topLeft.Count(static c => c == ')'))
-        {
-            string whole = bottomLeft != topRight ? $"{topLeft} {topRight} {bottomRight} {bottomLeft}"
-                : bottomRight != topLeft ? $"{topLeft} {topRight} {bottomRight}"
-                : $"{topLeft} {topRight}";
-            var values = SplitOnTopLevelSpaces(whole);
-            topLeft = values[0];
-            topRight = values.Count > 1 ? values[1] : topLeft;
-            bottomRight = values.Count > 2 ? values[2] : topLeft;
-            bottomLeft = topRight;
-        }
-
-        return (Known(topLeft), Known(topRight), Known(bottomRight), Known(bottomLeft));
-
-        static string? Known(string? radii) => radii?.Replace("infinity", "1000000", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

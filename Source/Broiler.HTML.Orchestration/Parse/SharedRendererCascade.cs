@@ -28,12 +28,17 @@ internal static class SharedRendererCascade
     /// from the origin-separated user-agent and author sheets, with the viewport applied.
     /// Returns <c>null</c> when there is no canonical document to cascade over.
     /// </summary>
+    /// <param name="hints">
+    /// Rules that HTML attributes stand for (<see cref="BodyColors"/>). They come over the browser's sheet, and under
+    /// all of the page's own CSS.
+    /// </param>
     internal static CSS.Dom.CssStyleEngine? BuildEngine(
         Broiler.Dom.DomDocument? document,
         HtmlStyleSet styleSet,
         int viewportWidth,
         int viewportHeight,
-        CSS.Dom.ICssSelectorStateProvider? stateProvider = null)
+        CSS.Dom.ICssSelectorStateProvider? stateProvider = null,
+        CSS.CssStyleSheet? hints = null)
     {
         if (document is null)
             return null;
@@ -44,6 +49,9 @@ internal static class SharedRendererCascade
             engine.AddStyleSheet(OverflowDirections.Expand(styleSet.UserAgentStyleSheet), CSS.Dom.CssOrigin.UserAgent);
         if (styleSet.AuthorStyleSheet.Rules.Count > 0)
             engine.AddStyleSheet(OverflowDirections.Expand(styleSet.AuthorStyleSheet), CSS.Dom.CssOrigin.Author);
+
+        if (hints is not null)
+            engine.AddStyleSheet(hints, CSS.Dom.CssOrigin.User);
 
         engine.UpdateEnvironment(new Broiler.CSS.Dom.CssEnvironment(viewportWidth, viewportHeight));
         return engine;

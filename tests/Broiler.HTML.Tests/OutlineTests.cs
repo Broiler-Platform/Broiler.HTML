@@ -134,6 +134,9 @@ public sealed class OutlineTests
         { Lines(Span(ThinOutline, Letter("20x20", "#ddd") + Box("80x20", "#9cf") + Letter("40x20", "#ddd"))), "20 40 80 20 #9cf, 18 18 24 24 #393, 18 58 44 24 #393, 20 20 20 20 #ddd, 20 60 40 20 #ddd" },
         { Lines("<div style=\"display:inline-block;vertical-align:top;width:90px\">" + Box("80x10", "#9cf") + Span(ThinOutline, Box("70x10", "#fc0") + Letter("40x10", "#ddd")) + "</div>"), "20 20 80 10 #9cf, 20 30 70 10 #fc0, 18 38 44 14 #393, 20 40 40 10 #ddd" },
         { Lines(Span(ThinOutline, Box("80x20", "#9cf"))), "20 20 80 20 #9cf" },
+        // Nor on a line that has nothing in it.
+        { Lines(Letter("40x20", "#9cf") + Span(ThinOutline, "<br>" + Letter("40x20", "#ddd"))), "20 20 40 20 #9cf, 18 38 44 24 #393, 20 40 40 20 #ddd" },
+        { Lines(Span(ThinOutline, Box("80x20", "#9cf") + Letter("40x20", "#ddd"))), "20 20 80 20 #9cf, 18 38 44 24 #393, 20 40 40 20 #ddd" },
         { Lines(Link(ThinOutline, Box("80x20", "#9cf")) + Letter("30x20", "#ddd")), "20 20 80 20 #9cf, 20 40 30 20 #ddd" },
     };
 
@@ -185,11 +188,12 @@ public sealed class OutlineTests
     [InlineData("border-radius:8px", 8)]
     [InlineData("border-radius:8px;outline-offset:3px", 11)]
     [InlineData("border-radius:3px;outline-offset:6px", 9)]
+    [InlineData("border-radius:8px", 8, "one<br>three four<div></div>")]
     [InlineData("", 0)]
-    public void Joined_Lines_Have_Round_Corners(string style, int radius)
+    public void Joined_Lines_Have_Round_Corners(string style, int radius, string content = "one<br>three four")
     {
         using var image = TestContent.Paint(
-            $"<div style=\"padding:20px;font:40px/40px sans-serif;color:transparent\"><span style=\"outline:4px solid #393;{style}\">one<br>three four</span></div>", 300, Height);
+            $"<div style=\"padding:20px;font:40px/40px sans-serif;color:transparent\"><span style=\"outline:4px solid #393;{style}\">{content}</span></div>", 300, Height);
         int[] ends = [.. Enumerable.Range(0, Height).Select(y => Enumerable.Range(0, 300).LastOrDefault(x => image.GetPixel(x, y).R < 128))];
         int middle = ends[40], step = Array.FindIndex(ends, end => end > middle + 50);
 
@@ -202,6 +206,23 @@ public sealed class OutlineTests
 
         int top = Array.FindIndex(ends, static end => end > 0);
         Assert.InRange(middle - ends[top], radius == 0 ? 0 : radius / 2, radius == 0 ? 0 : radius + 4);
+    }
+
+    /// <summary>From right to left it is the mirror image: the first line has the corners on the right, and the last one the others.</summary>
+    [Theory]
+    [InlineData("border-radius:8px")]
+    [InlineData("border-radius:8px;outline-offset:3px")]
+    public void Joined_Lines_Are_Mirrored_From_Right_To_Left(string style)
+    {
+        string page = $"<div style=\"padding:20px;font-size:0\">{Span("outline:4px solid #393;" + style, Letter("40x20", "#ddd") + "<br>" + Letter("70x20", "#ddd"))}</div>";
+        using var image = TestContent.Paint(page, Width, Height);
+        using var mirrored = TestContent.Paint($"<div dir=\"rtl\">{page}</div>", Width, Height);
+
+        for (int y = 0; y < Height; y++)
+        {
+            for (int x = 0; x < Width; x++)
+                Assert.Equal(image.GetPixel(x, y), mirrored.GetPixel(Width - 1 - x, y));
+        }
     }
 
     /// <summary>Each side is as light or dark as in a border, wherever the outline turns.</summary>

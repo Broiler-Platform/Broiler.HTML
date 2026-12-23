@@ -99,11 +99,35 @@ public sealed partial class BrokenInlineBoxTests
         AssertShows($"<div style=\"font-size:0\">{box.Replace("*", Block)}<b>{A}<br>{B}</b></div>", "0 0 44 12 #cfc, 2 2 40 8 #a4a, 44 0 14 10 #c33, 0 12 20 12 #393");
     }
 
+    /// <summary>An item of a flex box or a grid is one item still.</summary>
+    [Theory]
+    [InlineData("display:flex")]
+    [InlineData("display:inline-flex")]
+    [InlineData("display:grid;grid-template-columns:40px 40px")]
+    public void An_Item_Stays_One(string style) => AssertShows(
+        $"<div style=\"font-size:0;{style}\"><b>{A}{Block}{B}</b>{C}</div>", "0 0 14 10 #c33, 0 10 40 8 #a4a, 0 18 20 12 #393, 40 0 9 10 #36c");
+
     /// <summary>In a box that stands on a line itself, or lies elsewhere, a float has its place beside the last line after a break.</summary>
     [Fact]
     public void A_Float_Stays_Beside_The_Last_Line() => AssertShows(
         $"<div style=\"font-size:0\"><span>{A}<div style=\"position:absolute;left:30px;top:20px;width:60px;background:#eee\">{A}<b><br>{B}</b>{C}{Box("15x8", "#fc0", "float:right")}</div></span></div>",
         "0 0 14 10 #c33, 30 20 60 22 #eee, 30 20 14 10 #c33, 30 30 20 12 #393, 50 30 9 10 #36c, 75 30 15 8 #fc0");
+
+    /// <summary>
+    /// A float between blocks makes a box that stands on a line as high as it is. One before a line belongs to that, so that a
+    /// cell has room for both.
+    /// </summary>
+    [Theory]
+    [InlineData("<div style=\"display:inline-block;width:60px;background:#eee\"><b>BLOCK</b>FLOAT</div>", "0 0 60 28 #eee, 0 0 40 8 #a4a, 45 8 15 20 #fc0")]
+    [InlineData("<div style=\"display:inline-block;width:60px;background:#eee\">FLOAT<b>BLOCK</b></div>", "0 0 60 20 #eee, 0 0 40 8 #a4a, 45 0 15 20 #fc0")]
+    [InlineData("<div style=\"display:inline-block;width:60px;background:#eee\"><b>BLOCK</b>FLOAT<b>BLOCK</b></div>", "0 0 60 28 #eee, 0 0 40 8 #a4a, 0 8 40 8 #a4a, 45 8 15 20 #fc0")]
+    [InlineData("<table style=\"border-spacing:0\"><tr><td style=\"padding:0;background:#eee\">FLOATLETTER<b>LETTERBLOCK</b></table>", "0 0 49 20 #eee, 0 12 40 8 #a4a, 34 0 15 20 #fc0, 0 0 14 10 #c33, 14 0 20 12 #393")]
+    public void A_Float_Has_Room(string content, string boxes)
+    {
+        string letters = content.Replace("<b>LETTER", "<b>" + B).Replace("LETTER", A);
+
+        AssertShows($"<div style=\"font-size:0\">{letters.Replace("BLOCK", Block).Replace("FLOAT", Box("15x20", "#fc0", "float:right"))}</div>", boxes);
+    }
 
     /// <summary>A positioned box in the block is placed by the inline box, from its first part on.</summary>
     [Fact]

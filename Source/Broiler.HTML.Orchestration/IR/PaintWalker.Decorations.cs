@@ -502,6 +502,14 @@ internal static partial class PaintWalker
                 if (!inline.Selected || !IsVisible(inline.Style))
                     continue;
 
+                if (inline.IsVertical)
+                {
+                    if (VerticalSelection(inline) is { Height: > 0 } selection)
+                        items.Add(new FillRectItem { Bounds = selection, Color = SelectionHighlightColor });
+
+                    continue;
+                }
+
                 // Selection highlight rectangle
                 var left = inline.SelectedStartOffset > FullSelectionOffset ? (float)inline.SelectedStartOffset : 0f;
                 var width = inline.SelectedEndOffset > FullSelectionOffset ? (float)inline.SelectedEndOffset - left : inline.Width - left;

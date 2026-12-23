@@ -476,7 +476,7 @@ public static partial class HtmlGraphicsRenderListBuilder
         if (!item.TextShadowColor.IsEmpty && item.TextShadowColor.A > 0
             && (item.TextShadowOffsetX != 0 || item.TextShadowOffsetY != 0))
         {
-            list.DrawText(
+            DrawTurnedText(list, item,
                 new BTextRun(item.Text, font, ToColor(item.TextShadowColor, opacity)) { Baseline = baseline },
                 new BPoint(item.Origin.X + item.TextShadowOffsetX, item.Origin.Y + item.TextShadowOffsetY));
         }
@@ -484,9 +484,27 @@ public static partial class HtmlGraphicsRenderListBuilder
         if (item.Color.A == 0)
             return;
 
-        list.DrawText(
+        DrawTurnedText(list, item,
             new BTextRun(item.Text, font, ToColor(item.Color, opacity)) { Baseline = baseline },
             new BPoint(item.Origin.X, item.Origin.Y));
+    }
+
+    /// <summary>Draws a run turned as far as it says, about the middle of the square that is as wide as its font is high.</summary>
+    private static void DrawTurnedText(BRenderList list, DrawTextItem item, BTextRun run, BPoint origin)
+    {
+        if (item.GlyphRotationDeg == 0f)
+        {
+            list.DrawText(run, origin);
+            return;
+        }
+
+        double half = (item.FontHandle is BFont { Height: > 0 } measured ? measured.Height : item.Bounds.Width) / 2;
+        (double sin, double cos) = Math.SinCos(item.GlyphRotationDeg * Math.PI / 180);
+        double x = origin.X + half;
+        double y = origin.Y + half;
+        list.PushTransform(new BMatrix3x2(cos, sin, -sin, cos, x - cos * x + sin * y, y - sin * x - cos * y));
+        list.DrawText(run, origin);
+        list.PopTransform();
     }
 
     /// <summary>

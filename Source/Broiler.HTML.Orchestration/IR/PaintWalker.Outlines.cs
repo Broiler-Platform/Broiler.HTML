@@ -50,20 +50,23 @@ internal static partial class PaintWalker
 
         if (layer is not null)
             page.Clips.MoveTo(layer.Clip);
-        EmitOutline(fragment, parts.SelectMany(part => OutlinedBoxesOf(part, page.Plan)), items);
+        EmitOutline(parts, parts.SelectMany(part => OutlinedBoxesOf(part, page.Plan)), items);
     }
 
+    /// <param name="parts">The outlined box, or the parts of an inline box.</param>
     /// <param name="around">The boxes that it goes around.</param>
-    private static void EmitOutline(Fragment fragment, IEnumerable<RectangleF> around, List<DisplayItem> items)
+    private static void EmitOutline(IReadOnlyList<Fragment> parts, IEnumerable<RectangleF> around, List<DisplayItem> items)
     {
-        var style = fragment.Style;
+        // Where an inline box is broken, a part of it has only those corners that are at its beginning or end.
+        var (left, right) = (PartWith(static style => style.CornerNwRadiusRaw, static style => style.CornerSwRadiusRaw), PartWith(static style => style.CornerNeRadiusRaw, static style => style.CornerSeRadiusRaw));
+        var style = parts[0].Style;
         var color = style.ActualOutlineColor;
         bool isAutomatic = HasAutomaticOutline(style);
         float offset = WholePixels(style.OutlineOffset), width = WholePixels(style.OutlineWidth);
 
         // An automatic one is only around what has an area. Any other is around lines and points as well, but if there is nothing
         // else, only as far as it reaches out of them.
-        var boxes = around.Where(box => !isAutomatic || !box.IsEmpty).Select(box => ShapeOf(fragment, new BoxPart(box, box))).ToList();
+        var boxes = around.Where(box => !isAutomatic || !box.IsEmpty).Select(CornersOn).ToList();
         if (color.A == 0 || boxes.Count == 0 || (offset + width <= 0f && boxes.TrueForAll(static box => box.Rect.IsEmpty)))
             return;
 
@@ -78,6 +81,16 @@ internal static partial class PaintWalker
         EmitLines(
             items, boxes.ConvertAll(box => EdgeAt(box, offset).Rounder(3f)), offset: -1f,
             [new OutlineLine(0f, 1f, BColor.White, BColor.White), new OutlineLine(1f, 2f, color, color)], joinsAt: 0f);
+
+        Fragment PartWith(Func<ComputedStyle, string> top, Func<ComputedStyle, string> bottom) =>
+            parts.FirstOrDefault(part => top(part.Style) is not (null or "" or "0") || bottom(part.Style) is not (null or "" or "0")) ?? parts[0];
+
+        RoundBox CornersOn(RectangleF box)
+        {
+            var part = new BoxPart(box, box);
+            var shape = ShapeOf(left, part);
+            return left == right ? shape : (shape with { TopRight = ShapeOf(right, part).TopRight, BottomRight = ShapeOf(right, part).BottomRight }).Fit();
+        }
 
         // As for borders, a part of a pixel does not count, but there is at least one.
         static float WholePixels(double length) => length == 0 ? 0f : (float)(Math.Sign(length) * Math.Max(1d, Math.Floor(Math.Abs(length))));
