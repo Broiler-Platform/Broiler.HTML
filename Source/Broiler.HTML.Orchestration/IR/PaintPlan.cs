@@ -37,6 +37,9 @@ internal sealed partial class PaintPlan
     /// <summary>The open dialogs and popovers, which are painted over everything else, from the bottom up.</summary>
     public IReadOnlyList<Layer> TopLayer => _topLayer;
 
+    /// <summary>Whether anything floats on the page.</summary>
+    public bool HasFloats { get; private set; }
+
     /// <summary>Whether <paramref name="fragment"/> is painted by itself, and so not with its parent.</summary>
     public bool IsLayer(Fragment fragment) => _fragments.Contains(fragment);
 
@@ -133,6 +136,7 @@ internal sealed partial class PaintPlan
 
         if (PaintWalker.HasRadius(fragment.Style))
             _roundBoxes[box] = fragment;
+        HasFloats |= fragment.Style.Float is "left" or "right";
 
         bool isPositioned = box.Position is "relative" or "absolute" or "fixed" or "sticky";
         bool holdsFixed = HoldsFixedBoxes(box), hasClipPath = IsSet(fragment.Style.ClipPath);
