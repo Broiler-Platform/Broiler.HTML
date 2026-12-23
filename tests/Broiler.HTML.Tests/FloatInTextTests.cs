@@ -116,9 +116,9 @@ public sealed class FloatInTextTests : IDisposable
     [InlineData("aa<br>[left]bb cc", "48x40", "left@0,20", "aa@0,0 bb@8,20 cc@32,20")]
     public void The_Text_Goes_On_In_An_Inline_Block(string content, string size, string floats, string words)
     {
-        // The version that does so is the first that makes an inline block as tall as the floats in its blocks, too.
-        Open("<div id=\"box\" style=\"display:inline-block\"><div>aa<i style=\"float:left;height:50px\">x</i></div></div>");
-        Assert.SkipUnless(Size("box") == "24x50", "This Broiler.Layout ends the text in an inline block at a float, as 0.1.0-preview.28 does.");
+        // The box is three lines tall then, and not two.
+        Open("<div id=\"box\" style=\"display:inline-block\">aa [left] bb<div>cc</div></div>");
+        Assert.SkipWhen(Size("box").EndsWith("x60", StringComparison.Ordinal), "This Broiler.Layout ends the text in an inline block at a float, as 0.1.0-preview.28 does.");
 
         Open($"<div id=\"box\" style=\"display:inline-block\">{content}</div>");
 
@@ -181,8 +181,8 @@ public sealed class FloatInTextTests : IDisposable
     }
 
     /// <summary>
-    /// An image that does not fit beside the last line is right below it, and not at the bottom of the box, where Broiler.Layout
-    /// puts any other float if the box has a height.
+    /// An image that does not fit beside the last line is right below it, and not at the bottom of the box, where Broiler.Layout up
+    /// to 0.1.0-preview.28 puts any other float if the box has a height.
     /// </summary>
     [Theory]
     [InlineData("<div style=\"width:200px;height:120px\">{0}</div>")]

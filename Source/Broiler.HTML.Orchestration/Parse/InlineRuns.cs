@@ -61,8 +61,8 @@ internal static class InlineRuns
 
     /// <summary>
     /// Whether a float has a height in percent of the box around the run, and would have none in the run. The block of the run is
-    /// no box as far as a percentage is concerned (CSS 2.1 §9.2.1.1), but Broiler.Layout up to preview.28 takes it from there. The
-    /// float ends the run then, and is a line too low, as before.
+    /// no box as far as a percentage is concerned (CSS 2.1 §9.2.1.1), but Broiler.Layout may take it from there, as 0.1.0-preview.28
+    /// does. The float ends the run then, and is a line too low, as before.
     /// </summary>
     private static bool LosesHeight(CssBox child, CssBox box, CssBox run)
     {
@@ -128,10 +128,11 @@ internal static class InlineRuns
     }
 
     /// <summary>
-    /// Whether the width of an image is a percentage of that of a box which is as wide as its content. Broiler.Layout measures the
-    /// content while such a box still has all the width there is, and takes the percentage of that. In a block of its own, the
-    /// image has none of it yet.
+    /// Whether the width of an image is a percentage of that of a box which is as wide as its content. Broiler.Layout up to
+    /// 0.1.0-preview.28 measures the content while such a box still has all the width there is, and takes the percentage of that. In
+    /// a block of its own, the image has none of it yet.
     /// </summary>
+    /// <remarks>With a later version, this only makes the text after the image begin a new line, and can go.</remarks>
     private static bool HasShareOfContentWidth(CssBox image)
     {
         if (!image.Width.Contains('%') && !image.MinWidth.Contains('%') && (!image.MaxWidth.Contains('%') || image.MaxWidth == "100%"))
@@ -149,7 +150,7 @@ internal static class InlineRuns
     /// </summary>
     /// <remarks>
     /// The text beside such an image has always been in blocks of its own, because the image was in one, and has to stay there.
-    /// Broiler.Layout has two faults with a float beside other text: up to preview.28, the lines after a <c>&lt;br&gt;</c> are
+    /// Broiler.Layout up to 0.1.0-preview.28 has two faults with a float beside other text: the lines after a <c>&lt;br&gt;</c> are
     /// under it if it is on the left, and if it does not fit on the last line of a box with a height, it is at the bottom of the
     /// box, and not below that line.
     /// </remarks>
