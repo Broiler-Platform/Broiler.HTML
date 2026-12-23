@@ -1297,8 +1297,23 @@ internal sealed class LayoutTreeBuilder
         }
     }
 
-    /// <summary>The white space that collapses (CSS Text 3 §4.1).</summary>
+    /// <summary>
+    /// The white space that collapses (CSS Text 3 §4.1). <see cref="char.IsWhiteSpace(char)"/> has more: a no-break
+    /// space or an em space is text, and a line that holds nothing else is as tall as any other.
+    /// </summary>
     private const string CollapsibleWhiteSpace = " \t\n\f\r";
+
+    /// <summary>
+    /// Whether spaces of any kind are dropped in <paramref name="box"/>, before <paramref name="after"/>. Browsers' parsers
+    /// move text out of a table. Broiler.Dom.Html leaves a no-break space there, where it would be a cell and push the
+    /// others aside. And a fieldset has a legend only if that is the first box in it.
+    /// </summary>
+    private static bool DropsSpaces(CssBox box, CssBox? after) => box.HtmlTag?.Name switch
+    {
+        HtmlConstants.Table or HtmlConstants.Thead or HtmlConstants.Tbody or HtmlConstants.Tfoot or HtmlConstants.Tr => true,
+        "fieldset" => after?.HtmlTag?.Name == "legend",
+        _ => false,
+    };
 
     /// <summary>
     /// Whether the white space at <paramref name="index"/> of <paramref name="box"/> is on a line: between two inline
@@ -1330,7 +1345,8 @@ internal sealed class LayoutTreeBuilder
             if (!childBox.Text.IsEmpty)
             {
                 // is the box has text
-                var keepBox = !childBox.Text.Span.IsWhiteSpace();
+                var text = childBox.Text.Span;
+                var keepBox = text.IndexOfAnyExcept(CollapsibleWhiteSpace) >= 0 && !(text.IsWhiteSpace() && DropsSpaces(box, after));
 
                 // is the box is pre-formatted
                 keepBox = keepBox || childBox.WhiteSpace == CssConstants.Pre || childBox.WhiteSpace == CssConstants.PreWrap;
