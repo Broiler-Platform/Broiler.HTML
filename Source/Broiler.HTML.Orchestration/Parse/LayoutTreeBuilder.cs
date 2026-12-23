@@ -1297,8 +1297,33 @@ internal sealed class LayoutTreeBuilder
         }
     }
 
+    /// <summary>The white space that collapses (CSS Text 3 §4.1).</summary>
+    private const string CollapsibleWhiteSpace = " \t\n\f\r";
+
+    /// <summary>
+    /// Whether the white space at <paramref name="index"/> of <paramref name="box"/> is on a line: between two inline
+    /// boxes, or beside one at the edge of an inline box. A hidden box, such as a &lt;script&gt;, is passed over. There is
+    /// one space at most on the two sides of it.
+    /// </summary>
+    /// <param name="after">The next box that is not hidden.</param>
+    private static bool IsSpaceOnLine(CssBox box, int index, CssBox? after)
+    {
+        int previous = index - 1;
+        while (previous >= 0 && box.Boxes[previous].Display == CssConstants.None)
+            previous--;
+
+        var before = previous >= 0 ? box.Boxes[previous] : null;
+        if (before == null || after == null)
+            return box.IsInline && (before ?? after) is { IsInline: true };
+
+        bool hasSpace = (previous < index - 1 && before.Text.Span is [.., var end] && CollapsibleWhiteSpace.Contains(end))
+            || (after != box.Boxes[index + 1] && after.Text.Span is [var start, ..] && CollapsibleWhiteSpace.Contains(start));
+        return before.IsInline && after.IsInline && !hasSpace;
+    }
+
     private static void CorrectTextBoxes(CssBox box)
     {
+        CssBox? after = null;
         for (int i = box.Boxes.Count - 1; i >= 0; i--)
         {
             var childBox = box.Boxes[i];
@@ -1313,11 +1338,8 @@ internal sealed class LayoutTreeBuilder
                 // is the box is only one in the parent
                 keepBox = keepBox || box.Boxes.Count == 1;
 
-                // is it a whitespace between two inline boxes
-                keepBox = keepBox || (i > 0 && i < box.Boxes.Count - 1 && box.Boxes[i - 1].IsInline && box.Boxes[i + 1].IsInline);
-
-                // is first/last box where is in inline box and it's next/previous box is inline
-                keepBox = keepBox || (i == 0 && box.Boxes.Count > 1 && box.Boxes[1].IsInline && box.IsInline) || (i == box.Boxes.Count - 1 && box.Boxes.Count > 1 && box.Boxes[i - 1].IsInline && box.IsInline);
+                // is it a whitespace between two words
+                keepBox = keepBox || IsSpaceOnLine(box, i, after);
 
                 if (keepBox)
                 {
@@ -1328,6 +1350,7 @@ internal sealed class LayoutTreeBuilder
                 {
                     // remove text box that has no 
                     box.Boxes.RemoveAt(i);
+                    continue;
                 }
             }
             else
@@ -1335,6 +1358,9 @@ internal sealed class LayoutTreeBuilder
                 // recursive
                 CorrectTextBoxes(childBox);
             }
+
+            if (childBox.Display != CssConstants.None)
+                after = childBox;
         }
     }
 
@@ -2173,7 +2199,8 @@ internal sealed class LayoutTreeBuilder
             CssBox? wrapper = null;
             foreach (var childBox in children)
             {
-                if (!childBox.IsInline)
+                // A hidden box, such as a <script>, does not end the line it is in (see ContainsVariantBoxes).
+                if (!childBox.IsInline && (wrapper == null || childBox.Display != CssConstants.None))
                 {
                     corrected.Add(childBox);
                     wrapper = null;
