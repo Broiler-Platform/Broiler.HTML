@@ -717,6 +717,9 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// </remarks>
     public void RestyleDocument()
     {
+        // Another document can have been laid out on this thread since, in a mode of its own.
+        EstablishDocumentMode();
+
         if (_boundDocument is not null)
         {
             BuildBoundDocument();
@@ -730,8 +733,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// <summary>
     /// Publishes this document's mode on the calling thread, to the layout
     /// (<c>DocumentModeContext</c>) and to the cascade (<c>CssDocumentMode</c>), which both read it
-    /// from thread-static state. Called where the document is parsed or bound, and again before
-    /// every layout and paint, which may run on another thread.
+    /// from thread-static state. Called where the document is parsed, bound or styled again, and
+    /// before every layout and paint, which may run on another thread.
     /// </summary>
     private void EstablishDocumentMode()
     {
