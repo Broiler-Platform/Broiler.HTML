@@ -18,25 +18,16 @@ internal static class OverflowDirections
 {
     private const string Across = "overflow-x", Down = "overflow-y", Visible = "visible", Clip = "clip";
 
-    private static readonly ConditionalWeakTable<CssStyleSheet, CssStyleSheet> Expanded = [];
-
     /// <summary>The boxes that clip in one direction only, and which one that is.</summary>
     /// <remarks><see cref="CssBox"/> has no place for this. One there would be cleaner.</remarks>
     private static readonly ConditionalWeakTable<CssBox, string> ClippedOneWay = [];
 
     /// <summary>
-    /// A style sheet in which every <c>overflow</c> is written as its two directions. So the cascade can weigh a rule for
-    /// one of them against a rule for both.
+    /// Writes an <c>overflow</c> as its two directions. So the cascade can weigh a rule for one of them against a rule for both.
     /// </summary>
-    public static CssStyleSheet Expand(CssStyleSheet sheet) => Expanded.GetValue(
-        sheet, static sheet => Expand(sheet.Rules) is { } rules ? new CssStyleSheet(rules, sheet.Diagnostics) : sheet);
-
-    /// <summary>The same for the declarations in a <c>style</c> attribute.</summary>
-    public static string? Expand(string? attribute) =>
-        attribute?.Contains("overflow", StringComparison.OrdinalIgnoreCase) == true && Expand(new CssParser().ParseDeclarations(attribute)) is { } block
-            ? string.Join(';', block.Declarations.Select(static declaration =>
-                $"{declaration.Name}:{declaration.Value.Text}{(declaration.Important ? "!important" : "")}"))
-            : attribute;
+    public static CssDeclaration[]? Expand(CssDeclaration declaration) => declaration.Name.Equals("overflow", StringComparison.OrdinalIgnoreCase)
+        ? [new(Across, declaration.Value, declaration.Important), new(Down, declaration.Value, declaration.Important)]
+        : null;
 
     /// <summary>What a box does sideways and downwards.</summary>
     /// <param name="overflow">What it does as far as layout knows, which is the same in both directions.</param>
@@ -179,38 +170,5 @@ internal static class OverflowDirections
         CssUtils.SetPropertyValue(item, "min-height", OrNothing(item.MinHeight));
 
         static string OrNothing(string? size) => size is null or "" or "0" or "auto" ? "0px" : size;
-    }
-
-    private static List<CssRule>? Expand(IReadOnlyList<CssRule> rules)
-    {
-        List<CssRule>? changed = null;
-        for (int i = 0; i < rules.Count; i++)
-        {
-            CssRule? rule = rules[i] switch
-            {
-                CssStyleRule style when Expand(style.Declarations) is { } declarations => new CssStyleRule(style.Selectors, declarations, style.Range),
-                CssAtRule group when Expand(group.Rules) is { } inside => new CssAtRule(group.Name, group.Prelude, group.BlockText, group.Declarations, inside, group.Range),
-                _ => null,
-            };
-            if (rule is not null)
-                (changed ??= [.. rules])[i] = rule;
-        }
-
-        return changed;
-    }
-
-    private static CssDeclarationBlock? Expand(CssDeclarationBlock block)
-    {
-        bool hasShorthand = false;
-        foreach (var declaration in block.Declarations)
-            hasShorthand |= IsShorthand(declaration);
-        if (!hasShorthand)
-            return null;
-
-        return new CssDeclarationBlock(block.Declarations.SelectMany<CssDeclaration, CssDeclaration>(static declaration => IsShorthand(declaration)
-            ? [new(Across, declaration.Value, declaration.Important), new(Down, declaration.Value, declaration.Important)]
-            : [declaration]));
-
-        static bool IsShorthand(CssDeclaration declaration) => declaration.Name.Equals("overflow", StringComparison.OrdinalIgnoreCase);
     }
 }

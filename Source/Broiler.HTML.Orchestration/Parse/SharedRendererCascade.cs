@@ -44,11 +44,11 @@ internal static class SharedRendererCascade
             return null;
 
         var engine = new Broiler.CSS.Dom.CssStyleEngine(stateProvider);
-        engine.SetInlineStyleSource(static element => OverflowDirections.Expand(element.GetAttribute("style")));
+        engine.SetInlineStyleSource(static element => DeclarationRewriter.Rewrite(element.GetAttribute("style")));
         if (styleSet.UserAgentStyleSheet.Rules.Count > 0)
-            engine.AddStyleSheet(OverflowDirections.Expand(styleSet.UserAgentStyleSheet), CSS.Dom.CssOrigin.UserAgent);
+            engine.AddStyleSheet(DeclarationRewriter.Rewrite(styleSet.UserAgentStyleSheet), CSS.Dom.CssOrigin.UserAgent);
         if (styleSet.AuthorStyleSheet.Rules.Count > 0)
-            engine.AddStyleSheet(OverflowDirections.Expand(styleSet.AuthorStyleSheet), CSS.Dom.CssOrigin.Author);
+            engine.AddStyleSheet(DeclarationRewriter.Rewrite(styleSet.AuthorStyleSheet), CSS.Dom.CssOrigin.Author);
 
         if (hints is not null)
             engine.AddStyleSheet(hints, CSS.Dom.CssOrigin.User);
