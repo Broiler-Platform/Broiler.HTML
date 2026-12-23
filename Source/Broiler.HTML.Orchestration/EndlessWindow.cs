@@ -206,8 +206,8 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
         string height = HeightOf(box).Get(box), minHeight = box.MinHeight;
         if (IsPicture(box))
         {
-            // In a grid, a percentage is a part of the row, and not of the grid.
-            if (ContainerOf(box).Display is "grid" or "inline-grid")
+            // In a grid, a percentage is a part of the row, and not of the grid, unless the picture is placed in the grid.
+            if (box.Position is not (CssConstants.Absolute or CssConstants.Fixed) && ContainerOf(box).Display is "grid" or "inline-grid")
                 whole = null;
             Settle(box, Height, whole);
             Settle(box, MinHeight, whole);

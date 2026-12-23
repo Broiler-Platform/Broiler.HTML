@@ -1341,6 +1341,27 @@ internal sealed class LayoutTreeBuilder
         {
             var childBox = box.Boxes[i];
 
+            // Out of the flow, an image is no item of a flex or grid container, but a wrapper would be
+            // one: it took a cell of a grid, and in a row or a column a gap and a share of the room. A
+            // positioned box is block-level whatever its `display` says, so the image needs none.
+            if (childBox is CssBoxImage && childBox.Display == CssConstants.Block
+                && childBox.Position is CssConstants.Absolute or CssConstants.Fixed
+                && box.Display is "flex" or "inline-flex" or "grid" or "inline-grid")
+            {
+                // Layout places a fixed child of a positioned grid by the grid, but not what is in that. It is as
+                // wide as the window, for an image has its height from there if its width is a percentage.
+                if (childBox.Position == CssConstants.Fixed && box.Position != "static"
+                    && box.Display is "grid" or "inline-grid")
+                {
+                    var layer = CssBoxHelper.CreateBlock(box, baseUrl, before: childBox);
+                    (layer.Position, layer.Width, layer.ZIndex) = (childBox.Position, "100%", childBox.ZIndex);
+                    childBox.ParentBox = layer;
+                }
+
+                childBox.Display = CssConstants.Inline;
+                continue;
+            }
+
             // A row flex container's item is never wrapped: the wrapper would become the item, so
             // every size the flex algorithm resolves would land on it and the image inside would
             // keep the width it was declared with. See FlexGridItemBlockification.IsRowFlexItem,
