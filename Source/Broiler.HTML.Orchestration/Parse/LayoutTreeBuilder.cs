@@ -150,6 +150,7 @@ internal sealed class LayoutTreeBuilder
                 GeneratesPseudoElements(styleSet, before: true),
                 GeneratesPseudoElements(styleSet, before: false));
             GenerateNativeBackdrops(root, engine, baseUrl);
+            CurrentColor.Resolve(root);
             SetTextSelectionStyle(htmlContainer, root, engine);
         }
 
@@ -692,6 +693,7 @@ internal sealed class LayoutTreeBuilder
                 CssUtils.SetPropertyValue(pseudoBox, prop.Key, value);
         }
 
+        CurrentColor.Apply(pseudoBox, properties);
         IndividualTransforms.Apply(pseudoBox, properties);
         OverflowDirections.Apply(pseudoBox, properties);
 

@@ -93,7 +93,7 @@ internal static partial class PaintWalker
                 var filling = boxes.Count > 0 ? TextBackgroundAt(inlineBounds, boxes, background) : background;
                 var textColor = ColorOver(ref filling, inlineStyle.ActualColor);
 
-                var (shadowX, shadowY, shadowColor) = ParseTextShadow(inlineStyle.TextShadow);
+                var (shadowX, shadowY, shadowColor) = ParseTextShadow(inlineStyle.TextShadow, inlineStyle.ActualColor);
                 // Paint-only used length (CSS zoom, increment 5): the text-shadow offsets are resolved here
                 // from the raw string rather than from the zoomed box geometry, so scale them by the box's
                 // effective zoom. 1.0 (the default) while the native-zoom engine is off, so this is inert.
