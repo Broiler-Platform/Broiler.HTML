@@ -92,6 +92,18 @@ public sealed class SvgColorTests
         AssertAlike(Icon($"stroke=\"#cc3300\" stroke-width=\"6\" {more}"), $"<style>{rules}</style>" + Icon(line));
     }
 
+    /// <summary>The outline of a rectangle lies on its edge, in an image as in the window. It was inside it.</summary>
+    [Theory]
+    [InlineData("#0a7", "7 2 36 26 #00aa77, 13 8 24 14 #fff")]
+    [InlineData("#00aa7780", "7 2 36 26 #00aa7780, 13 8 24 14 #fff")]
+    public void The_Outline_Of_A_Rectangle_Lies_On_Its_Edge(string colour, string boxes)
+    {
+        string page = "<div style=\"font-size:0\">" + Svg("fill=\"none\"", $"<rect x=\"10\" y=\"5\" width=\"30\" height=\"20\" stroke=\"{colour}\" stroke-width=\"6\"/>") + "</div>";
+
+        AssertShows(page, boxes);
+        WindowPaint.AssertLikeAnImage(page);
+    }
+
     [Theory]
     [InlineData("", "stop-color=\"currentColor\"")]
     [InlineData("stop{stop-color:currentColor}", "")]

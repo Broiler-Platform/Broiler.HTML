@@ -1187,9 +1187,11 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
             g.DrawRectangle(g.GetSolidBrush(item.Fill), x, y, item.Width, item.Height);
         if (!item.Stroke.IsEmpty && item.Stroke.A > 0 && item.StrokeWidth > 0)
         {
+            // The canvas draws a frame inside a rectangle. This one lies on the edge, half of it on either side (SVG 2 §13.5).
             var pen = g.GetPen(item.Stroke);
             pen.Width = item.StrokeWidth;
-            g.DrawRectangle(pen, x, y, item.Width, item.Height);
+            double half = item.StrokeWidth / 2d;
+            g.DrawRectangle(pen, x - half, y - half, item.Width + item.StrokeWidth, item.Height + item.StrokeWidth);
         }
     }
 

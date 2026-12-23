@@ -350,8 +350,11 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         strokeWidth = Math.Max(1f, strokeWidth);
         FillRect(new RectangleF(rect.X, rect.Y, rect.Width, strokeWidth), color);
         FillRect(new RectangleF(rect.X, rect.Bottom - strokeWidth, rect.Width, strokeWidth), color);
-        FillRect(new RectangleF(rect.X, rect.Y, strokeWidth, rect.Height), color);
-        FillRect(new RectangleF(rect.Right - strokeWidth, rect.Y, strokeWidth, rect.Height), color);
+
+        // The corners are in these already.
+        float top = rect.Y + strokeWidth, height = rect.Height - (2f * strokeWidth);
+        FillRect(new RectangleF(rect.X, top, strokeWidth, height), color);
+        FillRect(new RectangleF(rect.Right - strokeWidth, top, strokeWidth, height), color);
     }
 
     public void FillPolygon(PointF[] points, BColor color)

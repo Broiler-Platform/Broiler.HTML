@@ -783,8 +783,17 @@ public static partial class HtmlGraphicsRenderListBuilder
     {
         var rect = new RectangleF(item.Bounds.X + item.X, item.Bounds.Y + item.Y, item.Width, item.Height);
         FillRect(list, rect, item.Fill, opacity);
-        if (!item.Stroke.IsEmpty && item.StrokeWidth > 0)
-            list.StrokeRect(ToRect(rect), ToColor(item.Stroke, opacity), item.StrokeWidth);
+        if (item.StrokeWidth <= 0)
+            return;
+
+        // The outline lies on the edge, half of it on either side (SVG 2 §13.5). Where that of a rectangle lies is up to the
+        // renderer, so it is drawn as four sides.
+        float width = item.StrokeWidth;
+        var outer = RectangleF.Inflate(rect, width / 2f, width / 2f);
+        FillRect(list, outer with { Height = width }, item.Stroke, opacity);
+        FillRect(list, outer with { Y = outer.Bottom - width, Height = width }, item.Stroke, opacity);
+        FillRect(list, RectangleF.FromLTRB(outer.Left, outer.Top + width, outer.Left + width, outer.Bottom - width), item.Stroke, opacity);
+        FillRect(list, RectangleF.FromLTRB(outer.Right - width, outer.Top + width, outer.Right, outer.Bottom - width), item.Stroke, opacity);
     }
 
     private static BMatrix3x2 ToMatrix(TransformItem item)
