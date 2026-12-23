@@ -121,6 +121,7 @@ internal sealed partial class PaintPlan
         // §11.1.1). So one in the top layer goes with the page unless it is fixed in the window.
         var (clip, placedBy) = box.Position switch { "fixed" => around.Fixed, "absolute" => around.Absolute, _ => around.Flow };
         var mover = MoverOf(box, fragment, placedBy);
+        _movesBoxes |= mover is not null;
         var contentClip = PaintWalker.ClipsOverflow(fragment) ? _clips[box] = new Clip(fragment, clip, mover) : clip;
         bool isPositioned = box.Position is "relative" or "absolute" or "fixed" or "sticky";
         bool holdsFixed = HoldsFixedBoxes(box), hasClipPath = IsSet(fragment.Style.ClipPath);

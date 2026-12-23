@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using System.Linq;
 using System.Numerics;
@@ -6,27 +7,42 @@ using Broiler.Layout.Engine;
 
 namespace Broiler.HTML.Orchestration.IR;
 
-// Which link shows at a point. Split out of PaintPlan.cs, as it is not about painting.
+// What shows at a point. Split out of PaintPlan.cs, as it is not about painting.
 internal sealed partial class PaintPlan
 {
-    /// <summary>
-    /// The link that shows at a point. It is looked for from the top down, so that a menu comes before the links it
-    /// covers, and with the clips that are painted.
-    /// </summary>
+    /// <summary>The link that shows at a point.</summary>
     /// <param name="onPage">The point on the page as it was laid out.</param>
     /// <param name="window">What the window shows of the page.</param>
-    public CssBox? LinkAt(PointF onPage, RectangleF window)
+    public CssBox? LinkAt(PointF onPage, RectangleF window) => Find(onPage, window, isForLink: true)?.Link;
+
+    /// <summary>What moves that which shows at a point. It is null for all that goes with the page.</summary>
+    public Mover? WhatMovesAt(PointF onPage, RectangleF window) =>
+        _movesBoxes ? Find(onPage, window, isForLink: false)?.In.Mover : null;
+
+    /// <summary>What moves a box. It is null for one that goes with the page.</summary>
+    public Mover? WhatMoves(CssBox box) => _movesBoxes ? LayerOf(box)?.Mover : null;
+
+    /// <summary>
+    /// What shows at a point. It is looked for from the top down, so that a menu comes before the links it covers, and with
+    /// the clips that are painted.
+    /// </summary>
+    /// <param name="isForLink">
+    /// Whether a link is looked for. It is found behind other boxes as well, but not behind one that does not go with the
+    /// page: everything on that goes by behind a header that sticks to the window.
+    /// </param>
+    /// <returns>The link, or null for what is not one or hides it, and what that is painted with.</returns>
+    private (CssBox? Link, Layer In)? Find(PointF onPage, RectangleF window, bool isForLink)
     {
         var place = new Place(onPage, new Scrolled(window));
         foreach (var layer in TopLayer.Reverse())
         {
-            if (In(layer, place) is { } link)
-                return link;
+            if (In(layer, place) is { } found)
+                return found;
         }
 
         return In(Root, place);
 
-        CssBox? In(Layer layer, Place at)
+        (CssBox? Link, Layer In)? In(Layer layer, Place at)
         {
             at = at.MovedBy(layer.Mover);
 
@@ -47,8 +63,8 @@ internal sealed partial class PaintPlan
                     return above;
             }
 
-            if (isShown && layer.Box is { } box && LinkOf(box, at) is { } link)
-                return link;
+            if (isShown && isForLink && layer.Box is { } box && LinkOf(box, at) is { } link)
+                return (link, layer);
 
             for (; next >= 0; next--)
             {
@@ -56,7 +72,7 @@ internal sealed partial class PaintPlan
                     return below;
             }
 
-            return null;
+            return isShown && (!isForLink || layer.Mover is not null) && layer.Box is { } own && ShowsAt(own, at) ? (null, layer) : null;
         }
     }
 
@@ -122,12 +138,15 @@ internal sealed partial class PaintPlan
         return null;
     }
 
-    /// <summary>Whether a box shows at a point, by itself or with what is painted with it.</summary>
+    /// <summary>
+    /// Whether a box shows at a point, by itself or with what is painted with it. One with <c>pointer-events: none</c> is
+    /// looked through.
+    /// </summary>
     private bool ShowsAt(CssBox box, Place at)
     {
         // A box laid out as a block (display: block, flex, grid...) has no line rectangles of its own. Its whole border
         // box counts, as in browsers: a link that fills a menu item can be clicked beside its text as well.
-        if (box.Visibility == CssConstants.Visible
+        if (box.Visibility == CssConstants.Visible && !box.PointerEvents.Equals(CssConstants.None, StringComparison.OrdinalIgnoreCase)
             && (box.Rectangles.Count == 0 ? box.Bounds.Contains(at.Point) : box.Rectangles.Values.Any(part => part.Contains(at.Point))))
         {
             return true;

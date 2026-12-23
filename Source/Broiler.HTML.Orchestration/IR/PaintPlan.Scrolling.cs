@@ -9,6 +9,9 @@ namespace Broiler.HTML.Orchestration.IR;
 // What does not simply go with the page when that is scrolled. Split out of PaintPlan.cs for size.
 internal sealed partial class PaintPlan
 {
+    // Whether any box does so.
+    private bool _movesBoxes;
+
     /// <summary>The boxes that go with an anchor, and the anchor of each, until all of the page has been added.</summary>
     private readonly List<(Mover Box, CssBox Anchor)> _anchored = [];
 

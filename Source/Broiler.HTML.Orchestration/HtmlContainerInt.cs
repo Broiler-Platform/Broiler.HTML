@@ -298,10 +298,10 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     public bool HasSelectableTextAt(PointF location) =>
         IsSelectionEnabled && IsMouseInContainer(location) &&
-        DomUtils.GetCssBoxWord(Root, OffsetByScroll(location)) is { IsImage: false, Text.Length: > 0 };
+        DomUtils.GetCssBoxWord(Root, InLayout(location)) is { IsImage: false, Text.Length: > 0 };
 
     public void ClearSelectionOutside(object parent, PointF location) =>
-        _selectionHandler?.ClearSelectionOutside(parent, OffsetByScroll(location));
+        _selectionHandler?.ClearSelectionOutside(parent, InLayout(location));
 
     public bool IsContextMenuEnabled { get; set; } = true;
 
@@ -1334,12 +1334,59 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     {
         ArgumentNullException.ThrowIfNull(attribute);
 
-        var cssBox = DomUtils.GetCssBox(Root, OffsetByScroll(location));
+        var cssBox = DomUtils.GetCssBox(Root, InLayout(location));
         return cssBox != null ? DomUtils.GetAttribute(cssBox, attribute) : null;
     }
 
-    public FormInputElementData<RectangleF>? GetEditableInputAt(PointF location) =>
-        GetEditableInputAtDocumentPoint(OffsetByScroll(location));
+    /// <summary>
+    /// The text field that shows at a point of the window, and where on the page that is, scrolled as it is: one in a header
+    /// that sticks to the window is further down than layout has it. A host puts its editor there.
+    /// </summary>
+    public FormInputElementData<RectangleF>? GetEditableInputAt(PointF location)
+    {
+        EnsureBoundDocumentCurrent();
+
+        // Layout can have another one there that does not show: on the page, where it has a fixed header.
+        var inLayout = InLayout(location, out var mover);
+        if (GetEditableInputBoxAt(Root, inLayout, box => _paintPlan?.WhatMoves(box) == mover) is not { } input)
+            return null;
+
+        var shift = ShiftOf(mover);
+        var rect = CommonUtils.GetFirstValueOrDefault(input.Rectangles, input.Bounds);
+        rect.Location += shift;
+        var field = CreateFormInputElementData(input, rect);
+
+        _shownFields.RemoveAll(shown => shown.Field.Rectangle == rect && IsSameField(shown.Field, field));
+        _shownFields.Insert(0, (field, shift));
+        if (_shownFields.Count > MostShownFields)
+            _shownFields.RemoveAt(MostShownFields);
+        return field;
+    }
+
+    // The fields that were asked for, the latest first, and how far each was from where layout has it. The host writes the
+    // text back by a point in one of them. By then it may have scrolled the page, and asked for the next field.
+    private const int MostShownFields = 64;
+    private readonly List<(FormInputElementData<RectangleF> Field, SizeF Shift)> _shownFields = [];
+
+    private static bool IsSameField(FormInputElementData<RectangleF> one, FormInputElementData<RectangleF> other) =>
+        (one.Id, one.Name, one.Type) == (other.Id, other.Name, other.Type);
+
+    /// <summary>The field that a host was told to be at a point of the page (<see cref="GetEditableInputAt"/>), or else the one that layout has there.</summary>
+    private CssBox? GetShownFieldAt(PointF documentLocation)
+    {
+        // Two can have been at the same place, one after the other. What a host has is the middle of the one that it means.
+        var shown = _shownFields.Find(shown => IsMiddleOf(shown.Field.Rectangle));
+        if (shown.Field is null)
+            shown = _shownFields.Find(shown => shown.Field.Rectangle.Contains(documentLocation));
+
+        // The page may have been parsed again since.
+        documentLocation -= shown.Shift;
+        return (shown.Field is { } field ? GetEditableInputBoxAt(Root, documentLocation, box => IsSameField(CreateFormInputElementData(box, default), field)) : null)
+            ?? GetEditableInputBoxAt(documentLocation);
+
+        bool IsMiddleOf(RectangleF place) =>
+            Math.Abs(place.X + place.Width / 2 - documentLocation.X) < 0.01f && Math.Abs(place.Y + place.Height / 2 - documentLocation.Y) < 0.01f;
+    }
 
     public FormInputElementData<RectangleF>? GetEditableInputAtDocumentPoint(PointF documentLocation)
     {
@@ -1357,7 +1404,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     {
         EnsureBoundDocumentCurrent();
 
-        var input = GetEditableInputBoxAt(documentLocation);
+        var input = GetShownFieldAt(documentLocation);
         if (input == null)
             return false;
 
@@ -1417,6 +1464,10 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         set => _formState = value ?? throw new ArgumentNullException(nameof(value));
     }
 
+    /// <summary>
+    /// Where an element is on the page, scrolled as that is (<see cref="ScrollOffset"/>): one that sticks to the window, is
+    /// fixed in it, or goes with an anchor, is where it shows. A host puts its controls there.
+    /// </summary>
     public RectangleF? GetElementRectangle(string elementId)
     {
         ArgumentException.ThrowIfNullOrEmpty(elementId);
@@ -1430,7 +1481,12 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         var element = Root is null ? null : SharedRendererCascade.FindCanonicalDocument(Root)?.GetElementById(elementId);
         var box = (element is null ? null : DomUtils.GetBoxBySourceElement(Root, element))
             ?? DomUtils.GetBoxById(Root, elementId);
-        return box != null ? CommonUtils.GetFirstValueOrDefault(box.Rectangles, box.Bounds) : null;
+        if (box == null)
+            return null;
+
+        var rect = CommonUtils.GetFirstValueOrDefault(box.Rectangles, box.Bounds);
+        rect.Location += ShiftOf(_paintPlan?.WhatMoves(box));
+        return rect;
     }
 
     /// <summary>
@@ -1822,7 +1878,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         try
         {
-            _selectionHandler?.HandleMouseDown(parent, OffsetByScroll(location), IsMouseInContainer(location));
+            _selectionHandler?.HandleMouseDown(parent, InLayout(location), IsMouseInContainer(location));
         }
         catch (Exception ex)
         {
@@ -1867,9 +1923,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         try
         {
-            var loc = OffsetByScroll(location);
             if (_selectionHandler != null && IsMouseInContainer(location))
-                _selectionHandler.HandleMouseMove(parent, loc);
+                _selectionHandler.HandleMouseMove(parent, InLayout(location));
         }
         catch (Exception ex)
         {
@@ -2038,22 +2093,22 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     private CssBox? GetEditableInputBoxAt(PointF documentLocation)
     {
-        return GetEditableInputBoxAt(Root, documentLocation);
+        return GetEditableInputBoxAt(Root, documentLocation, static _ => true);
     }
 
-    private static CssBox? GetEditableInputBoxAt(CssBox? box, PointF documentLocation)
+    private static CssBox? GetEditableInputBoxAt(CssBox? box, PointF documentLocation, Func<CssBox, bool> isMeant)
     {
         if (box == null)
             return null;
 
         for (int i = box.Boxes.Count - 1; i >= 0; i--)
         {
-            var found = GetEditableInputBoxAt(box.Boxes[i], documentLocation);
+            var found = GetEditableInputBoxAt(box.Boxes[i], documentLocation, isMeant);
             if (found != null)
                 return found;
         }
 
-        return box.Visibility == CssConstants.Visible && IsEditableInputControl(box) && IsPointInBox(box, documentLocation)
+        return box.Visibility == CssConstants.Visible && IsEditableInputControl(box) && IsPointInBox(box, documentLocation) && isMeant(box)
             ? box
             : null;
     }
@@ -2269,6 +2324,23 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
 
     private PointF OffsetByScroll(PointF location) => new(location.X - ScrollOffset.X, location.Y - ScrollOffset.Y);
+
+    /// <summary>
+    /// Where layout has what shows at a point of the window: as much further down as the page is scrolled, unless it is
+    /// something that does not go with that.
+    /// </summary>
+    private PointF InLayout(PointF location) => InLayout(location, out _);
+
+    /// <param name="mover">What moves it.</param>
+    private PointF InLayout(PointF location, out PaintPlan.Mover? mover)
+    {
+        var onPage = OffsetByScroll(location);
+        mover = _paintPlan?.WhatMovesAt(onPage, OnPage(GetPaintViewport()));
+        return onPage - ShiftOf(mover);
+    }
+
+    /// <summary>How far something moves boxes from where layout has them, on the page as that is scrolled.</summary>
+    private SizeF ShiftOf(PaintPlan.Mover? mover) => new PaintPlan.Scrolled(OnPage(GetPaintViewport())).ShiftOf(mover);
 
     /// <summary>The part of the page that shows in <paramref name="window"/>.</summary>
     private RectangleF OnPage(RectangleF window) => new(OffsetByScroll(window.Location), window.Size);
