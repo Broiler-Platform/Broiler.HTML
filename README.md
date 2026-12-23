@@ -160,6 +160,8 @@ Auto-size to the rendered content:
 dotnet run --project Source/Broiler.HTML.Tool -- --input ./page.html --output ./page.png --auto-size --max-width 1200
 ```
 
+The image is as tall as the content, also if the page asks for the height of the window with `100vh`. [Image rendering](docs/architecture.md#image-rendering) says what else such a page gets.
+
 The tool supports these standard arguments:
 
 - `--input <path>` or `--html <markup>` (exactly one is required)

@@ -395,6 +395,9 @@ public static class HtmlRender
         if (imageLoad != null)
             container.ImageLoad += imageLoad;
 
+        // A text whose size is a part of one that goes by the window gets that while the page is styled, before the first layout.
+        // It would have none in a window of no size.
+        CssLengthParser.SetViewportSize(maxWidth > 0 ? maxWidth : 99999, EndlessWindow.UsualHeight);
         container.SetHtmlWithStyleSet(html, styleSet, baseUrl);
 
         if (backgroundColor is null)
