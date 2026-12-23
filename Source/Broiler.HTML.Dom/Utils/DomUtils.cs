@@ -146,13 +146,17 @@ internal sealed class DomUtils
     /// The word painted at <paramref name="location"/>, or the one before it where that is in the space between two words.
     /// A hidden box may hold a visible one, and the other way round.
     /// </summary>
-    public static CssRect? GetCssBoxWord(CssBox? box, PointF location)
+    /// <param name="isElsewhere">Which of the boxes in it are not painted where the layout has them, and so are left out.</param>
+    public static CssRect? GetCssBoxWord(CssBox? box, PointF location, Func<CssBox, bool>? isElsewhere = null)
     {
         CssRect? before = null;
-        return GetCssBoxWord(box, location, ref before) ?? before;
+        return GetCssBoxWord(box, location, isElsewhere, ref before) ?? before;
     }
 
-    /// <inheritdoc cref="GetCssBoxWord(CssBox?, PointF)"/>
+    /// <summary>Whether there is any word in a box that can be selected.</summary>
+    public static bool HasWords(CssBox box) => box is not PlaceholderBox && (box.Words.Count > 0 || box.Boxes.Exists(HasWords));
+
+    /// <inheritdoc cref="GetCssBoxWord(CssBox?, PointF, Func{CssBox, bool})"/>
     public static CssRect? GetCssBoxWord(CssLineBox lineBox, PointF location)
     {
         CssRect? before = null;
@@ -161,7 +165,7 @@ internal sealed class DomUtils
 
     /// <summary>The word painted at <paramref name="location"/>.</summary>
     /// <param name="before">Of the words looked at so far, the closest one that has the location in the space after it.</param>
-    private static CssRect? GetCssBoxWord(CssBox? box, PointF location, ref CssRect? before)
+    private static CssRect? GetCssBoxWord(CssBox? box, PointF location, Func<CssBox, bool>? isElsewhere, ref CssRect? before)
     {
         if (box is null or PlaceholderBox)
             return null;
@@ -180,7 +184,10 @@ internal sealed class DomUtils
         {
             foreach (var childBox in box.Boxes)
             {
-                var foundWord = GetCssBoxWord(childBox, location, ref before);
+                if (isElsewhere?.Invoke(childBox) == true)
+                    continue;
+
+                var foundWord = GetCssBoxWord(childBox, location, isElsewhere, ref before);
                 if (foundWord != null)
                     return foundWord;
             }

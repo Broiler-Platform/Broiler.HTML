@@ -76,6 +76,8 @@ internal sealed partial class PaintPlan
     /// </summary>
     public void ReleaseBoxes()
     {
+        // What goes by the place of another box stays where it is.
+        _movers.RemoveAll(static mover => mover.Anchored is not null);
         _layers.Clear();
         _clips.Clear();
         foreach (var layer in _topLayer.Prepend(Root))
@@ -113,12 +115,14 @@ internal sealed partial class PaintPlan
 
         // What is in the top layer belongs to the viewport, wherever it stands.
         bool isInTopLayer = fragment.TopLayerOrder is not null;
+        var moverAround = around.Mover;
         if (isInTopLayer)
             around = Surroundings.Viewport;
 
         // A box is clipped by those that contain it, and not by one between it and its containing block (CSS 2.1 §11.1.1).
         var clip = box.Position switch { "fixed" => around.Fixed, "absolute" => around.Absolute, _ => around.Flow };
-        var contentClip = PaintWalker.ClipsOverflow(fragment) ? _clips[box] = new Clip(fragment, clip) : clip;
+        bool clipsContent = PaintWalker.ClipsOverflow(fragment);
+        var contentClip = clipsContent ? _clips[box] = new Clip(fragment, clip) : clip;
         bool isPositioned = box.Position is "relative" or "absolute" or "fixed" or "sticky";
         bool holdsFixed = HoldsFixedBoxes(box), hasClipPath = IsSet(fragment.Style.ClipPath);
         int? level = LevelOf(box, isPositioned);
@@ -127,12 +131,22 @@ internal sealed partial class PaintPlan
         Layer? layer = null;
         if (stacks || isPositioned)
         {
+            // Also in the top layer, a box that is not fixed goes with the page (measured).
+            bool isFixed = box.Position == "fixed" && around.ScrollsWithPage;
+            var anchored = box.Anchored is { } place && place.IsInWindow == isFixed ? place : null;
             layer = new Layer(box, fragment, level ?? 0, clip, contentClip)
             {
                 IsStackingContext = stacks,
-                IsFixed = isInTopLayer || (box.Position == "fixed" && around.ScrollsWithPage),
+                IsMover = isFixed || isInTopLayer || box.SticksToWindow is not null || anchored?.Anchor is not null,
+                IsFixed = isFixed,
+                Sticks = box.SticksToWindow,
+                Anchored = anchored,
+                MoverAround = moverAround,
+                TakenAlongBy = isFixed ? null : around.Mover,
                 TextFilledBy = around.TextFilledBy,
             };
+            if (layer.IsMover)
+                _movers.Add(layer);
             _fragments.Add(fragment);
             _layers[box] = layer;
             if (isInTopLayer)
@@ -140,6 +154,10 @@ internal sealed partial class PaintPlan
             else
                 context.Add(layer);
         }
+
+        var mover = layer is null ? around.Mover : layer.Mover;
+        if (clipsContent)
+            contentClip!.Mover = mover;
 
         // Nothing gets out of a clip-path, and so what clips the box itself holds for all that is in it.
         if (hasClipPath)
@@ -149,7 +167,8 @@ internal sealed partial class PaintPlan
             Flow: contentClip,
             Absolute: isPositioned || holdsFixed || IsPartOfPositionedInline(box) ? contentClip : around.Absolute,
             Fixed: holdsFixed ? contentClip : around.Fixed,
-            ScrollsWithPage: around.ScrollsWithPage && !holdsFixed && layer?.IsFixed != true,
+            ScrollsWithPage: around.ScrollsWithPage && !holdsFixed,
+            Mover: mover,
             TextFilledBy: PaintWalker.IsClippedToText(fragment) ? [.. around.TextFilledBy, fragment] : around.TextFilledBy);
 
         int layersBefore = _fragments.Count;
@@ -277,10 +296,11 @@ internal sealed partial class PaintPlan
     /// <param name="Absolute">What clips <c>position: absolute</c> boxes.</param>
     /// <param name="Fixed">What clips <c>position: fixed</c> boxes.</param>
     /// <param name="ScrollsWithPage">Whether a fixed box in it has to be kept in its place when the page is scrolled.</param>
+    /// <param name="Mover">What takes it along when the page is scrolled, if that is not just the page.</param>
     /// <param name="TextFilledBy">The boxes whose background shows through the text, from the outside in.</param>
-    private readonly record struct Surroundings(Clip? Flow, Clip? Absolute, Clip? Fixed, bool ScrollsWithPage, Fragment[] TextFilledBy)
+    private readonly record struct Surroundings(Clip? Flow, Clip? Absolute, Clip? Fixed, bool ScrollsWithPage, Layer? Mover, Fragment[] TextFilledBy)
     {
-        public static readonly Surroundings Viewport = new(null, null, null, ScrollsWithPage: true, []);
+        public static readonly Surroundings Viewport = new(null, null, null, ScrollsWithPage: true, Mover: null, []);
     }
 
     /// <summary>A box that clips what overflows it, and the next one around that clips the same content.</summary>
@@ -291,6 +311,9 @@ internal sealed partial class PaintPlan
         public Fragment Box { get; } = box;
 
         public Clip? Outer { get; } = outer;
+
+        /// <summary>What the box goes with when the page is scrolled, if that is not just the page.</summary>
+        public Layer? Mover { get; set; }
 
         /// <summary>The innermost clip that two contents share.</summary>
         public static Clip? Common(Clip? one, Clip? other)
@@ -333,9 +356,6 @@ internal sealed partial class PaintPlan
 
         /// <summary>Whether the positioned boxes in it are painted with it, and not in the stacking context around it.</summary>
         public bool IsStackingContext { get; init; }
-
-        /// <summary>Whether it stays where it is in the viewport while the page is scrolled, by itself and not with a box around it.</summary>
-        public bool IsFixed { get; init; }
 
         /// <summary>The boxes around it whose background shows through its text, from the outside in.</summary>
         public Fragment[] TextFilledBy { get; init; } = [];

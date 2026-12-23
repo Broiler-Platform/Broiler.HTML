@@ -88,11 +88,17 @@ internal static partial class PaintWalker
 
     /// <summary>What is the same for all boxes of a page.</summary>
     /// <param name="Plan">Which of them are painted by themselves, and in which order.</param>
-    /// <param name="Viewport">The part of the page to paint. It is empty where that is not known.</param>
+    /// <param name="Window">The part of the page to paint. It is empty where that is not known.</param>
     /// <param name="PropagatedFrom">The element whose background went to the canvas. Its box does not paint it again.</param>
     /// <param name="Clips">What clips the boxes that are painted by themselves.</param>
-    private sealed record Page(PaintPlan Plan, RectangleF Viewport, Fragment? PropagatedFrom, ClipState Clips)
+    private sealed record Page(PaintPlan Plan, RectangleF Window, Fragment? PropagatedFrom, ClipState Clips)
     {
+        /// <summary>
+        /// The <see cref="Window"/> as the box sees it that is painted at the moment, where the layout has that. It is moved with
+        /// what is in it once it has been painted.
+        /// </summary>
+        public RectangleF Viewport => Window is { Width: > 0, Height: > 0 } ? OffsetRect(Window, -Clips.Shift.Width, -Clips.Shift.Height) : Window;
+
         /// <summary>
         /// Whether what is painted at the moment lets something through (<c>opacity</c>). A window fades each item by itself,
         /// so that one shows what is under it.
@@ -103,6 +109,10 @@ internal static partial class PaintWalker
     /// <summary>Paints a box that is painted by itself, in its turn within its stacking context.</summary>
     private static void PaintLayer(PaintPlan.Layer layer, List<DisplayItem> items, Page page)
     {
+        // What stays in the window, or sticks to it, is not where the layout has it on a page that is scrolled.
+        int first = items.Count;
+        var around = page.Clips.Shift;
+        page.Clips.Shift = layer.Shift;
         page.Clips.MoveTo(layer.CommonClip);
 
         TextBackground? textBackground = null;
@@ -112,11 +122,10 @@ internal static partial class PaintWalker
                 textBackground = TextBackgroundOf(box, textBackground, page.Viewport);
         }
 
-        // CSS2.1 §9.6.1: a fixed box stays in its place in a scrolled viewport.
-        int first = items.Count;
         PaintFragment(layer.Fragment, items, page, layer, textBackground);
-        if (layer.IsFixed && page.Viewport is { Width: > 0, Height: > 0 } viewport)
-            OffsetDisplayItems(items, first, viewport.X, viewport.Y);
+        var further = layer.Shift - around;
+        OffsetDisplayItems(items, first, further.Width, further.Height);
+        page.Clips.Shift = around;
     }
 
     /// <summary>
@@ -126,6 +135,12 @@ internal static partial class PaintWalker
     private sealed class ClipState(List<DisplayItem> items)
     {
         private PaintPlan.Clip? _current;
+
+        /// <summary>
+        /// How far what is painted at the moment is going to be moved from where the layout has it. A clip around it may be moved
+        /// less far, or not at all.
+        /// </summary>
+        public SizeF Shift { get; set; }
 
         public void MoveTo(PaintPlan.Clip? clip)
         {
@@ -142,7 +157,8 @@ internal static partial class PaintWalker
                 return;
 
             Enter(clip!.Outer);
-            items.Add(new ClipItem { Bounds = clip.Box.Bounds, ClipRect = OverflowClipRect(clip.Box, clip.Box.Style) });
+            var further = (clip.Mover?.Shift ?? default) - Shift;
+            items.Add(OffsetItem(new ClipItem { Bounds = clip.Box.Bounds, ClipRect = OverflowClipRect(clip.Box, clip.Box.Style) }, further.Width, further.Height));
             _current = clip;
         }
     }

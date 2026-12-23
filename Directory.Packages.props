@@ -11,7 +11,7 @@
     <PackageVersion Include="Broiler.Graphics" Version="0.1.0-preview.23" />
     <PackageVersion Include="Broiler.Graphics.Windows" Version="0.1.0-preview.23" />
     <PackageVersion Include="Broiler.Native.Windows" Version="0.1.0-preview.12" />
-    <PackageVersion Include="Broiler.Layout" Version="0.1.0-preview.28" />
+    <PackageVersion Include="Broiler.Layout" Version="0.1.0-preview.29" />
     <!-- The version of the Broiler.Media.Image that Broiler.Graphics brings along. With another one, images fail to load at run time. -->
     <PackageVersion Include="Broiler.Media.Image.Managed" Version="0.1.0-preview.20" />
     <!-- The profile network session the renderer's loaders send through; it must reach nuget.org before this pin ships. -->

@@ -27,7 +27,7 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
     private bool _backwardSelection;
     private bool _inSelection;
     private const float ClickDistance = 4f;
-    private PointF _mouseDownPoint;
+    private (CssBox? Within, PointF At, CssRect? Word) _mouseDown;
     private PointF? _previousClickPoint;
     private bool _mouseMovedBeyondClick;
 
@@ -86,11 +86,11 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
         if (!_htmlContainer.IsSelectionEnabled)
             return;
 
-        var word = DomUtils.GetCssBoxWord(_root, loc);
+        var (_, at, word) = _htmlContainer.GetTextAt(loc);
         if (word != null)
         {
             word.Selection = this;
-            _selectionStartPoint = loc;
+            _selectionStartPoint = at;
             _selectionStart = _selectionEnd = word;
             _htmlContainer.InvalidateSelectionPaint();
             control.Invalidate();
@@ -103,20 +103,20 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
 
         if (isMouseInContainer)
         {
+            // It counts by what was there, wherever that is once the page is scrolled further.
             _mouseDownInControl = true;
-            _mouseDownPoint = loc;
+            _mouseDown = _htmlContainer.GetTextAt(loc);
             _mouseMovedBeyondClick = false;
             var now = DateTime.Now;
             _isDoubleClickSelect = parent.LeftMouseButton && _previousClickPoint is { } previous
-                && IsWithinClickDistance(previous, loc) && (now - _lastMouseDown).TotalMilliseconds < 400;
+                && IsWithinClickDistance(previous, _mouseDown.At) && (now - _lastMouseDown).TotalMilliseconds < 400;
             _previousClickPoint = null;
             _lastMouseDown = now;
             _mouseDownOnSelectedWord = false;
 
             if (_htmlContainer.IsSelectionEnabled && parent.LeftMouseButton)
             {
-                var word = DomUtils.GetCssBoxWord(_root, loc);
-                if (parent.SupportsDragDropCopy && word is { Selected: true })
+                if (parent.SupportsDragDropCopy && _mouseDown.Word is { Selected: true })
                 {
                     _mouseDownOnSelectedWord = true;
                 }
@@ -127,7 +127,7 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
             }
             else if (parent.RightMouseButton)
             {
-                var rect = DomUtils.GetCssBoxWord(_root, loc);
+                var rect = _mouseDown.Word;
                 var link = _htmlContainer.GetLinkBoxAt(loc);
 
                 if (_htmlContainer.IsContextMenuEnabled)
@@ -149,7 +149,7 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
         bool ignore = false;
 
         _previousClickPoint = leftMouseButton && _mouseDownInControl && !_mouseMovedBeyondClick && !_inSelection
-            ? _mouseDownPoint : null;
+            ? _mouseDown.At : null;
         _mouseDownInControl = false;
 
         if (_htmlContainer.IsSelectionEnabled)
@@ -174,7 +174,7 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
     {
         if (_htmlContainer.IsSelectionEnabled && _mouseDownInControl && parent.LeftMouseButton)
         {
-            _mouseMovedBeyondClick |= !IsWithinClickDistance(_mouseDownPoint, loc);
+            _mouseMovedBeyondClick |= !IsWithinClickDistance(_mouseDown.At, _htmlContainer.GetTextAt(loc).At);
             if (_mouseDownOnSelectedWord)
             {
                 if ((DateTime.Now - _lastMouseDown).TotalMilliseconds > 200)
@@ -196,8 +196,8 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
             }
             else if (_htmlContainer.IsSelectionEnabled)
             {
-                var word = DomUtils.GetCssBoxWord(_root, loc);
-                _cursorChanged = word != null && !word.IsImage && !(word.Selected && (word.SelectedStartIndex < 0 || word.SelectedStartOffset <= word.OffsetOf(loc)) && (word.SelectedEndOffset < 0 || word.SelectedEndOffset >= word.OffsetOf(loc)));
+                var (_, at, word) = _htmlContainer.GetTextAt(loc);
+                _cursorChanged = word != null && !word.IsImage && !(word.Selected && (word.SelectedStartIndex < 0 || word.SelectedStartOffset <= word.OffsetOf(at)) && (word.SelectedEndOffset < 0 || word.SelectedEndOffset >= word.OffsetOf(at)));
 
                 if (_cursorChanged)
                     parent.SetCursorIBeam();
@@ -241,10 +241,10 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
 
     void Core.ISelectionHandler.ClearSelectionOutside(object parent, PointF location)
     {
-        var word = DomUtils.GetCssBoxWord(_root, location);
+        var (_, at, word) = _htmlContainer.GetTextAt(location);
         if (word is { Selected: true }
-            && (word.SelectedStartIndex < 0 || word.SelectedStartOffset <= word.OffsetOf(location))
-            && (word.SelectedEndOffset < 0 || word.SelectedEndOffset >= word.OffsetOf(location)))
+            && (word.SelectedStartIndex < 0 || word.SelectedStartOffset <= word.OffsetOf(at))
+            && (word.SelectedEndOffset < 0 || word.SelectedEndOffset >= word.OffsetOf(at)))
             return;
 
         ClearSelection();
@@ -273,11 +273,12 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
     private static bool IsWithinClickDistance(PointF first, PointF second) =>
         Math.Abs(first.X - second.X) <= ClickDistance && Math.Abs(first.Y - second.Y) <= ClickDistance;
 
-    private static CssRect? GetSelectionWord(CssBox root, PointF loc)
+    private static CssRect? GetSelectionWord((CssBox? Within, PointF At, CssRect? Word) place)
     {
         // Nested inline blocks can have their own lines at the same height as the outer line.
         // Prefer the word under the pointer before falling back to line-edge selection.
-        if (DomUtils.GetCssBoxWord(root, loc) is { } hit)
+        var (root, loc, hit) = place;
+        if (hit is not null || root is null)
             return hit;
 
         if (DomUtils.GetNearestVerticalWord(root, loc) is { } nearest)
@@ -310,14 +311,15 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
 
     private void HandleSelection(RControl control, PointF loc, bool allowPartialSelect)
     {
-        var word = GetSelectionWord(_root, loc);
+        var place = _htmlContainer.GetTextAt(loc);
+        var word = GetSelectionWord(place);
         if (word == null)
             return;
 
         if (_selectionStart == null)
         {
-            _selectionStartPoint = _mouseDownPoint;
-            _selectionStart = GetSelectionWord(_root, _selectionStartPoint);
+            _selectionStartPoint = _mouseDown.At;
+            _selectionStart = GetSelectionWord(_mouseDown);
             if (_selectionStart == null)
                 return;
 
@@ -328,11 +330,11 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
         _selectionEnd = word;
 
         if (allowPartialSelect)
-            CalculateWordCharIndexAndOffset(control, word, loc, false);
+            CalculateWordCharIndexAndOffset(control, word, place.At, false);
 
         ClearSelection(_root);
         
-        if (CheckNonEmptySelection(loc, allowPartialSelect))
+        if (CheckNonEmptySelection(place.At, allowPartialSelect))
         {
             bool inSelection = false;
             SelectWordsInRange(_root, _selectionStart, _selectionEnd, ref inSelection);

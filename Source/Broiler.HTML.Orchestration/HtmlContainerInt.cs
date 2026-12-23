@@ -103,13 +103,14 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// <summary>
     /// Whether layout places anchor-positioned boxes itself -- <c>position-area</c>, <c>anchor()</c>,
     /// <c>anchor-size()</c>, <c>position-try</c>, <c>anchor-center</c>, <c>position-visibility</c> -- with the
-    /// layout engine's own pass, given the document's <c>@position-try</c> rules. Off, a box with an anchor is
-    /// laid out as though it had none.
+    /// layout engine's own pass, given the document's <c>@position-try</c> rules, and has what is
+    /// <c>position: sticky</c> stick. Off, a box with an anchor is laid out as though it had none, and nothing sticks.
     /// </summary>
     /// <remarks>
     /// A scripting host that leaves those boxes to the renderer turns it on for every layout of the page:
-    /// the window does, for what it draws, its frames, and the geometry its scripts read. The host's bridge
-    /// bakes only the boxes the engine's pass does not take. The switch is the engine's
+    /// the window does, for what it draws, its frames, and the geometry its scripts read. It has to leave all of
+    /// them to it if it scrolls the page (<see cref="ScrollOffset"/>): one that its markup gives a place in pixels
+    /// stays there. The switch is the engine's
     /// <c>NativeAnchorPlacement</c>, which a host cannot reach itself: it is internal to Broiler.Layout.
     /// </remarks>
     public bool PlacesAnchoredBoxes { get; set; }
@@ -298,13 +299,23 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     public bool HasSelectableTextAt(PointF location) =>
         IsSelectionEnabled && IsMouseInContainer(location) &&
-        DomUtils.GetCssBoxWord(Root, OffsetByScroll(location)) is { IsImage: false, Text.Length: > 0 };
+        GetTextAt(OffsetByScroll(location)).Word is { IsImage: false, Text.Length: > 0 };
 
     public void ClearSelectionOutside(object parent, PointF location) =>
         _selectionHandler?.ClearSelectionOutside(parent, OffsetByScroll(location));
 
     public bool IsContextMenuEnabled { get; set; } = true;
 
+    /// <summary>
+    /// Where the page is from the corner of its window, which it is scrolled in: <c>(0, -400)</c> shows what is 400 pixels
+    /// down the page at the top.
+    /// </summary>
+    /// <remarks>
+    /// A host sets it and paints the page again. That takes no other layout. What is fixed in the window stays there. What
+    /// sticks to the window is held in it, and what an anchor on the page places in it, as a button does its menu, goes with
+    /// that, when the layout does this at all (<see cref="PlacesAnchoredBoxes"/>). What is asked for at a point, a link or a
+    /// text, and where an element is, goes by where all of it is painted.
+    /// </remarks>
     public PointF ScrollOffset { get; set; }
 
     /// <summary>
@@ -1337,7 +1348,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     {
         ArgumentNullException.ThrowIfNull(attribute);
 
-        var cssBox = DomUtils.GetCssBox(Root, OffsetByScroll(location));
+        var place = GetTextAt(OffsetByScroll(location));
+        var cssBox = DomUtils.GetCssBox(place.Within, place.At);
         return cssBox != null ? DomUtils.GetAttribute(cssBox, attribute) : null;
     }
 
@@ -1349,11 +1361,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         EnsureBoundDocumentCurrent();
 
         var input = GetEditableInputBoxAt(documentLocation);
-        if (input == null)
-            return null;
-
-        var rect = CommonUtils.GetFirstValueOrDefault(input.Rectangles, input.Bounds);
-        return CreateFormInputElementData(input, rect);
+        return input == null ? null : CreateFormInputElementData(input, PlaceOf(input));
     }
 
     public bool SetEditableInputValueAtDocumentPoint(PointF documentLocation, string value)
@@ -1377,7 +1385,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         var linkElements = new List<LinkElementData<RectangleF>>();
 
         foreach (var box in linkBoxes)
-            linkElements.Add(new LinkElementData<RectangleF>(box.GetAttribute("id"), box.GetAttribute("href"), CommonUtils.GetFirstValueOrDefault(box.Rectangles, box.Bounds)));
+            linkElements.Add(new LinkElementData<RectangleF>(box.GetAttribute("id"), box.GetAttribute("href"), PlaceOf(box)));
 
         return linkElements;
     }
@@ -1399,8 +1407,47 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     }
 
     /// <summary>The link that shows at a point of the page.</summary>
-    internal CssBox? GetLinkBoxAt(PointF onPage) =>
-        _paintPlan?.LinkAt(onPage, inViewport: new PointF(onPage.X + ScrollOffset.X, onPage.Y + ScrollOffset.Y));
+    internal CssBox? GetLinkBoxAt(PointF onPage) => ScrolledPlan?.LinkAt(onPage);
+
+    /// <summary>
+    /// The word that shows at a point of the page, with the part of the page that it is in, and the point where the layout has
+    /// that part. Beside any text, it is the part on top that has some.
+    /// </summary>
+    internal (CssBox? Within, PointF At, CssRect? Word) GetTextAt(PointF onPage)
+    {
+        (CssBox?, PointF, CssRect?)? beside = null;
+        if (ScrolledPlan is { } plan)
+        {
+            foreach (var (box, shift) in plan.Parts)
+            {
+                var at = onPage - shift;
+                if (DomUtils.GetCssBoxWord(box, at, plan.IsApart) is { } word)
+                    return (box, at, word);
+                if (beside is null && box.Bounds.Contains(at) && DomUtils.HasWords(box))
+                    beside = (box, at, null);
+            }
+        }
+
+        return beside ?? (Root, onPage, null);
+    }
+
+    /// <summary>The plan for painting the page, with the boxes where they are now that it is scrolled.</summary>
+    private PaintPlan? ScrolledPlan
+    {
+        get
+        {
+            _paintPlan?.ScrollTo(OffsetByScroll(Location));
+            return _paintPlan;
+        }
+    }
+
+    /// <summary>Where a box shows on the page: elsewhere than it was laid out if it stays in the window, or sticks to it.</summary>
+    private RectangleF PlaceOf(CssBox box)
+    {
+        var place = CommonUtils.GetFirstValueOrDefault(box.Rectangles, box.Bounds);
+        place.Location += ScrolledPlan?.ShiftOf(box) ?? default;
+        return place;
+    }
 
     public string? GetLinkAt(PointF location)
     {
@@ -1433,7 +1480,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         var element = Root is null ? null : SharedRendererCascade.FindCanonicalDocument(Root)?.GetElementById(elementId);
         var box = (element is null ? null : DomUtils.GetBoxBySourceElement(Root, element))
             ?? DomUtils.GetBoxById(Root, elementId);
-        return box != null ? CommonUtils.GetFirstValueOrDefault(box.Rectangles, box.Bounds) : null;
+        return box != null ? PlaceOf(box) : null;
     }
 
     /// <summary>
@@ -1497,7 +1544,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
                 // in this engine, so its three levels coincide — but a *replaced* one's do not:
                 // the line rectangle already includes its border and padding, so they have to be
                 // deflated back out. BoxGeometry.ForInlineBox owns that split.
-                result[element] = BoxGeometry.ForInlineBox(borderBox, box);
+                result[element] = BoxGeometry.ForInlineBox(borderBox, box) with { SticksToWindow = box.SticksToWindow, Anchored = box.Anchored };
             }
             else
             {
@@ -1506,7 +1553,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
                     (float)(box.Location.Y + box.ActualBorderTopWidth),
                     (float)(box.ActualRight - box.ActualBorderRightWidth),
                     (float)(box.ActualBottom - box.ActualBorderBottomWidth));
-                result[element] = new BoxGeometry(borderBox, paddingBox, box.ClientRectangle);
+                result[element] = new BoxGeometry(borderBox, paddingBox, box.ClientRectangle) { SticksToWindow = box.SticksToWindow, Anchored = box.Anchored };
             }
         }
 
@@ -1802,7 +1849,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         // Paint path: Fragment tree → DisplayList. Raster backends can replay this
         // into RGraphics, or other frontends can translate it into their own command list.
-        var displayList = PaintWalker.Paint(_paintPlan, paintViewport);
+        var displayList = PaintWalker.Paint(ScrolledPlan!, paintViewport);
 
         // Apply scroll offset: shift all display items so that content scrolls
         // within the fixed viewport clip.
@@ -2047,18 +2094,23 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     private CssBox? GetEditableInputBoxAt(PointF documentLocation)
     {
-        return GetEditableInputBoxAt(Root, documentLocation);
+        if (ScrolledPlan is { } plan)
+        {
+            foreach (var (box, shift) in plan.Parts)
+            {
+                if (GetEditableInputBoxAt(box, documentLocation - shift, plan) is { } found)
+                    return found;
+            }
+        }
+
+        return null;
     }
 
-    private static CssBox? GetEditableInputBoxAt(CssBox? box, PointF documentLocation)
+    private static CssBox? GetEditableInputBoxAt(CssBox box, PointF documentLocation, PaintPlan plan)
     {
-        if (box == null)
-            return null;
-
         for (int i = box.Boxes.Count - 1; i >= 0; i--)
         {
-            var found = GetEditableInputBoxAt(box.Boxes[i], documentLocation);
-            if (found != null)
+            if (!plan.IsApart(box.Boxes[i]) && GetEditableInputBoxAt(box.Boxes[i], documentLocation, plan) is { } found)
                 return found;
         }
 

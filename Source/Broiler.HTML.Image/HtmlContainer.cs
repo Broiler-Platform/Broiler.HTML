@@ -99,6 +99,10 @@ public sealed class HtmlContainer : IDisposable
         set => HtmlContainerInt.ImageSizesOnly = value;
     }
 
+    /// <summary>
+    /// Where the page is from the corner of its window, which it is scrolled in: <c>(0, -400)</c> shows what is 400 pixels
+    /// down the page at the top. See <see cref="HtmlContainerInt.ScrollOffset"/>.
+    /// </summary>
     public PointF ScrollOffset
     {
         get => HtmlContainerInt.ScrollOffset;
