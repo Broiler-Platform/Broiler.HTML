@@ -25,7 +25,7 @@ internal static class FieldPlaceholder
     /// Pages with a label in the place of the placeholder make that transparent, as Bootstrap does for its floating labels.
     /// The two would be drawn over each other.
     /// </remarks>
-    internal static string? TextOf(DomElement field, HtmlFormState state)
+    private static string? TextOf(DomElement field, HtmlFormState state)
     {
         bool isTextArea = IsTextArea(field);
         if (!isTextArea && !(field.LocalName.Equals("input", StringComparison.OrdinalIgnoreCase) &&
@@ -42,59 +42,25 @@ internal static class FieldPlaceholder
         return isTextArea ? text : text.Replace("\n", string.Empty);
     }
 
-    /// <summary>Gives <paramref name="field"/>, the box of <paramref name="element"/>, its placeholder, if it shows one.</summary>
-    /// <remarks>
-    /// <para>
-    /// A field is as large with a placeholder as without, so the text is out of the flow. What it is placed in is not the field,
-    /// but a box in it of which nothing is seen. With a position of its own, the field would be painted over an icon that the
-    /// page moves onto it with a negative margin.
-    /// </para>
-    /// <para>
-    /// In an input it is one line in the middle of the height, which ends before the padding. In a text area it begins at the
-    /// top, and has as many lines as it needs. What is outside of the field is cut off.
-    /// </para>
-    /// </remarks>
-    internal static void Append(CssBox field, DomElement element, HtmlFormState state, CssStyleEngine engine, Uri baseUrl)
+    /// <summary>
+    /// Creates a box with the placeholder of <paramref name="element"/> in <paramref name="field"/>, as the only one there, or
+    /// returns null if the element shows none. Where it is in the field is up to <see cref="FieldContent"/>.
+    /// </summary>
+    internal static PlaceholderBox? Create(
+        CssBox field, DomElement element, HtmlFormState state, CssStyleEngine engine, Uri baseUrl)
     {
         if (TextOf(element, state) is not { } placeholder)
-            return;
+            return null;
 
         // What is there is the line feed of an empty text area.
         field.Boxes.Clear();
-        if (field.Overflow == CssConstants.Visible)
-            field.Overflow = CssConstants.Hidden;
+        var text = new PlaceholderBox(field, baseUrl);
+        text.InheritStyle();
 
-        var place = new PlaceholderBox(field, baseUrl);
-        place.InheritStyle();
-        place.Display = CssConstants.Block;
-        place.Position = CssConstants.Relative;
-        place.Height = "100%";
-
+        // The line height of an input only counts for its size.
         bool isTextArea = IsTextArea(element);
-        CssBox text;
-        if (isTextArea)
-        {
-            // The text goes on below this box, up to the edge of the field, which cuts it off. If the box were as high as the
-            // text, the page would be longer.
-            text = CreatePlacedBox(place, baseUrl);
-        }
-        else
-        {
-            // A field without a height gets the one of a line, as from a text that is typed.
-            if (field.Height.Contains('%') || !CssLengthParser.IsValidLength(field.Height))
-                place.MinHeight = "1lh";
-
-            var line = CreatePlacedBox(place, baseUrl);
-            line.Display = "flex";
-            line.AlignItems = "center";
-
-            // The line height of the field only counts for its size. A line that is higher than the field would move that in a
-            // table cell, which measures what is cut off as well.
-            text = CssBoxHelper.CreateBox(line, baseUrl);
-            text.Width = "100%";
+        if (!isTextArea)
             text.LineHeight = CssConstants.Normal;
-            text.Overflow = CssConstants.Hidden;
-        }
 
         text.Display = CssConstants.Block;
         foreach (var (property, value) in engine.GetCascadedStyle(element, PseudoElement))
@@ -106,18 +72,10 @@ internal static class FieldPlaceholder
         var words = CssBoxHelper.CreateBox(text, baseUrl);
         words.Display = CssConstants.Inline;
         words.Text = placeholder.AsMemory();
+        return text;
     }
 
     private static bool IsTextArea(DomElement field) => field.LocalName.Equals("textarea", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>A box that is as large as <paramref name="place"/>, whatever is in it.</summary>
-    private static CssBox CreatePlacedBox(CssBox place, Uri baseUrl)
-    {
-        var box = CssBoxHelper.CreateBox(place, baseUrl);
-        box.Position = CssConstants.Absolute;
-        box.Left = box.Top = box.Right = box.Bottom = "0";
-        return box;
-    }
 
     /// <summary>
     /// Whether <paramref name="property"/> is one of the text, which a page can choose for a placeholder. Where that is and how

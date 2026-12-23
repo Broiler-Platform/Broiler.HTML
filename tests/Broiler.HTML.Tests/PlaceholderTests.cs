@@ -227,7 +227,7 @@ public sealed class PlaceholderTests
 
     [Theory]
     [InlineData("<input id=\"f\" style=\"width: 60px\" placeholder=\"MMMMMMMMMMMMMMMMMMMM\">")]
-    [InlineData("<input id=\"f\" style=\"height: 12px; font-size: 60px\" placeholder=\"MMM\">")]
+    [InlineData("<input id=\"f\" style=\"width: 60px; height: 12px; font-size: 60px\" placeholder=\"MMM\">")]
     [InlineData("<textarea id=\"f\" style=\"min-width: 0; width: 60px; height: 40px\" placeholder=\"MMM MMM MMM MMM MMM MMM MMM\"></textarea>")]
     [InlineData("<textarea id=\"f\" style=\"min-width: 0; width: 60px\" placeholder=\"MMM MMM MMM MMM MMM MMM MMM\"></textarea>")]
     public void What_Does_Not_Fit_Is_Cut_Off(string field)
@@ -238,6 +238,57 @@ public sealed class PlaceholderTests
         Assert.NotEmpty(page.InkIn(RectangleF.Inflate(box, -2, -2)));
         Assert.Empty(page.InkIn(new RectangleF(box.Right + 1, 0, 200, 300)));
         Assert.Empty(page.InkIn(new RectangleF(0, box.Bottom + 1, 400, 200)));
+    }
+
+    // As browsers have it for all that has no position.
+    [Theory]
+    [InlineData("<input id=\"f\" placeholder=\"MMMMMMM\" style=\"border: 0\">")]
+    [InlineData("<textarea id=\"f\" placeholder=\"MMMMMMM\" style=\"border: 0\"></textarea>")]
+    public void A_Menu_Over_The_Field_Covers_It(string field)
+    {
+        using var without = FieldPage.Of($"<p>{field}</p>");
+        using var page = FieldPage.Of($"<div style=\"position: absolute; left: 0; top: 0; width: 400px; height: 200px; background: white\"></div><p>{field}</p>");
+
+        Assert.NotEmpty(without.InkIn(without.Bounds("f")));
+        Assert.Empty(page.InkIn(page.Bounds("f")));
+    }
+
+    [Fact]
+    public void A_Low_Line_Does_Not_Cut_It()
+    {
+        using var low = FieldPage.Of("<input id=\"f\" placeholder=\"MMM\" style=\"border: 0; line-height: 4px\">");
+        using var normal = FieldPage.Of("<input id=\"f\" placeholder=\"MMM\" style=\"border: 0\">");
+
+        Assert.NotEmpty(normal.InkIn(normal.Bounds("f")));
+        Assert.Equal(normal.InkIn(normal.Bounds("f")), low.InkIn(low.Bounds("f")));
+    }
+
+    // The text of the field would run down.
+    [Theory]
+    [InlineData("<input id=\"f\" placeholder=\"MMMMMMM\" style=\"border: 0; writing-mode: vertical-rl\">")]
+    [InlineData("<textarea id=\"f\" placeholder=\"MMMMMMM\" style=\"border: 0; writing-mode: vertical-rl\"></textarea>")]
+    public void It_Runs_As_The_Text_Of_The_Field_Would(string field)
+    {
+        using var page = FieldPage.Of(field);
+
+        var ink = page.InkIn(page.Bounds("f"));
+        Assert.InRange(ink.Max(static point => point.Y) - ink.Min(static point => point.Y), 60, 100);
+        Assert.InRange(ink.Max(static point => point.X) - ink.Min(static point => point.X), 8, 16);
+    }
+
+    // Component libraries make a field a flex container. For what is in it, that does not count.
+    [Theory]
+    [InlineData("flex")]
+    [InlineData("inline-flex")]
+    [InlineData("grid")]
+    [InlineData("table")]
+    public void It_Shows_Whatever_The_Display_Of_The_Field_Is(string display)
+    {
+        foreach (var field in new[] { "<input FIELD>", "<textarea FIELD></textarea>" })
+        {
+            using var page = FieldPage.Of(field.Replace("FIELD", $"id=\"f\" placeholder=\"MMM\" style=\"border: 0; width: 200px; height: 30px; display: {display}\""));
+            Assert.NotEmpty(page.InkIn(page.Bounds("f")));
+        }
     }
 
     // In browsers, the text of an input ends before the padding, and that of a text area goes on in it.
