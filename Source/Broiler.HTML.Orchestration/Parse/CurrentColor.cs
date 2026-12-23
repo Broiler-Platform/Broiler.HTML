@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
+using Broiler.CSS;
 using Broiler.Layout.Engine;
 
 namespace Broiler.HTML.Orchestration.Parse;
 
 /// <summary>
-/// The keyword <c>currentcolor</c>, which stands for the colour of the text of a box (CSS Color 4 §9).
+/// The keyword <c>currentcolor</c>, which stands for the colour of the text of a box (CSS Color 4 §9). A border that is given no colour
+/// has it as well.
 /// </summary>
 /// <remarks>
 /// <see cref="CssBox"/> knows the keyword for outlines and text decorations, and in functions as <c>color-mix()</c>. Everywhere else
@@ -16,11 +19,70 @@ internal static partial class CurrentColor
 {
     private const string Keyword = "currentcolor";
 
-    /// <summary>Gives the text of a box the colour in its <paramref name="style"/>, which can name that of its parent.</summary>
+    /// <summary>The colour of the text and of borders that a <see cref="CssBox"/> begins with.</summary>
+    private const string InLayout = "black";
+
+    /// <summary>
+    /// Stands for the colour of the border of the parent. Of <c>inherit</c> the style engine would make black, if the parent has none.
+    /// It takes this for a colour.
+    /// </summary>
+    private const string ThatOfParent = "#inherit";
+
+    /// <summary>The shorthands for borders and outlines, and the ones that they are written as.</summary>
+    private static readonly Dictionary<string, string[]> Shorthands = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["outline"] = ["outline"],
+        ["border"] = ["border"],
+        ["border-top"] = ["border-top"],
+        ["border-right"] = ["border-right"],
+        ["border-bottom"] = ["border-bottom"],
+        ["border-left"] = ["border-left"],
+
+        // Layout would put these over any other declaration for a border, whatever the cascade says.
+        ["border-block"] = ["border-top", "border-bottom"],
+        ["border-inline"] = ["border-left", "border-right"],
+    };
+
+    private static readonly HashSet<string> Resets = new(["initial", "unset", "revert", "revert-layer"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Names the keyword in a declaration that gives borders or an outline no colour. The style engine would take black, or the
+    /// colour of another rule. It takes the first colour in a shorthand, so the keyword does not matter after another one.
+    /// </summary>
+    public static CssDeclaration[]? NameIn(CssDeclaration declaration)
+    {
+        string name = declaration.Name, value = declaration.Value.Text;
+        bool isReset = Resets.Contains(value), isInherited = value.Equals("inherit", StringComparison.OrdinalIgnoreCase);
+        if (Shorthands.TryGetValue(name, out string[]? names))
+        {
+            return [.. names.SelectMany<string, CssDeclaration>(name =>
+                isReset ? [With(name, value), With(name + "-color", Keyword)] : [With(name, isInherited ? value : $"{value} {Keyword}")])];
+        }
+
+        bool isColor = name.StartsWith("border-", StringComparison.OrdinalIgnoreCase) && name.EndsWith("-color", StringComparison.OrdinalIgnoreCase);
+        return isColor && (isReset || isInherited) ? [With(name, isReset ? Keyword : ThatOfParent)] : null;
+
+        CssDeclaration With(string name, string value) => new(name, new CssValue(value), declaration.Important);
+    }
+
+    /// <summary>Gives a box the borders that it has before its style is applied, unless it has some from the table that it is in.</summary>
+    public static void SetInitialBorders(CssBox box)
+    {
+        if (box.BorderTopColor == InLayout)
+            box.BorderTopColor = box.BorderRightColor = box.BorderBottomColor = box.BorderLeftColor = Keyword;
+    }
+
+    /// <summary>Gives a box the colours in its <paramref name="style"/> that are those of its parent.</summary>
     public static void Apply(CssBox box, IReadOnlyDictionary<string, string> style)
     {
+        var parent = box.ParentBox;
+        box.BorderTopColor = Inherited(box.BorderTopColor, parent?.BorderTopColor);
+        box.BorderRightColor = Inherited(box.BorderRightColor, parent?.BorderRightColor);
+        box.BorderBottomColor = Inherited(box.BorderBottomColor, parent?.BorderBottomColor);
+        box.BorderLeftColor = Inherited(box.BorderLeftColor, parent?.BorderLeftColor);
+
         // In a colour of the text the keyword cannot stand for that.
-        string around = box.ParentBox?.Color ?? "black";
+        string around = parent?.Color ?? InLayout;
         if (!style.TryGetValue("-webkit-text-fill-color", out string? fill))
         {
             if (IsNamedIn(box.Color))
@@ -33,6 +95,8 @@ internal static partial class CurrentColor
         box.Color = style.TryGetValue("color", out string? color) ? Resolve(color, around) : around;
         ResolveIn(box);
         box.Color = Resolve(fill, box.Color);
+
+        static string Inherited(string color, string? around) => color == ThatOfParent ? around ?? Keyword : color;
     }
 
     /// <summary>

@@ -24,9 +24,11 @@ internal static class DeclarationRewriter
                 $"{declaration.Name}:{declaration.Value.Text}{(declaration.Important ? "!important" : "")}"))
             : attribute;
 
-    private static bool MayChange(string attribute) => attribute.Contains("overflow", StringComparison.OrdinalIgnoreCase);
+    private static bool MayChange(string attribute) => attribute.Contains("overflow", StringComparison.OrdinalIgnoreCase)
+        || attribute.Contains("border", StringComparison.OrdinalIgnoreCase) || attribute.Contains("outline", StringComparison.OrdinalIgnoreCase);
 
-    private static CssDeclaration[]? Rewrite(CssDeclaration declaration) => OverflowDirections.Expand(declaration);
+    private static CssDeclaration[]? Rewrite(CssDeclaration declaration) =>
+        OverflowDirections.Expand(declaration) ?? CurrentColor.NameIn(declaration);
 
     private static List<CssRule>? Rewrite(IReadOnlyList<CssRule> rules)
     {

@@ -334,6 +334,8 @@ internal sealed class LayoutTreeBuilder
 
         if (box.HtmlTag != null)
         {
+            CurrentColor.SetInitialBorders(box);
+
             // Presentation attributes are low-priority author hints. Project the shared
             // origin-aware stylesheet + inline cascade over them. Every element box carries
             // a SourceElement, so this is the only author/UA cascade path.
@@ -684,6 +686,7 @@ internal sealed class LayoutTreeBuilder
         }
 
         // Apply pseudo-element CSS declarations.
+        CurrentColor.SetInitialBorders(pseudoBox);
         foreach (var prop in properties)
         {
             var value = prop.Value;
@@ -963,8 +966,10 @@ internal sealed class LayoutTreeBuilder
                         // previously supplied by a UA `table { border-color }`
                         // rule, removed because it blocked author shorthands
                         // (CssDefaults.cs). Apply the grey directly on the
-                        // attribute path so author CSS is unaffected.
-                        box.BorderLeftColor = box.BorderTopColor = box.BorderRightColor = box.BorderBottomColor = "#dfdfdf";
+                        // attribute path so author CSS is unaffected. Around a
+                        // picture the border has the colour of the text.
+                        if (tag.Name == HtmlConstants.Table)
+                            box.BorderLeftColor = box.BorderTopColor = box.BorderRightColor = box.BorderBottomColor = "#dfdfdf";
                     }
                     box.BorderLeftWidth = box.BorderTopWidth = box.BorderRightWidth = box.BorderBottomWidth = TranslateLength(value);
 
