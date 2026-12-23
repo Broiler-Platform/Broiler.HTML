@@ -14,8 +14,16 @@ internal class ImageAdapter(BBitmap? bitmap) : BImage, ISizedPicture
     public override double Width => Bitmap.Width;
     public override double Height => Bitmap.Height;
 
-    /// <summary>The picture to draw in a size. One that is made of pixels is the same in all.</summary>
-    public virtual BImage ForSize(SizeF shown, float scale) => this;
+    /// <summary>The picture, halved as long as it is not smaller than what is shown. That is what browsers do.</summary>
+    public virtual BImage ForSize(SizeF shown, float scale)
+    {
+        int width = Math.Max(1, (int)MathF.Round(shown.Width)), height = Math.Max(1, (int)MathF.Round(shown.Height));
+        var picture = this;
+        while (picture.Bitmap.Width / 2 >= width && picture.Bitmap.Height / 2 >= height)
+            picture = picture.Bitmap.Half;
+
+        return picture;
+    }
 
     public override bool TryGetUniformColor(out BColor color)
     {

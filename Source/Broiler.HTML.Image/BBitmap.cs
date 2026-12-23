@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Broiler.Media;
 using Broiler.Media.Image;
 using Broiler.Media.Image.Managed;
@@ -23,6 +24,7 @@ public sealed class BBitmap : IDisposable
 
     private readonly byte[] _pixels;
     private readonly IBitmapCompatSurface _compatSurface;
+    private Lazy<ImageAdapter>? _half;
 
     public BBitmap(int width, int height)
     {
@@ -46,6 +48,22 @@ public sealed class BBitmap : IDisposable
     public int Width { get; }
 
     public int Height { get; }
+
+    /// <summary>
+    /// The picture in half its size, for where it is shown much smaller. It is kept, as nobody changes a picture that has been
+    /// loaded, and shared by all that show the same one.
+    /// </summary>
+    internal ImageAdapter Half
+    {
+        get
+        {
+            if (_half is null)
+                Interlocked.CompareExchange(ref _half, HalfOf(this), null);
+            return _half.Value;
+        }
+    }
+
+    private static Lazy<ImageAdapter> HalfOf(BBitmap picture) => new(() => new ImageAdapter(HalfSize.Of(picture)));
 
     public BColor GetPixel(int x, int y)
     {
@@ -244,7 +262,12 @@ public sealed class BBitmap : IDisposable
     private static readonly ConditionalWeakTable<byte[], RememberedFrame> RememberedFrames = new();
 
     /// <summary>A frame kept for a body: its pixels, and whether a decode at any time gives it, or only one at time zero.</summary>
-    private sealed record RememberedFrame(int Width, int Height, byte[] Rgba, bool AtAnyTime);
+    private sealed record RememberedFrame(int Width, int Height, byte[] Rgba, bool AtAnyTime)
+    {
+        private readonly Lazy<ImageAdapter> _half = HalfOf(FromPixelsNoCopy(Width, Height, Rgba));
+
+        public BBitmap Copy() => new(Width, Height, (byte[])Rgba.Clone()) { _half = _half };
+    }
 
     /// <summary>A larger frame is decoded every time rather than kept.</summary>
     private const long MaxRememberedFrameBytes = 32L * 1024 * 1024;
@@ -271,27 +294,35 @@ public sealed class BBitmap : IDisposable
     {
         ArgumentNullException.ThrowIfNull(data);
         bool needsTimeline = presentationTime > TimeSpan.Zero;
-        if (RememberedFrames.TryGetValue(data, out var remembered) && (remembered.AtAnyTime || !needsTimeline))
+
+        // The boxes of a page load their pictures at the same time. Those that show the same one wait for the first of them.
+        lock (data)
         {
-            bitmap = new BBitmap(remembered.Width, remembered.Height, (byte[])remembered.Rgba.Clone());
+            if (RememberedFrames.TryGetValue(data, out var remembered) && (remembered.AtAnyTime || !needsTimeline))
+            {
+                bitmap = remembered.Copy();
+                return true;
+            }
+
+            if (!TryDecodeMedia(data, needsTimeline, out ImageSequence? sequence))
+            {
+                bitmap = null;
+                return false;
+            }
+
+            ImageBuffer frame = needsTimeline ? sequence.FrameAt(presentationTime).Pixels : sequence.FirstFrame;
+            bool stillHereafter = !needsTimeline || !sequence.IsAnimated;
+            if (!stillHereafter || (long)frame.Rgba.Length > MaxRememberedFrameBytes)
+            {
+                bitmap = new BBitmap(frame.Width, frame.Height, (byte[])frame.Rgba.Clone());
+                return true;
+            }
+
+            remembered = new RememberedFrame(frame.Width, frame.Height, frame.Rgba, AtAnyTime: needsTimeline);
+            RememberedFrames.AddOrUpdate(data, remembered);
+            bitmap = remembered.Copy();
             return true;
         }
-
-        if (!TryDecodeMedia(data, needsTimeline, out ImageSequence? sequence))
-        {
-            bitmap = null;
-            return false;
-        }
-
-        ImageBuffer frame = needsTimeline ? sequence.FrameAt(presentationTime).Pixels : sequence.FirstFrame;
-        byte[] rgba = frame.Rgba;
-        bitmap = new BBitmap(frame.Width, frame.Height, (byte[])rgba.Clone());
-
-        bool stillHereafter = !needsTimeline || !sequence.IsAnimated;
-        if (stillHereafter && (long)rgba.Length <= MaxRememberedFrameBytes)
-            RememberedFrames.AddOrUpdate(data, new RememberedFrame(frame.Width, frame.Height, rgba, AtAnyTime: needsTimeline));
-
-        return true;
     }
 
     /// <summary>
