@@ -113,6 +113,10 @@ public sealed class ScrolledPageTests
             "70: 0 0 200 20 #36c, 150 90 30 10 #c33; 100: 0 0 200 10 #36c, 150 90 30 10 #c33"
         },
         { Tall(60) + Sticky("top:0;opacity:.99999") + Tall(900), "70: 0 0 200 20 #36c" },
+
+        // A background that is fixed stays in the window, and the header shows another part of it as it goes.
+        { Tall(90) + Sticky("top:0;background:linear-gradient(#36c 50%,#c33 50%) fixed") + Tall(900), "0: 0 90 200 20 #c33; 60: 0 30 200 20 #36c; 250: 0 0 200 20 #36c" },
+
         { Tall(60) + Sticky("top:0;transform:translate(15px,5px)", size: "120x20") + Tall(900), "0: 15 65 120 20 #36c; 70: 15 5 120 20 #36c" },
         { Tall(60) + "<div style=\"transform:translate(15px,5px)\">" + Sticky("top:0", size: "120x20") + Tall(100) + "</div>" + Tall(900), "0: 15 65 120 20 #36c; 70: 15 5 120 20 #36c; 180: 15 -15 120 20 #36c" },
 
