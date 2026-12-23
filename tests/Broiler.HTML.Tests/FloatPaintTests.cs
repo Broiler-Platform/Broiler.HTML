@@ -27,6 +27,25 @@ public sealed class FloatPaintTests
     [MemberData(nameof(Pages))]
     public void They_Lie_Under_What_Stands_On_Lines(string page, string boxes) => AssertShows(page, boxes);
 
+    /// <summary>A picture that floats lies over a background, a border and an outline of its own. It was hidden behind them.</summary>
+    [Theory]
+    [InlineData("background:#fc0", "0 0 20 10 #36c")]
+    [InlineData("background:#fc0;padding:5px", "0 0 30 20 #fc0, 5 5 20 10 #36c")]
+    [InlineData("background:#fc0;border:5px solid #c33", "0 0 30 20 #c33, 5 5 20 10 #36c")]
+    [InlineData("background:linear-gradient(#fc0,#fc0);padding:5px;opacity:.999", "0 0 30 20 #fc0, 5 5 20 10 #36c")]
+    [InlineData("background:#fc0;padding:5px;position:relative", "0 0 30 20 #fc0, 5 5 20 10 #36c")]
+    public void A_Picture_Lies_Over_Its_Own_Background(string style, string boxes)
+    {
+        string picture = TestContent.Picture(new(51, 102, 204));
+        foreach (string floated in new[] { "float:left", "float:left;display:block", "float:left;display:inline-block" })
+        {
+            string image = $"<img src=\"{picture}\" style=\"{floated};{style}\">";
+            AssertShows(image, boxes);
+            AssertShows($"<p style=\"margin:0\"><a href=\"#\">{image}</a></p>", boxes);
+            WindowPaint.AssertLikeAnImage(image);
+        }
+    }
+
     /// <summary>The text around a float lies over it, too, as over a box that is below the text by its <c>z-index</c>.</summary>
     [Theory]
     [InlineData("many words")]

@@ -35,7 +35,8 @@ internal static partial class PaintWalker
 
         foreach (var child in fragment.Children)
         {
-            if (!string.Equals(child.Style.Display, "inline", StringComparison.Ordinal))
+            // A picture that floats is inline to layout, but it is painted by itself, with its background below it.
+            if (!string.Equals(child.Style.Display, "inline", StringComparison.Ordinal) || child.Style.Float is "left" or "right")
                 continue;
             if (page.Plan.IsLayer(child))
                 continue;
