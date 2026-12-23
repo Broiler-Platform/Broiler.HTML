@@ -78,6 +78,13 @@ public sealed class ScrolledPagePointTests
         Assert.Equal(link is null ? [] : [link], clicked);
     }
 
+    /// <summary>Has a host write a text back, and lay the page out again, which it is asked for then.</summary>
+    private static void WriteBack(HtmlContainer container, PointF onPage, string text)
+    {
+        Assert.True(container.SetEditableInputValueAtDocumentPoint(onPage, text));
+        container.PerformLayout();
+    }
+
     /// <summary>
     /// A field in a header is where it shows, for the host to put its editor there, and is written back to wherever the page
     /// has been scrolled to since. One behind the header is not there.
@@ -87,7 +94,7 @@ public sealed class ScrolledPagePointTests
     [InlineData(Fixed + "width:200px;height:20px;background:#36c")]
     public void A_Field_In_A_Header_Can_Be_Typed_Into(string header)
     {
-        const string field = "<input id=\"{0}\" style=\"display:block;width:50px;height:12px;border:0;padding:0;margin:0 0 0 {1}px\">";
+        const string field = "<input id=\"{0}\" style=\"display:block;width:50px;min-width:0;height:12px;border:0;padding:0;margin:0 0 0 {1}px\">";
         using var container = Lay(
             $"<div style=\"{header}\">{string.Format(field, "search", 10)}</div>" +
             string.Concat(Enumerable.Range(0, 40).Select(i => string.Format(field, "page" + i, 100))) + Tall(900));
@@ -95,12 +102,12 @@ public sealed class ScrolledPagePointTests
 
         var search = container.GetEditableInputAt(new PointF(20, 5))!;
         Assert.Equal(("search", new PointF(10, 100)), (search.Id, search.Rectangle.Location));
-        Assert.Null(container.GetEditableInputAt(new PointF(195, 5)));
-        Assert.StartsWith("page", container.GetEditableInputAt(new PointF(195, 60))!.Id);
+        Assert.Null(container.GetEditableInputAt(new PointF(125, 5)));
+        Assert.StartsWith("page", container.GetEditableInputAt(new PointF(125, 60))!.Id);
 
         _ = container.GetEditableInputAt(new PointF(20, 5));
         container.ScrollOffset = new PointF(0, -200);
-        Assert.True(container.SetEditableInputValueAtDocumentPoint(new PointF(35, 106), "typed"));
+        WriteBack(container, new PointF(35, 106), "typed");
         Assert.Equal("typed", container.GetEditableInputAt(new PointF(20, 5))!.Value);
     }
 
@@ -123,8 +130,8 @@ public sealed class ScrolledPagePointTests
         Assert.Equal(("search", 100f), (search.Id, search.Rectangle.Y));
         Assert.Equal(("name", 100f), (name.Id, name.Rectangle.Y));
 
-        Assert.True(container.SetEditableInputValueAtDocumentPoint(MiddleOf(search.Rectangle), "typed first"));
-        Assert.True(container.SetEditableInputValueAtDocumentPoint(MiddleOf(name.Rectangle), "typed next"));
+        WriteBack(container, MiddleOf(search.Rectangle), "typed first");
+        WriteBack(container, MiddleOf(name.Rectangle), "typed next");
 
         Assert.Equal("typed first", container.GetEditableInputAt(new PointF(20, 5))!.Value);
         Assert.Equal("typed next", container.GetEditableInputAt(new PointF(20, 55))!.Value);
@@ -147,7 +154,7 @@ public sealed class ScrolledPagePointTests
         container.ScrollOffset = new PointF(0, -100);
         var search = container.GetEditableInputAt(new PointF(20, 5))!;
         Assert.Equal(("search", 100f), (search.Id, search.Rectangle.Y));
-        Assert.True(container.SetEditableInputValueAtDocumentPoint(new PointF(search.Rectangle.X + 5, 105), "typed"));
+        WriteBack(container, new PointF(search.Rectangle.X + 5, 105), "typed");
 
         Assert.Equal("typed", container.GetEditableInputAt(new PointF(20, 5))!.Value);
         Assert.NotEqual("typed", container.GetEditableInputAtDocumentPoint(new PointF(20, 5))!.Value);
