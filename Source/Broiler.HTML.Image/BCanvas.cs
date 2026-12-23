@@ -392,6 +392,12 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         // independently, leave the background showing through the seam.
         bool antialias = Broiler.Layout.Engine.BorderAntialiasing.Active;
 
+        if (!antialias)
+        {
+            ForEachBand(startY, endY, startX, endX, (fromY, toY) => FillPolygonRows(target, translated, color, (startX, endX), (fromY, toY), allVisible));
+            return;
+        }
+
         ForEachBand(startY, endY, startX, endX, (fromY, toY) =>
         {
             for (int y = fromY; y <= toY; y++)
@@ -402,13 +408,6 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
                     float shown = row[x];
                     if (shown <= 0f)
                         continue;
-
-                    if (!antialias)
-                    {
-                        if (ContainsPolygonPoint(translated, x + 0.5f, y + 0.5f))
-                            BlendPixel(target, x, y, Shown(color, shown));
-                        continue;
-                    }
 
                     float coverage = BorderAntialiasing.Coverage(translated, x, y);
                     if (coverage <= 0f)
@@ -423,6 +422,39 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
                 }
             }
         });
+    }
+
+    /// <summary>
+    /// Fills the pixels with their centre in a polygon, that is with an odd number of its edges to their right. Where those cross
+    /// a row is worked out once for all of its pixels, as an icon can have thousands.
+    /// </summary>
+    private void FillPolygonRows(BBitmap target, PointF[] polygon, BColor color, (int From, int To) columns, (int From, int To) rows, bool allVisible)
+    {
+        const int stackLimit = 256;
+        Span<float> crossings = polygon.Length <= stackLimit ? stackalloc float[polygon.Length] : new float[polygon.Length];
+        for (int y = rows.From; y <= rows.To; y++)
+        {
+            int count = 0;
+            for (int i = 0, j = polygon.Length - 1; i < polygon.Length; j = i++)
+            {
+                if (CrossingAt(polygon[i], polygon[j], y + 0.5f) is { } crossing)
+                    crossings[count++] = crossing;
+            }
+
+            if (count == 0)
+                continue;
+
+            crossings[..count].Sort();
+            var row = RowAt(y, columns.From, columns.To, allVisible);
+            int passed = 0, last = Math.Min(columns.To, (int)Math.Ceiling(crossings[count - 1]));
+            for (int x = Math.Max(columns.From, (int)Math.Floor(crossings[0]) - 1); x <= last; x++)
+            {
+                while (passed < count && crossings[passed] <= x + 0.5f)
+                    passed++;
+                if ((count - passed) % 2 != 0 && row[x] is > 0f and var shown)
+                    BlendPixel(target, x, y, Shown(color, shown));
+            }
+        }
     }
 
     /// <summary>One edge of an outline in device space, and the rows it spans: from <c>Top</c> up to, not including, <c>Bottom</c>.</summary>
@@ -1815,16 +1847,17 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         bool inside = false;
         for (int i = 0, j = polygon.Length - 1; i < polygon.Length; j = i++)
         {
-            var pi = polygon[i];
-            var pj = polygon[j];
-            bool intersects = ((pi.Y > y) != (pj.Y > y))
-                              && (x < (pj.X - pi.X) * (y - pi.Y) / ((pj.Y - pi.Y) + float.Epsilon) + pi.X);
-            if (intersects)
+            if (x < CrossingAt(polygon[i], polygon[j], y))
                 inside = !inside;
         }
 
         return inside;
     }
+
+    /// <summary>Where an edge of a polygon crosses a horizontal line, if it does.</summary>
+    private static float? CrossingAt(PointF from, PointF to, float y) => (from.Y > y) != (to.Y > y)
+        ? ((to.X - from.X) * (y - from.Y) / ((to.Y - from.Y) + float.Epsilon)) + from.X
+        : null;
 
     private readonly record struct CanvasState(PointF Translation, float ScaleX, float ScaleY, int ClipOperationCount);
 

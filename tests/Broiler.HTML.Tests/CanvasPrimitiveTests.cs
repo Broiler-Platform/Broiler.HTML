@@ -298,6 +298,42 @@ public sealed class CanvasPrimitiveTests
         }
     }
 
+    /// <summary>
+    /// A polygon fills the pixels that have an odd number of its sides to the right of their centre. Here are some hundred of all
+    /// kinds: with sides that cross each other or a centre, with points on top of each other, and beyond the canvas.
+    /// </summary>
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(9)]
+    [InlineData(1200)]
+    public void A_Polygon_Fills_What_Is_In_It(int points)
+    {
+        var random = new Random(points);
+        for (int round = 0; round < 60; round++)
+        {
+            // Every other one has its points on a grid through the centres of the pixels.
+            PointF[] polygon = [.. Enumerable.Range(0, points).Select(_ => round % 2 == 0
+                ? new PointF(random.Next(-6, 32) / 2f, random.Next(-6, 32) / 2f)
+                : new PointF((random.NextSingle() * 16) - 3, (random.NextSingle() * 16) - 3))];
+            using var bitmap = Blank();
+            using var canvas = new BCanvas(bitmap);
+            canvas.PushClip(new RectangleF(1, 0, Size, Size - 1));
+
+            canvas.FillPolygon(polygon, BColor.Black);
+
+            for (int y = 0; y < Size; y++)
+            {
+                for (int x = 0; x < Size; x++)
+                    Assert.Equal(x >= 1 && y < Size - 1 && IsIn(polygon, x + 0.5f, y + 0.5f) ? BColor.Black : BColor.White, bitmap.GetPixel(x, y));
+            }
+        }
+
+        static bool IsIn(PointF[] polygon, float x, float y) => polygon.Zip([.. polygon.Skip(1), polygon[0]]).Count(side =>
+            (side.First.Y > y) != (side.Second.Y > y)
+            && x < ((side.First.X - side.Second.X) * (y - side.Second.Y) / (side.First.Y - side.Second.Y)) + side.Second.X) % 2 != 0;
+    }
+
     private static BBitmap Blank()
     {
         var bitmap = new BBitmap(Size, Size);
