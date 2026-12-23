@@ -100,7 +100,8 @@ internal sealed partial class PaintPlan
 
     /// <summary>A box that clips what overflows it, and the next one around that clips the same content.</summary>
     /// <param name="shape">Where it shows its content, in the coordinates of the box.</param>
-    internal sealed class Clip(Fragment box, RoundBox shape, Clip? outer)
+    /// <param name="mover">What moves the box when the page is scrolled.</param>
+    internal sealed class Clip(Fragment box, RoundBox shape, Clip? outer, Mover? mover)
     {
         private readonly int _depth = (outer?._depth ?? 0) + 1;
 
@@ -109,6 +110,8 @@ internal sealed partial class PaintPlan
         public RoundBox Shape { get; } = shape;
 
         public Clip? Outer { get; } = outer;
+
+        public Mover? Mover { get; } = mover;
 
         /// <summary>The innermost clip that two contents share.</summary>
         public static Clip? Common(Clip? one, Clip? other)
