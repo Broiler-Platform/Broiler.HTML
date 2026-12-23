@@ -165,7 +165,7 @@ internal sealed class DomUtils
     /// <param name="before">Of the words looked at so far, the closest one that has the location in the space after it.</param>
     private static CssRect? GetCssBoxWord(CssBox? box, PointF location, ref CssRect? before)
     {
-        if (box == null)
+        if (box is null or PlaceholderBox)
             return null;
 
         if (box.LineBoxes.Count > 0)
@@ -489,7 +489,7 @@ internal sealed class DomUtils
 
     private static void WriteHtml(StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen, Dictionary<CssBox, bool>? selectedBoxes, CssBox? selectionRoot)
     {
-        if (box.HtmlTag != null && selectedBoxes != null && !selectedBoxes.ContainsKey(box))
+        if (box is PlaceholderBox || (box.HtmlTag != null && selectedBoxes != null && !selectedBoxes.ContainsKey(box)))
             return;
 
         if (box.HtmlTag != null)

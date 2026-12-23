@@ -10,6 +10,7 @@ using Broiler.Media.Image;
 using Broiler.Graphics.Color;
 using Broiler.Graphics.Imaging;
 using Broiler.CSS;
+using Broiler.CSS.Dom;
 using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Image;
@@ -318,6 +319,10 @@ public static class HtmlRender
 
             if (dw > 0 && dh > 0 && fitsAllocation)
             {
+                // A frame in a printed page is printed too, and its media queries are about its own size. The scope of an
+                // embedded document leaves the page, and with it the paper.
+                bool isPrinted = CssPagedMedia.Active;
+
                 // CSS Color Adjust §2.4: whether this frame's canvas is opaque is decided against
                 // *this element's* used colour scheme, not the containing document's — an <iframe>
                 // may carry its own `color-scheme`, and WPT
@@ -325,6 +330,7 @@ public static class HtmlRender
                 // that distinction. Scoped to this frame's render, so sibling and nested frames
                 // each compare against their own embedding element.
                 using var embedded = Broiler.Layout.Engine.EmbeddedCanvas.Pin(fragment.Style.ColorScheme);
+                using var printed = isPrinted ? CssPagedMedia.Pin(dw, dh) : null;
                 using var sub = RenderToImageCore(
                     fragment.EmbeddedDocumentHtml, dw, dh,
                     backgroundColor: null,          // resolve the embedded document's own canvas background
