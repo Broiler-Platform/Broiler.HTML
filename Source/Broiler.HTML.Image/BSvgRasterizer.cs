@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Text;
 
 namespace Broiler.HTML.Image;
@@ -15,23 +16,9 @@ public static class BSvgRasterizer
     {
         ArgumentNullException.ThrowIfNull(data);
 
-        if (data.Length < 4)
-            return false;
-
-        int offset = 0;
-        if (data.Length >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF)
-            offset = 3;
-
-        while (offset < data.Length && (data[offset] == ' ' || data[offset] == '\t' ||
-               data[offset] == '\r' || data[offset] == '\n'))
-            offset++;
-
-        if (offset >= data.Length)
-            return false;
-
-        int scanLength = Math.Min(data.Length, offset + 1024);
-        var header = Encoding.UTF8.GetString(data, offset, scanLength - offset);
-
+        // Its first bytes may say in which way its letters are written.
+        using var beginning = new StreamReader(new MemoryStream(data, 0, Math.Min(data.Length, 4096)), Encoding.UTF8);
+        string header = beginning.ReadToEnd();
         int index = 0;
         while (index < header.Length)
         {
@@ -63,6 +50,10 @@ public static class BSvgRasterizer
 
             if (StartsWith(header, index, "<!DOCTYPE"))
             {
+                // This names the kind of the file. Behind it, parts of its text may be named, for several pages.
+                if (header.AsSpan(index + "<!DOCTYPE".Length).TrimStart().StartsWith("svg", StringComparison.OrdinalIgnoreCase))
+                    return true;
+
                 int end = header.IndexOf('>', index);
                 if (end < 0)
                     return false;
@@ -80,17 +71,15 @@ public static class BSvgRasterizer
     private static bool StartsWith(string source, int index, string value) =>
         source.AsSpan(index).StartsWith(value, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Whether an <c>svg</c> element begins there, whose name may have a prefix.</summary>
     private static bool StartsWithSvgElement(string source, int index)
     {
-        if (!StartsWith(source, index, "<svg"))
+        if (source[index] != '<')
             return false;
 
-        int nextIndex = index + 4;
-        if (nextIndex >= source.Length)
-            return true;
-
-        char next = source[nextIndex];
-        return char.IsWhiteSpace(next) || next is '>' or '/';
+        int end = source.AsSpan(index).IndexOfAny(" \t\r\n/>");
+        var name = end < 0 ? source.AsSpan(index + 1) : source.AsSpan(index + 1, end - 1);
+        return name[(name.IndexOf(':') + 1)..].Equals("svg", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
