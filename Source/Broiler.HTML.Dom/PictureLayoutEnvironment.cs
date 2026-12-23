@@ -76,14 +76,15 @@ internal sealed partial class PictureLayoutEnvironment(IHtmlContainerInt contain
     }
 
     /// <summary>Whether the picture gets wider with the box that it is placed in, while nobody knows how wide that is.</summary>
-    private bool GoesByUnknownWidth()
-    {
-        if (picture.Position != CssConstants.Absolute)
-            return false;
-
-        double around = picture.PercentageSizeBasisWidth();
-        return around >= NoWidth && WidthIn(around) > WidthIn(NoWidth);
-    }
+    /// <remarks>
+    /// The box is as wide as the page then, or it has shrunk to nothing already, as it does around floats alone. Layout gives a
+    /// picture that stretches its natural width in such a box.
+    /// </remarks>
+    private bool GoesByUnknownWidth() =>
+        picture.Position == CssConstants.Absolute
+        && ViewportSize.Width >= NoWidth
+        && picture.PercentageSizeBasisWidth() is >= NoWidth or <= 0
+        && WidthIn(2 * NoWidth) > WidthIn(NoWidth);
 
     /// <summary>How wide its style makes the picture in a box of this width. It is 0 if the style leaves that to the picture.</summary>
     private double WidthIn(double around)

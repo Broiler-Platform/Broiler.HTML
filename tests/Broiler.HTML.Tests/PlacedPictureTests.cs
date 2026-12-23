@@ -97,6 +97,14 @@ public sealed class PlacedPictureTests
         Assert.Equal(text, ImageOf(page.Replace("PICTURE", Picture("left:0;top:0;width:100%;height:20px"))).Width);
     }
 
+    /// <summary>One that stretches is as wide as one with 100%, also in a box with nothing but a float in it.</summary>
+    [Theory]
+    [InlineData("width:100%;height:40px")]
+    [InlineData("width:stretch;height:40px")]
+    [InlineData("width:-webkit-fill-available;height:50%")]
+    public void A_Float_Is_Content_As_Well(string style) =>
+        Assert.Equal(60, ImageOf($"<div style=\"position:relative\"><a href=\"#\">{Picture("left:0;top:0;" + style)}</a><div style=\"float:left\">{Content}</div></div>").Width);
+
     /// <summary>All of the picture shows, as wide as the page is in the end, also if it is placed in the window.</summary>
     [Theory]
     [InlineData("position:relative", 0)]
@@ -158,7 +166,10 @@ public sealed class PlacedPictureTests
         Assert.Equal(expected.ActualSize, actual.ActualSize);
     }
 
-    /// <summary>Where the width around the picture is known, a percentage of it is a width, and the picture may reach out of its box.</summary>
+    /// <summary>
+    /// Where the width around the picture is known, a percentage of it is a width. The picture may reach out of its box, and
+    /// everything else on the page gets as wide.
+    /// </summary>
     [Theory]
     [InlineData("width:300px", "left:0;width:100%", 300)]
     [InlineData("width:300px", "left:10px;width:100%", 310)]
@@ -166,8 +177,23 @@ public sealed class PlacedPictureTests
     [InlineData("max-width:300px", "left:10px;width:100%", 310)]
     [InlineData("display:inline-block", "left:10px;width:100%", 70)]
     [InlineData("float:left", "left:0;width:200%", 120)]
-    public void A_Part_Of_A_Known_Width_Counts(string box, string style, int width) =>
-        Assert.Equal(width, ImageOf($"<div style=\"position:relative;{box}\">{Picture($"top:0;height:40px;{style}")}{Content}</div>").Width);
+    public void A_Part_Of_A_Known_Width_Counts(string box, string style, int width)
+    {
+        using var container = LaidOut(
+            $"<div id=t style=\"height:9px\"></div><div style=\"position:relative;{box}\">{Picture($"top:0;height:40px;{style}")}{Content}</div>");
+
+        Assert.Equal(width, container.ActualSize.Width);
+        Assert.Equal(new RectangleF(0, 0, width, 9), container.GetElementRectangle("t"));
+    }
+
+    /// <summary>The page goes on as far as the picture, however wide layout makes one that stretches in a box with a width of 0.</summary>
+    [Fact]
+    public void A_Picture_In_A_Box_Without_A_Width_Is_Not_Cut_Off()
+    {
+        using var container = LaidOut($"<div style=\"position:relative;float:left;width:0\">{Picture("left:0;top:0;width:stretch;height:40px")}{Content}</div>");
+
+        Assert.Equal(Math.Max(60, container.GetElementRectangle("p")!.Value.Right), container.ActualSize.Width);
+    }
 
     /// <summary>A picture in the flow makes the page as wide as it is, and the one that is placed gets as wide as that.</summary>
     [Theory]
