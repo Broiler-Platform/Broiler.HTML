@@ -41,8 +41,9 @@ internal sealed partial class ApplicableSheets(CssBox document, SizeF viewport)
     /// <summary>Whether the sheet of <paramref name="owner"/> applies, provided that it is not <c>disabled</c>.</summary>
     public bool Contains(HtmlTag owner)
     {
-        // Sheets with the same title are a set, and one set applies at a time. A sheet without a title is in none and always
-        // applies, except for an alternate. HTML demands a title of these, and browsers leave out one that has none.
+        // Sheets with the same title are a set, and one set applies at a time (CSSOM, CSS Style Sheet Collections). A sheet
+        // without a title is in none and always applies. An alternate has to have one by HTML. CSSOM would have it apply without,
+        // but to Chromium and the web platform tests (html/semantics/document-metadata/styling/LinkStyle.html) it is no sheet then.
         var title = OnceLoaded(owner, "title");
         if (title.Length == 0 ? IsAlternate(owner) : !IsInChosenSet(title))
             return false;
@@ -69,6 +70,7 @@ internal sealed partial class ApplicableSheets(CssBox document, SizeF viewport)
     /// The set that applies unless a script chooses another: that of the first sheet with a title that is no alternate, whatever
     /// media it is for, or what a <c>&lt;meta http-equiv="default-style"&gt;</c> in front of it says. Null if there is none.
     /// </summary>
+    /// <remarks>By HTML, such a <c>&lt;meta&gt;</c> counts behind that sheet as well. In Chromium it does not.</remarks>
     private string? FindPreferredSet(CssBox parent)
     {
         foreach (var box in parent.Boxes)
