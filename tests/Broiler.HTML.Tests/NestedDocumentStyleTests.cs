@@ -46,6 +46,17 @@ public sealed class NestedDocumentStyleTests
         Assert.NotEqual(Blue, Paragraph(tree, "inner-marker").Style.ActualColor);
     }
 
+    /// <summary>Nor does it inherit the colour of the parent's text: a white page in a frame of a dark one had white text.</summary>
+    [Theory]
+    [InlineData("<style>body { color: rgb(0, 0, 255) }</style>")]
+    [InlineData("<style>iframe { color: rgb(0, 0, 255) }</style>")]
+    public void The_Parents_Text_Colour_Is_Not_For_A_Content_Document(string style)
+    {
+        var tree = LayoutWithContentDocument(style, string.Empty);
+
+        Assert.Equal(BColor.FromArgb(255, 0, 0, 0), Paragraph(tree, "inner-marker").Style.ActualColor);
+    }
+
     /// <summary>A legacy in-tree sub-document (rooted at <c>#subdoc-root</c>) is scoped the same way.</summary>
     [Fact]
     public void An_In_Tree_Sub_Documents_Sheet_Stays_In_The_Sub_Document()

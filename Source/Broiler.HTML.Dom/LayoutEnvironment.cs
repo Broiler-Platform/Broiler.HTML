@@ -46,6 +46,9 @@ internal sealed class HtmlLayoutEnvironment(IHtmlContainerInt container) : ILayo
     public void MeasureText(ILayoutFont font, string text, double maxWidth, out int charFit, out double charFitWidth)
         => Graphics.MeasureString(text, (BFont)font, maxWidth, out charFit, out charFitWidth);
 
+    public RectangleF MeasureInk(ILayoutFont font, string text) =>
+        Graphics is ITextInkMeasurer measurer ? measurer.MeasureInk(text, (BFont)font) : RectangleF.Empty;
+
     public double GetWhitespaceWidth(ILayoutFont font) => ((BFont)font).GetWhitespaceWidth(Graphics);
 
     public ImageIntrinsics GetImageIntrinsics(object imageHandle)

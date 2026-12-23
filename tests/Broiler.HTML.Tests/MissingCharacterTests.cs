@@ -84,21 +84,18 @@ public sealed class MissingCharacterTests : IDisposable
         }
     }
 
-    /// <summary>
-    /// In a vertical writing mode an image shows each character turned to the right, whatever font it is from. The
-    /// characters of a word are spaced evenly there, so only equal ones make the same line.
-    /// </summary>
+    /// <summary>In a vertical line, an image shows the characters turned to the right that lie on their side, whatever font they are from.</summary>
     [Theory]
     [InlineData("XX")]
-    [InlineData("éé")]
+    [InlineData("éX")]
     [InlineData("→→")]
     [InlineData("中中")]
-    [InlineData("س")]
+    [InlineData("سلام")]
     public void A_Turned_Character_Is_The_Same_Character(string text)
     {
         RectangleF place = Open(text);
         double[] columns = Ink(PaintImage().GetPixel)[(int)place.Left..];
-        RectangleF turned = Open(text, "writing-mode:vertical-rl");
+        RectangleF turned = Open(text, "writing-mode:vertical-rl;text-orientation:sideways");
         BBitmap image = PaintImage();
         double[] rows = Ink((y, x) => x < Width && y < Height ? image.GetPixel(x, y) : BColor.White)[(int)turned.Top..];
 
