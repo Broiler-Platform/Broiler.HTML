@@ -103,9 +103,9 @@ public sealed class MovedBoxTests
     public void A_Dialog_As_Large_As_The_Window_Makes_No_Image_Larger(string dialog)
     {
         using var image = HtmlRender.RenderToImageAutoSizedWithStyleSet(
-            $"<!DOCTYPE html><body style=\"margin:0\"><div style=\"width:60px;height:20px\"></div><div style=\"{dialog}\"><p>Dialog</p></div>", maxWidth: 800);
+            $"<!DOCTYPE html><body style=\"margin:0\"><div style=\"width:60px;height:90px\"></div><div style=\"{dialog}\"><p>Dialog</p></div>", maxWidth: 800);
 
-        Assert.Equal((60, 20), (image.Width, image.Height));
+        Assert.Equal((60, 90), (image.Width, image.Height));
     }
 
     /// <summary>
