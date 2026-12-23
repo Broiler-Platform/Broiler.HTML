@@ -240,16 +240,56 @@ public sealed class OverflowTests
     [InlineData("overflow-y:clip")]
     [InlineData("overflow:hidden", "contents")]
     [InlineData("overflow:hidden", null, "inline-grid")]
+    [InlineData("overflow:hidden", null, "grid", "grid-auto-flow:column;grid-auto-columns:80px")]
     [InlineData("")]
-    public void Cards_In_A_Grid_Stay_Side_By_Side(string declarations, string? around = null, string display = "grid")
+    public void Cards_In_A_Grid_Stay_Side_By_Side(string declarations, string? around = null, string display = "grid", string columns = "grid-template-columns:repeat(2,80px)")
     {
         string card = $"<div id=\"a\" style=\"{declarations}\"><div style=\"height:70px\"></div></div>";
-        string body = $"<div style=\"display:{display};vertical-align:top;grid-template-columns:repeat(2,80px);gap:10px\">"
+        string body = $"<div style=\"display:{display};vertical-align:top;{columns};gap:10px\">"
             + (around is null ? card : $"<div style=\"display:{around}\">{card}</div>")
             + $"<div id=\"b\" style=\"{declarations}\"><div style=\"height:40px\"></div></div></div>";
 
         Assert.Equal(new RectangleF(0, 0, 80, 70), PlaceIn(body, "a"));
         Assert.Equal(new RectangleF(90, 0, 80, 70), PlaceIn(body, "b"));
+    }
+
+    /// <summary>Cards below each other, in a grid without columns, keep their gaps and rows. Layout ignored both.</summary>
+    [Theory]
+    [InlineData("gap:10px", "", 30, 30, 70)]
+    [InlineData("gap:10px", "width:100%", 30, 30, 70)]
+    [InlineData("gap:10px;grid-auto-flow:row", "grid-column:auto", 30, 30, 70)]
+    [InlineData("grid-template-rows:30px auto 40px", "", 30, 30, 60)]
+    [InlineData("gap:10px;height:150px;grid-template-rows:auto 1fr auto", "", 30, 90, 130)]
+    public void Cards_Below_Each_Other_Keep_Their_Gaps(string grid, string card, float top, float height, float next)
+    {
+        string body = $"<div style=\"display:grid;width:200px;{grid}\"><div style=\"height:20px\"></div><b style=\"position:absolute;width:50%\"></b>"
+            + $"<div id=\"a\" style=\"overflow:hidden;{card}\"><div style=\"height:30px\"></div></div><div id=\"b\" style=\"height:20px\"></div></div>";
+
+        Assert.Equal(new RectangleF(0, top, 200, height), PlaceIn(body, "a"));
+        Assert.Equal(new RectangleF(0, next, 200, 20), PlaceIn(body, "b"));
+    }
+
+    /// <summary>
+    /// The text of a pane that scrolls wraps in any grid without columns, and a table in it that is too wide does not make it wider.
+    /// </summary>
+    [Theory]
+    [InlineData("grid-template-rows:auto 1fr auto;height:90px")]
+    [InlineData("gap:10px")]
+    [InlineData("justify-content:center")]
+    [InlineData("grid-auto-flow:column")]
+    [InlineData("grid-auto-columns:60px;display:inline-grid;vertical-align:top", "", 60, 160)]
+    [InlineData("", "width:50%", 100, 80)]
+    [InlineData("", "grid-column:2")]
+    public void The_Text_Of_A_Pane_Wraps(string grid, string pane = "", float width = 200, float height = 40)
+    {
+        string text = string.Concat(Enumerable.Repeat("<i style=\"display:inline-block;vertical-align:top;width:45px;height:20px\"></i> ", 8));
+
+        Assert.Equal(new SizeF(width, height), PaneWith(text).Size);
+        Assert.Equal(width, PaneWith("<div style=\"width:300px;height:20px\"></div>").Width);
+        Assert.Equal(width, PaneWith("<div style=\"width:30px;height:20px\"></div>").Width);
+
+        RectangleF PaneWith(string content) => PlaceIn(
+            $"<div style=\"width:200px;font-size:0\"><div style=\"display:grid;{grid}\"><div style=\"height:20px\"></div><div id=\"a\" style=\"overflow:auto;{pane}\">{content}</div></div></div>", "a");
     }
 
     /// <summary>Layout is not told of it, but whoever reads what has been laid out is.</summary>

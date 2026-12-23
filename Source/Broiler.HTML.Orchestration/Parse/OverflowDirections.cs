@@ -121,13 +121,37 @@ internal static class OverflowDirections
 
         void AddGridItemsIn(CssBox box)
         {
-            foreach (var child in box.Boxes)
+            if (box.Display is "grid" or "inline-grid")
             {
-                if (child.Overflow != Visible && ContainerOf(child)?.Display is "grid" or "inline-grid")
-                    items.Add((child, child.Overflow));
-                AddGridItemsIn(child);
+                var inside = box.Boxes.FindAll(static child => child.Display != "none" && child.Position is not ("absolute" or "fixed"));
+                var clipping = inside.FindAll(static item => item.Overflow != Visible);
+                if (clipping.Count > 0 && SettleColumns(box, inside))
+                    items.AddRange(clipping.Select(static item => (item, item.Overflow)));
             }
+
+            foreach (var child in box.Boxes)
+                AddGridItemsIn(child);
         }
+    }
+
+    /// <summary>
+    /// Sees to it that layout knows how wide the columns of a grid are, and says whether it does. It makes an automatic one as wide
+    /// as the longest line in it, so that text does not wrap. If that is the only one, it takes all of the grid.
+    /// </summary>
+    private static bool SettleColumns(CssBox grid, List<CssBox> items)
+    {
+        if (grid.GridTemplateColumns is not (null or "" or "none") || grid.GridAutoColumns is not (null or "" or "auto"))
+            return true;
+
+        // What a percentage of the width of a column is, layout does not know either.
+        if (grid.GridAutoFlow?.Contains("column", StringComparison.OrdinalIgnoreCase) == true
+            || items.Exists(static item => item.GridColumn is not (null or "" or "auto") || (item.Width?.Contains('%') == true && item.Width != "100%")))
+        {
+            return false;
+        }
+
+        grid.GridTemplateColumns = "minmax(0, 1fr)";
+        return true;
     }
 
     private static bool IsElement(CssBox box, string name) => box.HtmlTag?.Name.Equals(name, StringComparison.OrdinalIgnoreCase) == true;
