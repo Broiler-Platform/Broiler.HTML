@@ -184,8 +184,8 @@ internal sealed class LayoutTreeBuilder
             // block-level box it is.
             Broiler.Layout.Engine.AnonymousTableBoxes.Generate(root, baseUrl);
 
-            bool followingBlock = true;
-            CorrectLineBreaksBlocks(root, ref followingBlock);
+            bool isLineEmpty = true;
+            CorrectLineBreaksBlocks(root, ref isLineEmpty);
             CorrectInlineBoxesParent(root, baseUrl);
             CorrectBlockInsideInline(root, baseUrl);
             CorrectInlineBoxesParent(root, baseUrl);
@@ -2034,88 +2034,53 @@ internal sealed class LayoutTreeBuilder
         }
     }
 
-    /// <summary>The height of a <c>&lt;br&gt;</c> that makes an empty line. Layout makes a line's height of it.</summary>
-    internal const string EmptyLineHeight = ".95em";
-
-    private static void CorrectLineBreaksBlocks(CssBox box, ref bool followingBlock)
+    /// <summary>
+    /// Makes line breaks blocks, which part the lines around them. One that has nothing before it on its line makes an empty line,
+    /// and layout gives it the height of one by the mark that it gets here.
+    /// </summary>
+    /// <param name="isLineEmpty">Whether nothing stands on the line that the box begins on, and then on the one it ends on.</param>
+    private static void CorrectLineBreaksBlocks(CssBox box, ref bool isLineEmpty)
     {
-        followingBlock = followingBlock || box.IsBlock;
-
-        // The <br> scan below recomputes followingBlock from the siblings that
-        // precede each <br>, but a <br> at index 0 has no preceding sibling, so
-        // it must fall back to this box's content-start context — a <br> at the
-        // very start of a block generates a full empty line. Capture that value
-        // now, before the recursive child walk mutates followingBlock to the
-        // trailing-content state (which otherwise leaks in and suppresses the
-        // empty line of a *leading* <br>, collapsing consecutive <br><br> to a
-        // single line advance).
-        bool entryFollowingBlock = followingBlock;
-
         foreach (var childBox in box.Boxes)
         {
-            // CSS2.1 §9.6: Out-of-flow positioned elements do not participate
-            // in the in-flow block/inline sequence that governs <br> heights.
-            // Process their subtrees with an isolated state so a block-level
-            // absolutely-positioned element does not make a following <br>
-            // generate a spurious empty line.
-            if (childBox.Position is CssConstants.Absolute or CssConstants.Fixed)
-            {
-                bool isolated = false;
-                CorrectLineBreaksBlocks(childBox, ref isolated);
+            if (childBox.Display == CssConstants.None)
                 continue;
-            }
 
-            CorrectLineBreaksBlocks(childBox, ref followingBlock);
-            // CSS2.1 §9.2.1/§10.8: An atomic inline-level box (inline-block,
-            // inline-flex, inline-grid) is *inline* content even though it
-            // carries no text words — it sits on the current line, so a
-            // following <br> merely ends that line rather than producing a
-            // spurious empty line.  Treat it like text (clears followingBlock)
-            // so it is not mistaken for block-level content below.
-            followingBlock = !IsAtomicInlineLevel(childBox)
-                && childBox.Words.Count == 0
-                && (followingBlock || childBox.IsBlock);
-        }
-
-        // Measured again from the block's content-start context, since the value the child walk
-        // left behind misclassifies a leading <br>. One pass settles every <br>: all that precedes
-        // it, earlier <br>s included, is final by the time the pass reaches it.
-        followingBlock = entryFollowingBlock;
-        foreach (var childBox in box.Boxes)
-        {
             if (childBox.IsBrElement)
             {
                 childBox.Display = CssConstants.Block;
-                if (followingBlock)
-                    childBox.Height = EmptyLineHeight; // TODO:a check the height to min-height when it is supported
+                if (isLineEmpty)
+                    childBox.Height = ".95em"; // TODO:a check the height to min-height when it is supported
+                isLineEmpty = true;
+                continue;
             }
 
-            if (childBox.Position is CssConstants.Absolute or CssConstants.Fixed)
+            // What is out of the flow is on no line around it, and all that stands on one like a letter has lines of its own.
+            bool isOutOfFlow = childBox.Float != CssConstants.None || childBox.Position is CssConstants.Absolute or CssConstants.Fixed;
+            bool isLetter = childBox.Words.Count > 0 || IsAtomicInlineLevel(childBox);
+            if (isOutOfFlow || isLetter || !childBox.IsInline)
             {
-                // Out-of-flow: transparent to the in-flow block/inline run.
+                bool isOwnLineEmpty = true;
+                CorrectLineBreaksBlocks(childBox, ref isOwnLineEmpty);
+                if (!isOutOfFlow)
+                    isLineEmpty = !isLetter;
             }
-            else if (childBox.Words.Count > 0 || IsAtomicInlineLevel(childBox))
+            else
             {
-                followingBlock = false;
-            }
-            else if (childBox.IsBlock)
-            {
-                followingBlock = true;
+                CorrectLineBreaksBlocks(childBox, ref isLineEmpty);
             }
         }
     }
 
     /// <summary>
     /// Returns whether <paramref name="box"/> is an atomic inline-level box
-    /// (<c>inline-block</c>, <c>inline-flex</c>, or <c>inline-grid</c>).  Such a
+    /// (<c>inline-block</c>, <c>inline-flex</c>, <c>inline-grid</c> or <c>inline-table</c>).  Such a
     /// box participates in the inline formatting context — it occupies the
     /// current line — so for <c>&lt;br&gt;</c> empty-line accounting it counts
     /// as inline content, not as a preceding block.
     /// </summary>
     private static bool IsAtomicInlineLevel(CssBox box)
-        => box.Display == CssConstants.InlineBlock
-           || box.Display == "inline-flex"
-           || box.Display == "inline-grid";
+        => box.Display is CssConstants.InlineBlock or "inline-flex" or "inline-grid" or "inline-table";
 
     private static void CorrectBlockInsideInline(CssBox box, Uri baseUrl)
     {

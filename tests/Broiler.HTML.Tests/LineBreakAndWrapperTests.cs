@@ -30,6 +30,22 @@ public sealed class LineBreakAndWrapperTests
     [InlineData("a<span style=\"position:absolute\">x</span><br>b", 1)]
     [InlineData("<div style=\"position:absolute\">x</div>a<br><br>b", 2)]
     [InlineData("<span style=\"display:inline-block;width:9px;height:9px\"></span><br>b", 1)]
+    // After an inline box it matters what is at the end of that.
+    [InlineData("<i>a</i><br>b", 1)]
+    [InlineData("<i>a<br>c</i><br>b", 2)]
+    [InlineData("<i><br>a</i><br>b", 2)]
+    [InlineData("<i><br>a</i><br><br>b", 3)]
+    [InlineData("<i>a<br></i><br>b", 2)]
+    [InlineData("<i><br></i><u>a</u><br>b", 2)]
+    [InlineData("a<br><i><br></i><i><u><br>c</u></i>b", 3)]
+    [InlineData("<i><div>d</div>a</i><br>b", 2)]
+    [InlineData("<i>a<div>d</div></i><br>b", 3)]
+    // What floats, or is not displayed, is on no line. A cell and a list item begin with an empty one.
+    [InlineData("<i style=\"float:right\">x</i><br>b", 1)]
+    [InlineData("a<br><i style=\"display:none\">x</i><br>b", 2)]
+    [InlineData("a<br style=\"display:none\"> b", 0)]
+    [InlineData("<ul style=\"margin:0\"><li>a<li><br>b</ul>", 2)]
+    [InlineData("<table style=\"border-spacing:0\"><tr><td style=\"padding:0\">a<td style=\"padding:0\"><br>b</table>", 1)]
     public void A_Line_Break_Ends_A_Line_Or_Makes_An_Empty_One(string body, int linesAbove)
     {
         var words = Words(body);
