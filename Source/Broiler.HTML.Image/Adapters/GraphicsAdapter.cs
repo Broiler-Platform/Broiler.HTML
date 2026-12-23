@@ -10,7 +10,7 @@ using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Image.Adapters;
 
-internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBoundsCullingSurface, IRadialGradientSurface, ITextFillSurface, IRoundBorderSurface, ITransformLayerSurface, ITextInkMeasurer
+internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBoundsCullingSurface, IRadialGradientSurface, ITextFillSurface, IRoundBorderSurface, IPixelSurface, ITransformLayerSurface, ITextInkMeasurer
 {
     private readonly Func<object> _canvasFactory;
     private readonly BCanvas? _rasterCanvas;
@@ -175,6 +175,8 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
             new SizeF((float)cornerSe, (float)cornerSeY),
             new SizeF((float)cornerSw, (float)cornerSwY)));
     }
+
+    public RectangleF ToPixels(RectangleF box) => _rasterCanvas?.MoveToPixels(box) ?? box;
 
     public bool CanFillRings => CanUseRaster;
 

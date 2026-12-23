@@ -26,36 +26,26 @@ internal sealed partial class BCanvas
             for (int y = fromY; y <= toY; y++)
             {
                 var line = SamplePlace.Of(y, place.Top, place.Height, flipY, part.Top, part.Height, source.Height);
-                if (line.IsOutside)
-                    continue;
-
                 ReadOnlySpan<uint> upper = source.GetRow(line.First, 0, source.Width - 1), lower = source.GetRow(line.Second, 0, source.Width - 1);
                 var row = RowAt(y, drawn.Left, drawn.Right, allVisible);
                 for (int x = drawn.Left; x <= drawn.Right; x++)
                 {
                     float shown = row[x];
                     var column = columns[x - drawn.Left];
-                    if (shown > 0f && !column.IsOutside)
+                    if (shown > 0f)
                         BlendPixel(target, x, y, Shown(Mix(upper[column.First], upper[column.Second], lower[column.First], lower[column.Second], column.Share, line.Share), shown));
                 }
             }
         });
     }
 
-    /// <summary>
-    /// The two pixels of a picture that a pixel lies between, across or down, and how much of the second it has. A pixel
-    /// outside the place of the picture has none.
-    /// </summary>
+    /// <summary>The two pixels of a picture that a pixel lies between, across or down, and how much of the second it has.</summary>
     private readonly record struct SamplePlace(int First, int Second, float Share)
     {
-        public bool IsOutside => First < 0;
-
         /// <param name="isMirrored">Whether the picture runs the other way, from the end of its place.</param>
         public static SamplePlace Of(int pixel, float start, float length, bool isMirrored, float partStart, float partLength, int size)
         {
             float along = ((pixel + 0.5f) - start) / length;
-            if (along < 0f || along >= 1f)
-                return new SamplePlace(-1, -1, 0f);
             if (isMirrored)
                 along = 1f - along;
 

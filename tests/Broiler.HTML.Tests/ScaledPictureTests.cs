@@ -59,7 +59,7 @@ public sealed class ScaledPictureTests
                     for (int column = 0; column < Width; column++)
                     {
                         float alongX = (column + 0.5f - x) / placeWidth, alongY = (row + 0.5f - y) / placeHeight;
-                        var expected = alongX is < 0f or >= 1f || alongY is < 0f or >= 1f
+                        var expected = alongX is <= 0f or > 1f || alongY is <= 0f or > 1f
                             ? BColor.Transparent
                             : Mix(picture, part.X + ((across < 0 ? 1f - alongX : alongX) * part.Width), part.Y + ((down < 0 ? 1f - alongY : alongY) * part.Height));
                         AssertClose(expected, actual.GetPixel(column, row));

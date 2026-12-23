@@ -386,20 +386,18 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         if (bounds.Width <= 0 || bounds.Height <= 0)
             return;
 
-        // P3.1/P3.2 audit: Use raw layout coordinates for border edges.
-        // The canvas transform contains the fractional scroll offset
-        // that maps integer layout positions to exact pixel boundaries.
-        // Rounding absolute coords was tested (Round, Floor, Ceiling
-        // on origin, inner edges, or all edges) and always regressed
-        // because it shifted borders by ~0.09 px in viewport space,
-        // creating new partial-coverage artifacts.  The existing
-        // rendering with anti-aliasing enabled produces the
-        // correct CSS 2.1 Appendix E paint order.
+        // Both edges lie on whole pixels. The surface knows where these are, as the canvas transform contains the fractional
+        // scroll offset. In a table with collapsed borders each cell has a half of one, and that may end within a pixel. Dashes
+        // and dots are moved one by one.
+        var inner = RectangleF.FromLTRB(
+            (float)(bounds.Left + widths.Left), (float)(bounds.Top + widths.Top), (float)(bounds.Right - widths.Right), (float)(bounds.Bottom - widths.Bottom));
+        if (g is IPixelSurface surface)
+            (bounds, inner) = (surface.ToPixels(bounds), surface.ToPixels(inner));
 
         // Fill corner rectangles to prevent anti-aliased seams along the diagonal edges where two
         // border trapezoids meet: the second one drawn blends its mitre over an already opaque
         // corner instead of over the page, which is what keeps the background out of the seam.
-        FillBorderCorners(g, item);
+        FillBorderCorners(g, item, bounds, inner);
 
         // The mitres are the only part of a border that is not axis-aligned, and filling them by
         // pixel centre steps them into a staircase. Anti-alias them — but only when every side that
@@ -414,7 +412,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         {
             if (item.TopStyle == "double")
             {
-                DrawDoubleBorderSide(g, item, Border.Top);
+                DrawDoubleBorderSide(g, item, bounds, Border.Top);
             }
             else if (UsesMitredTrapezoid(item.TopStyle))
             {
@@ -422,13 +420,13 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                 var pts = new PointF[4];
                 pts[0] = new PointF(bounds.Left, bounds.Top);
                 pts[1] = new PointF(bounds.Right, bounds.Top);
-                pts[2] = new PointF((float)(bounds.Right - widths.Right), (float)(bounds.Top + widths.Top));
-                pts[3] = new PointF((float)(bounds.Left + widths.Left), (float)(bounds.Top + widths.Top));
+                pts[2] = new PointF(inner.Right, inner.Top);
+                pts[3] = new PointF(inner.Left, inner.Top);
                 g.DrawPolygon(g.GetSolidBrush(item.TopColor), pts);
             }
             else
             {
-                DrawDashedSide(g, bounds with { Height = (float)widths.Top }, isHorizontal: true, item.TopColor, item.TopStyle, widths.Top);
+                DrawDashedSide(g, item.Bounds with { Height = (float)widths.Top }, isHorizontal: true, item.TopColor, item.TopStyle, widths.Top);
             }
         }
 
@@ -437,20 +435,20 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         {
             if (item.LeftStyle == "double")
             {
-                DrawDoubleBorderSide(g, item, Border.Left);
+                DrawDoubleBorderSide(g, item, bounds, Border.Left);
             }
             else if (UsesMitredTrapezoid(item.LeftStyle))
             {
                 var pts = new PointF[4];
                 pts[0] = new PointF(bounds.Left, bounds.Top);
-                pts[1] = new PointF((float)(bounds.Left + widths.Left), (float)(bounds.Top + widths.Top));
-                pts[2] = new PointF((float)(bounds.Left + widths.Left), (float)(bounds.Bottom - widths.Bottom));
+                pts[1] = new PointF(inner.Left, inner.Top);
+                pts[2] = new PointF(inner.Left, inner.Bottom);
                 pts[3] = new PointF(bounds.Left, bounds.Bottom);
                 g.DrawPolygon(g.GetSolidBrush(item.LeftColor), pts);
             }
             else
             {
-                DrawDashedSide(g, bounds with { Width = (float)widths.Left }, isHorizontal: false, item.LeftColor, item.LeftStyle, widths.Left);
+                DrawDashedSide(g, item.Bounds with { Width = (float)widths.Left }, isHorizontal: false, item.LeftColor, item.LeftStyle, widths.Left);
             }
         }
 
@@ -459,20 +457,20 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         {
             if (item.BottomStyle == "double")
             {
-                DrawDoubleBorderSide(g, item, Border.Bottom);
+                DrawDoubleBorderSide(g, item, bounds, Border.Bottom);
             }
             else if (UsesMitredTrapezoid(item.BottomStyle))
             {
                 var pts = new PointF[4];
-                pts[0] = new PointF((float)(bounds.Left + widths.Left), (float)(bounds.Bottom - widths.Bottom));
-                pts[1] = new PointF((float)(bounds.Right - widths.Right), (float)(bounds.Bottom - widths.Bottom));
+                pts[0] = new PointF(inner.Left, inner.Bottom);
+                pts[1] = new PointF(inner.Right, inner.Bottom);
                 pts[2] = new PointF(bounds.Right, bounds.Bottom);
                 pts[3] = new PointF(bounds.Left, bounds.Bottom);
                 g.DrawPolygon(g.GetSolidBrush(item.BottomColor), pts);
             }
             else
             {
-                var side = bounds with { Y = (float)(bounds.Bottom - widths.Bottom), Height = (float)widths.Bottom };
+                var side = item.Bounds with { Y = (float)(item.Bounds.Bottom - widths.Bottom), Height = (float)widths.Bottom };
                 DrawDashedSide(g, side, isHorizontal: true, item.BottomColor, item.BottomStyle, widths.Bottom);
             }
         }
@@ -482,20 +480,20 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         {
             if (item.RightStyle == "double")
             {
-                DrawDoubleBorderSide(g, item, Border.Right);
+                DrawDoubleBorderSide(g, item, bounds, Border.Right);
             }
             else if (UsesMitredTrapezoid(item.RightStyle))
             {
                 var pts = new PointF[4];
-                pts[0] = new PointF((float)(bounds.Right - widths.Right), (float)(bounds.Top + widths.Top));
+                pts[0] = new PointF(inner.Right, inner.Top);
                 pts[1] = new PointF(bounds.Right, bounds.Top);
                 pts[2] = new PointF(bounds.Right, bounds.Bottom);
-                pts[3] = new PointF((float)(bounds.Right - widths.Right), (float)(bounds.Bottom - widths.Bottom));
+                pts[3] = new PointF(inner.Right, inner.Bottom);
                 g.DrawPolygon(g.GetSolidBrush(item.RightColor), pts);
             }
             else
             {
-                var side = bounds with { X = (float)(bounds.Right - widths.Right), Width = (float)widths.Right };
+                var side = item.Bounds with { X = (float)(item.Bounds.Right - widths.Right), Width = (float)widths.Right };
                 DrawDashedSide(g, side, isHorizontal: false, item.RightColor, item.RightStyle, widths.Right);
             }
         }
@@ -506,9 +504,8 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
     /// This prevents visible anti-aliased seams along the diagonal edge where the
     /// two border trapezoids meet, which would otherwise let the background bleed through.
     /// </summary>
-    private static void FillBorderCorners(BGraphics g, DrawBorderItem item)
+    private static void FillBorderCorners(BGraphics g, DrawBorderItem item, RectangleF bounds, RectangleF inner)
     {
-        var bounds = item.Bounds;
         var widths = item.Widths;
 
         // Only fill opaque corners. Semi-transparent borders (alpha < 255)
@@ -527,23 +524,22 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
 
         // Top-left corner: top is drawn before left.
         if (hasTop && hasLeft)
-            g.DrawRectangle(g.GetSolidBrush(item.TopColor),
-                bounds.Left, bounds.Top, widths.Left, widths.Top);
+            FillCorner(item.TopColor, bounds.Left, bounds.Top, inner.Left, inner.Top);
 
         // Top-right corner: top is drawn before right.
         if (hasTop && hasRight)
-            g.DrawRectangle(g.GetSolidBrush(item.TopColor),
-                bounds.Right - widths.Right, bounds.Top, widths.Right, widths.Top);
+            FillCorner(item.TopColor, inner.Right, bounds.Top, bounds.Right, inner.Top);
 
         // Bottom-left corner: left is drawn before bottom.
         if (hasBottom && hasLeft)
-            g.DrawRectangle(g.GetSolidBrush(item.LeftColor),
-                bounds.Left, bounds.Bottom - widths.Bottom, widths.Left, widths.Bottom);
+            FillCorner(item.LeftColor, bounds.Left, inner.Bottom, inner.Left, bounds.Bottom);
 
         // Bottom-right corner: bottom is drawn before right.
         if (hasBottom && hasRight)
-            g.DrawRectangle(g.GetSolidBrush(item.BottomColor),
-                bounds.Right - widths.Right, bounds.Bottom - widths.Bottom, widths.Right, widths.Bottom);
+            FillCorner(item.BottomColor, inner.Right, inner.Bottom, bounds.Right, bounds.Bottom);
+
+        void FillCorner(BColor color, float left, float top, float right, float bottom) =>
+            g.DrawRectangle(g.GetSolidBrush(color), left, top, right - left, bottom - top);
     }
 
     /// <summary>
@@ -578,16 +574,8 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         || string.Equals(style, "groove", StringComparison.OrdinalIgnoreCase)
         || string.Equals(style, "ridge", StringComparison.OrdinalIgnoreCase);
 
-    private static void DrawDoubleBorderSide(BGraphics g, DrawBorderItem item, Border side)
+    private static void DrawDoubleBorderSide(BGraphics g, DrawBorderItem item, RectangleF bounds, Border side)
     {
-        // Snap border bounds to integer pixel coordinates so that fractional
-        // layout positions do not cause sub-pixel coverage that adds an extra
-        // pixel to each stripe (e.g. 9+8+9=26px instead of 8+9+8=25px).
-        var bounds = new RectangleF(
-            (float)Math.Round(item.Bounds.X),
-            (float)Math.Round(item.Bounds.Y),
-            (float)Math.Round(item.Bounds.Right) - (float)Math.Round(item.Bounds.X),
-            (float)Math.Round(item.Bounds.Bottom) - (float)Math.Round(item.Bounds.Y));
         var widths = item.Widths;
         float topLine = DoubleLine(widths.Top);
         float rightLine = DoubleLine(widths.Right);

@@ -10,13 +10,9 @@ internal sealed partial class BCanvas
 {
     public void PushClip(RoundBox box) => AddClip(ClipOperation.Include(ToPixels(box)));
 
-    /// <summary>
-    /// A box on the surface. Its edges come to lie between two pixels, so that a pixel is in it or not by its centre, as
-    /// with any rectangle. Only the corners are smooth. Browsers round a place in the middle of a pixel up.
-    /// </summary>
+    /// <summary>A box on the surface, with its edges between two pixels like those of any rectangle. Only the corners are smooth.</summary>
     private RoundBox ToPixels(RoundBox box)
     {
-        var rect = Translate(box.Rect);
         float sx = MathF.Abs(_scaleX), sy = MathF.Abs(_scaleY);
         var (topLeft, topRight, bottomRight, bottomLeft) = (Scaled(box.TopLeft), Scaled(box.TopRight), Scaled(box.BottomRight), Scaled(box.BottomLeft));
 
@@ -26,13 +22,9 @@ internal sealed partial class BCanvas
         if (FlipY)
             (topLeft, topRight, bottomRight, bottomLeft) = (bottomLeft, bottomRight, topRight, topLeft);
 
-        return new RoundBox(
-            RectangleF.FromLTRB(Edge(rect.Left), Edge(rect.Top), Edge(rect.Right), Edge(rect.Bottom)),
-            topLeft, topRight, bottomRight, bottomLeft);
+        return new RoundBox(ToPixels(box.Rect), topLeft, topRight, bottomRight, bottomLeft);
 
         SizeF Scaled(SizeF radii) => new(radii.Width * sx, radii.Height * sy);
-
-        static float Edge(float position) => MathF.Floor(position + 0.5f);
     }
 
     /// <inheritdoc cref="IRoundBorderSurface.FillRing"/>
@@ -53,7 +45,7 @@ internal sealed partial class BCanvas
         if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
             return;
 
-        var colors = new RingColors(ToPixels(new RoundBox(border.Outer)).Rect, ToPixels(new RoundBox(border.Inner)).Rect, border, FlipX, FlipY);
+        var colors = new RingColors(ToPixels(border.Outer), ToPixels(border.Inner), border, FlipX, FlipY);
         var middle = outside.Inset((hole.Left - box.Left) / 2, (hole.Top - box.Top) / 2, (box.Right - hole.Right) / 2, (box.Bottom - hole.Bottom) / 2);
         var pattern = dashes is { } style ? new DashedOutline(middle, style.Width, style.IsDotted, MathF.Sqrt(MathF.Abs(_scaleX * _scaleY))) : null;
 

@@ -1,0 +1,10 @@
+using System.Drawing;
+
+namespace Broiler.HTML.Orchestration.IR;
+
+/// <summary>A surface that knows where its pixels are, whatever moves and scales what is drawn on it.</summary>
+internal interface IPixelSurface
+{
+    /// <summary>Moves a box to the pixels that it is painted on (<see cref="WholePixels"/>).</summary>
+    RectangleF ToPixels(RectangleF box);
+}

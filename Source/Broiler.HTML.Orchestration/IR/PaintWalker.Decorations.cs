@@ -462,7 +462,7 @@ internal static partial class PaintWalker
         foreach (var part in PartsOf(fragment))
         {
             var edge = ShapeOf(fragment, part).Inset(fragment.Border).Inset(fragment.Padding);
-            var place = edge.Rect with { X = MathF.Floor(edge.Rect.X), Y = MathF.Floor(edge.Rect.Y) };
+            var place = WholePixels.Of(edge.Rect);
             yield return isCut ? new RoundBox(place) : edge with { Rect = place };
         }
     }

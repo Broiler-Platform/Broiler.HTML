@@ -188,9 +188,9 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         MarkPainted(new Rectangle(0, 0, SurfaceWidth, SurfaceHeight));
     }
 
-    public void PushClip(RectangleF rect) => AddClip(ClipOperation.Include(Translate(rect)));
+    public void PushClip(RectangleF rect) => AddClip(ClipOperation.Include(ToPixels(rect)));
 
-    public void PushClipExclude(RectangleF rect) => AddClip(ClipOperation.Exclude(Translate(rect)));
+    public void PushClipExclude(RectangleF rect) => AddClip(ClipOperation.Exclude(ToPixels(rect)));
 
     /// <summary>
     /// Clips subsequent drawing to an arbitrary closed polygon (CSS <c>clip-path: polygon()</c>).
@@ -261,15 +261,38 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     /// </summary>
     private RectangleF? CurrentClipBounds => _clipBounds.Count > 0 ? _clipBounds[^1] : null;
 
+    /// <summary>The place of a rectangle on the surface, from one pixel to another.</summary>
+    private RectangleF ToPixels(RectangleF rect) => WholePixels.Of(Translate(rect));
+
+    /// <summary>The same place in the coordinates of what is drawn.</summary>
+    public RectangleF MoveToPixels(RectangleF rect)
+    {
+        if (_scaleX == 0f || _scaleY == 0f)
+            return rect;
+
+        var place = ToPixels(rect);
+        float left = (place.Left - _translation.X) / _scaleX, right = (place.Right - _translation.X) / _scaleX;
+        float top = (place.Top - _translation.Y) / _scaleY, bottom = (place.Bottom - _translation.Y) / _scaleY;
+        return RectangleF.FromLTRB(Math.Min(left, right), Math.Min(top, bottom), Math.Max(left, right), Math.Max(top, bottom));
+    }
+
+    /// <summary>The pixels that a rectangle covers, the last ones included. However thin it is, it has one.</summary>
+    /// <returns><see langword="false"/> if it has no extent.</returns>
+    private bool TryGetPixels(RectangleF rect, out int minX, out int minY, out int maxX, out int maxY)
+    {
+        var place = ToPixels(rect);
+        (minX, minY) = ((int)place.Left, (int)place.Top);
+        (maxX, maxY) = (Math.Max(minX, (int)place.Right - 1), Math.Max(minY, (int)place.Bottom - 1));
+        return Translate(rect) is { Width: > 0, Height: > 0 };
+    }
+
     public void FillRect(RectangleF rect, BColor color)
     {
-        var translated = Translate(rect);
-        int minX = (int)Math.Floor(translated.Left);
-        int minY = (int)Math.Floor(translated.Top);
-        int maxX = (int)Math.Ceiling(translated.Right) - 1;
-        int maxY = (int)Math.Ceiling(translated.Bottom) - 1;
-        if (!BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
+        if (!TryGetPixels(rect, out int minX, out int minY, out int maxX, out int maxY)
+            || !BeginPrimitive(ref minX, ref minY, ref maxX, ref maxY, out var target, out bool allVisible))
+        {
             return;
+        }
 
         bool fillsRows = target.SupportsConcurrentPixelWrites;
         ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
@@ -676,12 +699,11 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
             return;
 
         var translatedDest = Translate(destRect);
-        int startX = (int)Math.Floor(translatedDest.Left);
-        int startY = (int)Math.Floor(translatedDest.Top);
-        int endX = (int)Math.Ceiling(translatedDest.Right) - 1;
-        int endY = (int)Math.Ceiling(translatedDest.Bottom) - 1;
-        if (!BeginPrimitive(ref startX, ref startY, ref endX, ref endY, out var target, out bool allVisible))
+        if (!TryGetPixels(destRect, out int startX, out int startY, out int endX, out int endY)
+            || !BeginPrimitive(ref startX, ref startY, ref endX, ref endY, out var target, out bool allVisible))
+        {
             return;
+        }
 
         bool flipX = FlipX;
         bool flipY = FlipY;
@@ -710,8 +732,6 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
 
                     float normalizedX = ((x + 0.5f) - translatedDest.Left) / translatedDest.Width;
                     float normalizedY = ((y + 0.5f) - translatedDest.Top) / translatedDest.Height;
-                    if (normalizedX < 0f || normalizedX >= 1f || normalizedY < 0f || normalizedY >= 1f)
-                        continue;
 
                     // Under a mirrored axis the destination rectangle was normalised, so walking it
                     // left-to-right walks the source right-to-left: read the source from the far end.
@@ -745,7 +765,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
             return;
 
         var translatedDest = Translate(destRect);
-        var translatedOrigin = Translate(tileOrigin);
+        var translatedOrigin = Translate(tileOrigin) + new SizeF(WholePixels.Up, WholePixels.Up);
         int minX = (int)Math.Floor(translatedDest.Left);
         int minY = (int)Math.Floor(translatedDest.Top);
         int maxX = (int)Math.Ceiling(translatedDest.Right) - 1;

@@ -69,14 +69,14 @@ public sealed class RoundClipTests
         }
     }
 
-    /// <summary>A picture is drawn from a whole pixel on, and its corners with it.</summary>
+    /// <summary>A picture is drawn from a whole pixel to another, and its corners with it.</summary>
     [Theory]
     [InlineData("border-radius:16px")]
     [InlineData("border-radius:16px;object-fit:cover")]
     [InlineData("border-radius:0")]
-    public void A_Picture_Begins_With_A_Pixel(string style) => RoundCornerTests.AssertSame(
+    public void A_Picture_Lies_On_Whole_Pixels(string style) => RoundCornerTests.AssertSame(
         $"<img src=\"{TestContent.Picture()}\" style=\"{Place};{style}\">",
-        $"<img src=\"{TestContent.Picture()}\" style=\"{Place};{style};left:30.7px;top:20.6px\">");
+        $"<img src=\"{TestContent.Picture()}\" style=\"{Place};{style};left:29.5px;top:20.4px\">");
 
     [Theory]
     [MemberData(nameof(Corners))]

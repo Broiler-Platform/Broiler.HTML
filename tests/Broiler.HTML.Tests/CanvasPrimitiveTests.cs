@@ -14,11 +14,11 @@ public sealed class CanvasPrimitiveTests
     private const int Size = 10;
 
     /// <summary>
-    /// A pixel is inside a clip when its centre is: the one centred on the left or top edge is drawn, the
-    /// one centred on the right or bottom edge is not.
+    /// A pixel is inside a clip when its centre is: the one centred on the right or bottom edge is drawn, the
+    /// one centred on the left or top edge is not. So an edge in the middle of a pixel moves on, as in browsers.
     /// </summary>
     [Theory]
-    [InlineData(2.5f, 6.5f, 2, 5)]
+    [InlineData(2.5f, 6.5f, 3, 6)]
     [InlineData(2.4f, 6.4f, 2, 5)]
     [InlineData(2.6f, 6.6f, 3, 6)]
     [InlineData(-3f, 1f, 0, 0)]
