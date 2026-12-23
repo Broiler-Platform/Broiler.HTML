@@ -158,8 +158,9 @@ internal sealed partial class EndlessWindow
             && (Given(box.AlignSelf) ?? around.AlignItems) is null or "" or CssConstants.Normal or "stretch";
     }
 
+    // Not by its share alone: without a height to share, all rows with one are as tall as the tallest of them (CSS Grid §12.7.1).
     private static string RowsThatCount(CssBox grid, string rows) => SharingRows().Replace(rows ?? string.Empty, match =>
-        LengthOf(grid, match.Groups["least"].Value) > 0 ? $"minmax({match.Groups["least"].Value}, auto)" : match.Groups["share"].Value);
+        LengthOf(grid, match.Groups["least"].Value) > 0 ? $"minmax({match.Groups["least"].Value}, auto)" : CssConstants.Auto);
 
     /// <summary>Whether layout makes the boxes in a box as tall as that, or as the tallest of them.</summary>
     private static bool Stretches(CssBox box) =>
@@ -169,6 +170,6 @@ internal sealed partial class EndlessWindow
     /// A row that gets a share of the height that is left, and has another least height than that of its content. A share of
     /// nothing is there to hide what is in the row.
     /// </summary>
-    [GeneratedRegex(@"\bminmax\(\s*(?<least>[+-]?[\d.][\w.+-]*)\s*,\s*(?<share>(?![0.]+fr)[\d.]+(e[+-]?\d+)?fr)\s*\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\bminmax\(\s*(?<least>[+-]?[\d.][\w.+-]*)\s*,\s*(?![0.]+fr)[\d.]+(e[+-]?\d+)?fr\s*\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SharingRows();
 }
