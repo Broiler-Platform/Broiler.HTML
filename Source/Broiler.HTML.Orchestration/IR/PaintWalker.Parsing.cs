@@ -225,6 +225,12 @@ internal static partial class PaintWalker
             float scaleY = area.Height / intrinsicH;
             float scale = contain ? Math.Min(scaleX, scaleY) : Math.Max(scaleX, scaleY);
             (w, h) = (intrinsicW * scale, intrinsicH * scale);
+
+            // Browsers let the side that shows within the box end with a pixel.
+            if (contain && scaleX < scaleY)
+                h = Math.Max(1f, WholePixels.Nearest(h));
+            else if (contain)
+                w = Math.Max(1f, WholePixels.Nearest(w));
             return;
         }
 
