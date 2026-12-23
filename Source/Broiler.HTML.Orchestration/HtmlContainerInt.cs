@@ -1397,7 +1397,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     /// <summary>The link that shows at a point of the page.</summary>
     internal CssBox? GetLinkBoxAt(PointF onPage) =>
-        _paintPlan?.LinkAt(onPage, inViewport: new PointF(onPage.X + ScrollOffset.X, onPage.Y + ScrollOffset.Y));
+        _paintPlan?.LinkAt(onPage, window: OnPage(GetPaintViewport()));
 
     public string? GetLinkAt(PointF location)
     {
@@ -1494,7 +1494,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
                 // in this engine, so its three levels coincide — but a *replaced* one's do not:
                 // the line rectangle already includes its border and padding, so they have to be
                 // deflated back out. BoxGeometry.ForInlineBox owns that split.
-                result[element] = BoxGeometry.ForInlineBox(borderBox, box);
+                result[element] = BoxGeometry.ForInlineBox(borderBox, box) with { Sticky = box.StickyPosition, Anchored = box.Anchored };
             }
             else
             {
@@ -1503,8 +1503,13 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
                     (float)(box.Location.Y + box.ActualBorderTopWidth),
                     (float)(box.ActualRight - box.ActualBorderRightWidth),
                     (float)(box.ActualBottom - box.ActualBorderBottomWidth));
-                result[element] = new BoxGeometry(borderBox, paddingBox, box.ClientRectangle);
+                result[element] = new BoxGeometry(borderBox, paddingBox, box.ClientRectangle) { Sticky = box.StickyPosition, Anchored = box.Anchored };
             }
+        }
+        else if (box.SplitFrom?.SourceElement is { } broken && !result.ContainsKey(broken))
+        {
+            // A positioned inline element that a block in it has broken: its box is the one around all its parts.
+            result[broken] = BoxGeometry.ForInlineBox(box.BorderBox, box) with { Sticky = box.StickyPosition };
         }
 
         foreach (var child in box.Boxes)
@@ -1783,16 +1788,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         // When scrolling, compute the viewport in layout-space coordinates so that
         // PaintWalker generates a canvas background that covers the visible area
         // after the scroll offset is applied.
-        var paintViewport = viewport;
+        var paintViewport = OnPage(viewport);
         bool hasScroll = ScrollOffset.X != 0 || ScrollOffset.Y != 0;
-        if (hasScroll)
-        {
-            paintViewport = new RectangleF(
-                viewport.X - ScrollOffset.X,
-                viewport.Y - ScrollOffset.Y,
-                viewport.Width,
-                viewport.Height);
-        }
 
         // Paint path: Fragment tree → DisplayList. Raster backends can replay this
         // into RGraphics, or other frontends can translate it into their own command list.
@@ -2272,6 +2269,9 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
 
     private PointF OffsetByScroll(PointF location) => new(location.X - ScrollOffset.X, location.Y - ScrollOffset.Y);
+
+    /// <summary>The part of the page that shows in <paramref name="window"/>.</summary>
+    private RectangleF OnPage(RectangleF window) => new(OffsetByScroll(window.Location), window.Size);
 
     /// <summary>Whether the mouse is on the page, or on a link below its end: a fixed menu may be longer than the page.</summary>
     private bool IsMouseInContainer(PointF location)

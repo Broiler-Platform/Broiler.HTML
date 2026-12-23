@@ -105,6 +105,13 @@ internal static partial class PaintWalker
     {
         page.Clips.MoveTo(layer.CommonClip);
 
+        // Some boxes do not go with the page when that is scrolled, but stay in the window, stick to it or go with an anchor.
+        // What is in them is painted where layout has it, and then moved.
+        var around = page.Clips.Shift;
+        var by = page.Clips.MoveWith(layer.Mover);
+        if (!by.IsEmpty)
+            page = page with { Viewport = OffsetRect(page.Viewport, -by.Width, -by.Height) };
+
         TextBackground? textBackground = null;
         foreach (var box in layer.TextFilledBy)
         {
@@ -112,20 +119,31 @@ internal static partial class PaintWalker
                 textBackground = TextBackgroundOf(box, textBackground, page.Viewport);
         }
 
-        // CSS2.1 §9.6.1: a fixed box stays in its place in a scrolled viewport.
         int first = items.Count;
         PaintFragment(layer.Fragment, items, page, layer, textBackground);
-        if (layer.IsFixed && page.Viewport is { Width: > 0, Height: > 0 } viewport)
-            OffsetDisplayItems(items, first, viewport.X, viewport.Y);
+        OffsetDisplayItems(items, first, by.Width, by.Height);
+        page.Clips.Shift = around;
     }
 
     /// <summary>
     /// Clips boxes that are painted one after another. Each has clips of its own, as it may be contained by a box that is
     /// further out than its parent. A clip that two share is not left in between.
     /// </summary>
-    private sealed class ClipState(List<DisplayItem> items)
+    /// <param name="scrolled">How far they are moved by what they are in.</param>
+    private sealed class ClipState(List<DisplayItem> items, PaintPlan.Scrolled scrolled)
     {
         private PaintPlan.Clip? _current;
+
+        /// <summary>How far what is painted at the moment will be moved.</summary>
+        public SizeF Shift { get; set; }
+
+        /// <summary>Goes on with boxes that are moved by <paramref name="mover"/>, and tells how much farther that is.</summary>
+        public SizeF MoveWith(PaintPlan.Mover? mover)
+        {
+            var before = Shift;
+            Shift = scrolled.ShiftOf(mover);
+            return Shift - before;
+        }
 
         public void MoveTo(PaintPlan.Clip? clip)
         {
@@ -142,7 +160,14 @@ internal static partial class PaintWalker
                 return;
 
             Enter(clip!.Outer);
-            items.Add(new ClipItem { Bounds = clip.Box.Bounds, ClipRect = OverflowClipRect(clip.Box, clip.Box.Style) });
+
+            // The clip stays with its own box, whatever is painted in it and will be moved with that.
+            var by = scrolled.ShiftOf(clip.Mover) - Shift;
+            items.Add(new ClipItem
+            {
+                Bounds = OffsetRect(clip.Box.Bounds, by.Width, by.Height),
+                ClipRect = OffsetRect(OverflowClipRect(clip.Box, clip.Box.Style), by.Width, by.Height),
+            });
             _current = clip;
         }
     }

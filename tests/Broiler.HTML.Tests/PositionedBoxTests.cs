@@ -19,7 +19,7 @@ public sealed class PositionedBoxTests
     /// <summary>A menu, hanging from the box it is in.</summary>
     private const string Menu = "<div style=\"position:absolute;left:10px;top:20px;width:70px;height:50px;background:#c33\"></div>";
 
-    private static string Box(string size, string colour, string style = "", string content = "")
+    internal static string Box(string size, string colour, string style = "", string content = "")
     {
         string[] sides = size.Split('x');
         return $"<div style=\"width:{sides[0]}px;height:{sides[1]}px;background:{colour};{style}\">{content}</div>";
@@ -279,6 +279,6 @@ public sealed class PositionedBoxTests
     }
 
     /// <summary>The same boxes in one stacking context, each on top of those before it.</summary>
-    private static string Boxes(string boxes) => string.Concat(boxes.Split(", ").Select(static box => box.Split(' ')).Select(static box =>
+    internal static string Boxes(string boxes) => string.Concat(boxes.Split(", ").Select(static box => box.Split(' ')).Select(static box =>
         $"<div style=\"position:absolute;left:{box[0]}px;top:{box[1]}px;width:{box[2]}px;height:{box[3]}px;background:{box[4]}\"></div>"));
 }

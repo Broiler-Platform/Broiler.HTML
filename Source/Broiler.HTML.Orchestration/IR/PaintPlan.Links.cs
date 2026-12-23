@@ -14,21 +14,21 @@ internal sealed partial class PaintPlan
     /// covers, and with the clips that are painted.
     /// </summary>
     /// <param name="onPage">The point on the page as it was laid out.</param>
-    /// <param name="inViewport">The same point where nothing is scrolled, as for boxes with a fixed position.</param>
-    public CssBox? LinkAt(PointF onPage, PointF inViewport)
+    /// <param name="window">What the window shows of the page.</param>
+    public CssBox? LinkAt(PointF onPage, RectangleF window)
     {
+        var place = new Place(onPage, new Scrolled(window));
         foreach (var layer in TopLayer.Reverse())
         {
-            if (In(layer, new Place(onPage)) is { } link)
+            if (In(layer, place) is { } link)
                 return link;
         }
 
-        return In(Root, new Place(onPage));
+        return In(Root, place);
 
         CssBox? In(Layer layer, Place at)
         {
-            if (layer.IsFixed)
-                at = new Place(inViewport);
+            at = at.MovedBy(layer.Mover);
 
             bool isShown = at.IsShownIn(layer.Clip);
             if (!layer.Transform.IsIdentity)
@@ -37,7 +37,7 @@ internal sealed partial class PaintPlan
                 if (!isShown || !Matrix3x2.Invert(layer.Transform, out var back))
                     return null;
 
-                at = new Place((PointF)Vector2.Transform(at.Point.ToVector2(), back), Outside: layer.Clip);
+                at = at with { Point = (PointF)Vector2.Transform(at.Point.ToVector2(), back), Outside = layer.Clip };
             }
 
             int next = layer.Layers.Count - 1;
@@ -61,18 +61,26 @@ internal sealed partial class PaintPlan
     }
 
     /// <summary>A point as seen from inside the transforms around it, in the coordinates that layout uses there.</summary>
+    /// <param name="Shift">How far what is looked at there is from where layout has it.</param>
     /// <param name="Outside">
     /// The innermost clip around the last of these transforms. It and those around it lie in other coordinates, and the
     /// point is known to be in them.
     /// </param>
-    private readonly record struct Place(PointF Point, Clip? Outside = null)
+    private readonly record struct Place(PointF Point, Scrolled Scrolled, SizeF Shift = default, Clip? Outside = null)
     {
+        /// <summary>The same point as seen from what <paramref name="mover"/> has moved.</summary>
+        public Place MovedBy(Mover? mover)
+        {
+            var shift = Scrolled.ShiftOf(mover);
+            return this with { Point = Point + Shift - shift, Shift = shift };
+        }
+
         /// <summary>Whether what is in a clip can be seen here.</summary>
         public bool IsShownIn(Clip? clip)
         {
             for (; clip is not null && clip != Outside; clip = clip.Outer)
             {
-                if (!PaintWalker.OverflowClipRect(clip.Box, clip.Box.Style).Contains(Point))
+                if (!PaintWalker.OverflowClipRect(clip.Box, clip.Box.Style).Contains(MovedBy(clip.Mover).Point))
                     return false;
             }
 
