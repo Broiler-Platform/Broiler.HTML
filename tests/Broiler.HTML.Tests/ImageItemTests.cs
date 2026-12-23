@@ -41,6 +41,7 @@ public sealed class ImageItemTests
     [InlineData("align-self:end;height:44.444%", "0 50 60 40", "340 50 60 40")]
     [InlineData("justify-self:center;align-self:center;margin:5px 10px 15px 20px", "25 20 60 40", "325 20 60 40")]
     [InlineData("justify-self:end;align-self:end;margin:10%", "30 40 60 40", "310 40 60 40")]
+    [InlineData("justify-self:center;margin:0 5% 0 15%", "25 0 60 40", "325 0 60 40")]
     [InlineData("justify-self:end;padding:5%", "30 0 70 50", "300 0 70 50")]
     [InlineData("direction:rtl;justify-self:self-end", "0 0 60 40", "300 0 60 40")]
     [InlineData("direction:rtl;justify-self:self-start;width:50%", "50 0 50 33.3", "350 0 50 33.3")]
@@ -74,6 +75,9 @@ public sealed class ImageItemTests
     [InlineData("grid-template-rows:90px;justify-items:center", "max-width:50%;margin-left:auto", "50 0 50 33.3", "350 0 50 33.3")]
     [InlineData("grid-template-rows:90px", "max-width:100%;justify-self:center;align-self:center", "0 11.7 100 66.7", "300 11.7 100 66.7")]
     [InlineData("grid-template-rows:90px", "width:50%;justify-self:end;margin:0 10px 0 20px", "40 0 50 33.3", "320 0 50 33.3")]
+    // Of the height of the grid itself, which is that of its only row.
+    [InlineData("height:200px;align-items:center", "max-height:30%", "0 70 90 60", "310 70 90 60")]
+    [InlineData("height:200px;align-items:center", "height:20px;min-height:30%", "0 70 90 60", "310 70 90 60")]
     public void Its_Percentages_Refer_To_Its_Grid_Area(string grid, string style, string leftToRight, string rightToLeft) =>
         AssertPlaces($"{Grid};{grid}", Picture(300, 200), style, leftToRight, rightToLeft);
 
@@ -86,6 +90,10 @@ public sealed class ImageItemTests
     [InlineData("", "height:20px;min-height:50%;align-self:end", "0 45 67.5 45", "332.5 45 67.5 45")]
     [InlineData("", "height:20px;min-height:50%", "0 0 67.5 45", "332.5 0 67.5 45")]
     [InlineData("", "height:100%;max-width:100%;justify-self:center", "0 0 100 90", "300 0 100 90")]
+    [InlineData("", "height:100%;max-height:50px;align-self:center", "0 20 75 50", "325 20 75 50")]
+    [InlineData("", "height:20%;min-height:45px;align-self:end", "0 45 67.5 45", "332.5 45 67.5 45")]
+    [InlineData("", "height:100%;max-height:50%;align-self:end", "0 45 67.5 45", "332.5 45 67.5 45")]
+    [InlineData("", "height:50%;margin:5px 0 10px;align-self:end", "0 35 67.5 45", "332.5 35 67.5 45")]
     [InlineData("align-items:center", "height:50%", "0 22.5 67.5 45", "332.5 22.5 67.5 45")]
     [InlineData("justify-items:center", "height:50%", "16.2 0 67.5 45", "316.2 0 67.5 45")]
     [InlineData("justify-items:center", "max-height:50%", "16.2 0 67.5 45", "316.2 0 67.5 45")]
@@ -96,6 +104,21 @@ public sealed class ImageItemTests
             "This Broiler.Layout gives an image no percentage of the height of its row.");
 
         AssertPlaces($"{Rows};{grid}", Picture(300, 200), style, leftToRight, rightToLeft);
+    }
+
+    /// <summary>In a grid that is 400px wide and says nothing of its columns, or only how wide they are, beside a box of any kind.</summary>
+    [Theory]
+    [InlineData("", "flex", 60, "justify-self:end", "340 0 60 40", "0 0 60 40")]
+    [InlineData("", "flex", 60, "justify-self:center", "170 0 60 40", "170 0 60 40")]
+    [InlineData("", "block", 60, "justify-self:end;width:50%", "200 0 200 133.3", "0 0 200 133.3")]
+    [InlineData("", "block", 600, "justify-self:end;max-width:100%", "0 0 400 266.7", "0 0 400 266.7")]
+    [InlineData("grid-auto-flow:column;grid-auto-columns:100px", "block", 60, "justify-self:end", "40 0 60 40", "300 0 60 40")]
+    public void It_Is_Aligned_In_A_Grid_Without_Columns(string grid, string box, int width, string style, string leftToRight, string rightToLeft)
+    {
+        string Place(string direction) => Places($"<div dir=\"{direction}\" style=\"display:grid;width:400px;{grid}\">"
+            + $"{Image(Picture(width, width * 2 / 3), style)}<div id=\"box\" style=\"display:{box};height:90px\"></div></div>").Image;
+
+        Assert.Equal((leftToRight, rightToLeft), (Place("ltr"), Place("rtl")));
     }
 
     /// <summary>What an image says itself goes before what the grid says for its items.</summary>
@@ -154,6 +177,44 @@ public sealed class ImageItemTests
         CssLengthParser.SetViewportSize(0, 0);
 
         Assert.Equal(image, Places($"<div style=\"{container}\">{Image(Picture(60, 40), style)}<div id=\"box\"></div></div>").Image);
+    }
+
+    /// <summary>An image of 300 by 200 pixels is not gone if its width goes by its content and it is in the middle.</summary>
+    [Theory]
+    [InlineData("width:400px", "display:block;width:max-content;margin:0 auto", "50 0 300 200")]
+    [InlineData("width:400px", "display:block;width:50%;max-width:max-content;margin:0 auto", "100 0 200 133.3")]
+    [InlineData(Column, "width:max-content;margin:0 auto", "50 0 300 200")]
+    [InlineData(Column, "width:max-content;max-width:100%;align-self:center", "50 0 300 200")]
+    [InlineData(Column, "width:50%;max-width:max-content;align-self:center", "100 0 200 133.3")]
+    [InlineData("display:grid;grid-template-columns:400px;width:400px", "width:max-content;margin:0 auto", "50 0 300 200")]
+    [InlineData("display:grid;grid-template-columns:400px;width:400px", "width:50%;max-width:max-content;justify-self:center", "100 0 200 133.3")]
+    public void It_Is_There_With_The_Width_Of_Its_Content(string container, string style, string image) =>
+        Assert.Equal(image, Places($"<div style=\"{container}\">{Image(Picture(300, 200), style)}<div id=\"box\"></div></div>").Image);
+
+    /// <summary>A column of a grid gets as wide as an image that is wider than the grid, and the image does not begin before the grid.</summary>
+    [Theory]
+    [InlineData("justify-self:end")]
+    [InlineData("justify-self:right")]
+    [InlineData("justify-self:center")]
+    public void It_Can_Be_Wider_Than_The_Grid(string style) =>
+        Assert.Equal("0 0 300 200", Places($"<div style=\"display:grid;grid-template-columns:1fr 1fr;width:100px\">{Image(Picture(300, 200), style)}<div id=\"box\"></div></div>").Image);
+
+    /// <summary>A column of a grid is no wider for a photo of 600 by 400 pixels that is to be no wider than the column.</summary>
+    [Theory]
+    [InlineData("1fr 1fr", "max-width:100%", "0 0 200 133.3", "200 0 200 90")]
+    [InlineData("1fr 1fr", "max-width:100%;justify-self:center", "0 0 200 133.3", "200 0 200 90")]
+    [InlineData("1fr 1fr", "max-width:50%;justify-self:end", "100 0 100 66.7", "200 0 200 90")]
+    [InlineData("1fr 1fr", "max-width:50%;min-width:300px", "0 0 300 200", "300 0 100 90")]
+    [InlineData("auto 100px", "max-width:100%;justify-self:end", "0 0 300 200", "300 0 100 90")]
+    public void A_Column_Can_Be_Narrower_Than_It(string columns, string style, string image, string box)
+    {
+        static string Page(string columns, string item) =>
+            $"<div style=\"display:grid;width:400px;grid-template-columns:{columns}\">{item}<div id=\"box\" style=\"height:90px\"></div></div>";
+
+        Assert.SkipUnless(Places(Page("auto 100px", "<div style=\"min-width:0\"><div id=\"image\" style=\"width:600px\"></div></div>")).Box == "300 0 100 90",
+            "This Broiler.Layout makes a column as wide as what is in it, whatever that says.");
+
+        Assert.Equal((image, box), Places(Page(columns, Image(Picture(600, 400), style))));
     }
 
     /// <summary>The image, and a box 90px tall that is before or after it in the document.</summary>
