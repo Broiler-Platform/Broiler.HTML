@@ -102,39 +102,6 @@ public static partial class HtmlGraphicsRenderListBuilder
                 case DrawLineItem line:
                     DrawLineFallback(list, line, opacity);
                     break;
-                case DrawSvgRectItem svgRect:
-                    DrawSvgRect(list, svgRect, opacity);
-                    break;
-                case DrawSvgLineItem svgLine:
-                    DrawLineFallback(
-                        list,
-                        new DrawLineItem
-                        {
-                            Start = new PointF(svgLine.Bounds.X + svgLine.X1, svgLine.Bounds.Y + svgLine.Y1),
-                            End = new PointF(svgLine.Bounds.X + svgLine.X2, svgLine.Bounds.Y + svgLine.Y2),
-                            Color = svgLine.Stroke,
-                            Width = svgLine.StrokeWidth,
-                        },
-                        opacity);
-                    break;
-                case DrawSvgTextItem svgText:
-                    DrawText(
-                        list,
-                        new DrawTextItem
-                        {
-                            Text = svgText.Text,
-                            FontFamily = svgText.FontFamily,
-                            FontSize = svgText.FontSize,
-                            // The measured font, same as an HTML run carries. SvgTextEnvironment
-                            // builds it at FontSize * PxToPt, so handle.Size * PtToPx is exactly
-                            // FontSize and the two paths need no special case downstream.
-                            FontHandle = svgText.FontHandle,
-                            Color = svgText.Fill,
-                            Origin = new PointF(svgText.Bounds.X + svgText.X, svgText.Bounds.Y + svgText.Y),
-                        },
-                        opacity,
-                        baseline: null);
-                    break;
                 case RoundPartItem part:
                     DrawRoundPart(list, renderer, images, imageCache, part, visible, opacity);
                     break;
@@ -180,16 +147,9 @@ public static partial class HtmlGraphicsRenderListBuilder
                 case RestoreOpacityItem:
                     opacity = opacityStack.Count > 0 ? opacityStack.Pop() : 1.0;
                     break;
-                case DrawSvgEllipseItem svgEllipse:
-                    DrawSvgEllipse(list, svgEllipse, opacity);
-                    break;
                 // As one image of it: the render list cannot blend.
                 case BlendedBackgroundItem background:
                     DrawAsImage(list, renderer, images, background.Items, VisiblePart(background.Bounds, visible), scale: 1, opacity);
-                    break;
-                case PathsItem paths:
-                    var pathArea = VisiblePart(paths.Bounds, visible);
-                    DrawAsImage(list, renderer, images, paths.Items, pathArea, pathArea.Width * pathArea.Height > LargeImage ? 1 : ImageScale(renderer), opacity);
                     break;
                 case BlendModeItem:
                 case RestoreBlendModeItem:
@@ -329,29 +289,6 @@ public static partial class HtmlGraphicsRenderListBuilder
     {
         FillRect(list, corner, verticalColor, opacity);
         list.FillTriangle(ToPoint(outer), ToPoint(alongEdge), ToPoint(inner), ToColor(horizontalColor, opacity));
-    }
-
-    /// <summary>
-    /// An SVG ellipse, as a rounded rectangle whose corner radii are its own semi-axes — which is
-    /// an ellipse exactly, not an approximation of one. Without this the item had no case at all
-    /// and every <c>&lt;ellipse&gt;</c> and <c>&lt;circle&gt;</c> vanished from the page.
-    /// </summary>
-    private static void DrawSvgEllipse(BRenderList list, DrawSvgEllipseItem item, double opacity)
-    {
-        if (item.Rx <= 0 || item.Ry <= 0 || opacity <= 0)
-            return;
-
-        var bounds = new BRect(
-            item.Bounds.X + item.Cx - item.Rx,
-            item.Bounds.Y + item.Cy - item.Ry,
-            item.Rx * 2,
-            item.Ry * 2);
-
-        if (!item.Fill.IsEmpty && item.Fill.A > 0)
-            list.FillRoundedRect(bounds, ToColor(item.Fill, opacity), item.Rx, item.Ry);
-
-        if (!item.Stroke.IsEmpty && item.Stroke.A > 0 && item.StrokeWidth > 0)
-            list.StrokeRoundedRect(bounds, ToColor(item.Stroke, opacity), item.Rx, item.Ry, item.StrokeWidth);
     }
 
     private static void DrawBorderSide(BRenderList list, bool isHorizontal, RectangleF rect, BColor color, string style, double width, double opacity)
@@ -764,9 +701,8 @@ public static partial class HtmlGraphicsRenderListBuilder
         }
 
         // A diagonal segment: the two cases above are the axis-aligned ones, and anything else used
-        // to fall off the end of this method and simply not be drawn — which is every SVG diagonal
-        // and every slanted rule. Rotating the coordinate system turns it back into the horizontal
-        // case, which needs no primitive BRenderList lacks.
+        // to fall off the end of this method and simply not be drawn. Rotating the coordinate system
+        // turns it back into the horizontal case, which needs no primitive BRenderList lacks.
         double dx = item.End.X - item.Start.X;
         double dy = item.End.Y - item.Start.Y;
         double length = Math.Sqrt((dx * dx) + (dy * dy));
@@ -781,23 +717,6 @@ public static partial class HtmlGraphicsRenderListBuilder
             new BRect(0, -item.Width / 2d, length, item.Width),
             ToColor(item.Color, opacity));
         list.PopTransform();
-    }
-
-    private static void DrawSvgRect(BRenderList list, DrawSvgRectItem item, double opacity)
-    {
-        var rect = new RectangleF(item.Bounds.X + item.X, item.Bounds.Y + item.Y, item.Width, item.Height);
-        FillRect(list, rect, item.Fill, opacity);
-        if (item.StrokeWidth <= 0)
-            return;
-
-        // The outline lies on the edge, half of it on either side (SVG 2 §13.5). Where that of a rectangle lies is up to the
-        // renderer, so it is drawn as four sides.
-        float width = item.StrokeWidth;
-        var outer = RectangleF.Inflate(rect, width / 2f, width / 2f);
-        FillRect(list, outer with { Height = width }, item.Stroke, opacity);
-        FillRect(list, outer with { Y = outer.Bottom - width, Height = width }, item.Stroke, opacity);
-        FillRect(list, RectangleF.FromLTRB(outer.Left, outer.Top + width, outer.Left + width, outer.Bottom - width), item.Stroke, opacity);
-        FillRect(list, RectangleF.FromLTRB(outer.Right - width, outer.Top + width, outer.Right, outer.Bottom - width), item.Stroke, opacity);
     }
 
     private static BMatrix3x2 ToMatrix(TransformItem item)

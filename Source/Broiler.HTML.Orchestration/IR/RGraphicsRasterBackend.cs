@@ -104,24 +104,6 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                 case DrawLineItem line:
                     RenderDrawLine(g, line);
                     break;
-                case DrawSvgRectItem svgRect:
-                    RenderSvgRect(g, svgRect);
-                    break;
-                case DrawSvgEllipseItem svgEllipse:
-                    RenderSvgEllipse(g, svgEllipse);
-                    break;
-                case DrawSvgTextItem svgText:
-                    RenderSvgText(g, svgText);
-                    break;
-                case DrawSvgLineItem svgLine:
-                    RenderSvgLine(g, svgLine);
-                    break;
-                case DrawSvgPolygonItem svgPolygon:
-                    RenderSvgPolygon(g, svgPolygon);
-                    break;
-                case DrawSvgPolylineItem svgPolyline:
-                    RenderSvgPolyline(g, svgPolyline);
-                    break;
                 case ClipItem clip:
                     clips.Push(clip);
                     if (clip.Polygon is { Length: >= 3 } polygon)
@@ -214,10 +196,6 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                 return text.TextShadowColor.A > 0
                     ? RectangleF.Union(letters, letters with { X = letters.X + text.TextShadowOffsetX, Y = letters.Y + text.TextShadowOffsetY })
                     : letters;
-            case DrawSvgTextItem text:
-                // No letter is wider than twice the size of the font.
-                return Inflate(
-                    new RectangleF(text.Bounds.X + text.X, text.Bounds.Y + text.Y, text.Text.Length * text.FontSize * 2f, text.FontSize), text.FontSize * 0.3f);
             default:
                 return AreaOf(item) ?? item.Bounds;
         }
@@ -267,38 +245,8 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                 Math.Max(line.Start.X, line.End.X),
                 Math.Max(line.Start.Y, line.End.Y)),
             line.Width + 1f),
-        DrawSvgRectItem svg => Inflate(
-            new RectangleF(svg.Bounds.X + svg.X, svg.Bounds.Y + svg.Y, svg.Width, svg.Height),
-            svg.StrokeWidth + 1f),
-        DrawSvgEllipseItem svg => Inflate(
-            new RectangleF(
-                svg.Bounds.X + svg.Cx - svg.Rx, svg.Bounds.Y + svg.Cy - svg.Ry,
-                svg.Rx * 2f, svg.Ry * 2f),
-            svg.StrokeWidth + 1f),
-        DrawSvgLineItem svg => Inflate(
-            RectangleF.FromLTRB(
-                svg.Bounds.X + Math.Min(svg.X1, svg.X2),
-                svg.Bounds.Y + Math.Min(svg.Y1, svg.Y2),
-                svg.Bounds.X + Math.Max(svg.X1, svg.X2),
-                svg.Bounds.Y + Math.Max(svg.Y1, svg.Y2)),
-            svg.StrokeWidth + 1f),
-        DrawSvgPolygonItem { Points.Count: > 0 } svg => AreaAround(svg.Points, svg.Bounds, svg.StrokeWidth),
-        DrawSvgPolylineItem { Points.Count: > 0 } svg => AreaAround(svg.Points, svg.Bounds, svg.StrokeWidth),
         _ => null,
     };
-
-    /// <param name="points">Those of a shape in an SVG, whose place is that of its <paramref name="bounds"/>.</param>
-    private static RectangleF AreaAround(IReadOnlyList<PointF> points, RectangleF bounds, float strokeWidth)
-    {
-        float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue;
-        foreach (var point in points)
-        {
-            (left, right) = (Math.Min(left, point.X), Math.Max(right, point.X));
-            (top, bottom) = (Math.Min(top, point.Y), Math.Max(bottom, point.Y));
-        }
-
-        return Inflate(RectangleF.FromLTRB(bounds.X + left, bounds.Y + top, bounds.X + right, bounds.Y + bottom), strokeWidth + 1f);
-    }
 
     /// <summary>
     /// How far a border can draw outside its box: dashes and dots have round ends, which reach half the
@@ -1105,117 +1053,6 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
             _ => DashStyle.Solid,
         };
         g.DrawLine(pen, item.Start.X, item.Start.Y, item.End.X, item.End.Y);
-    }
-
-    private static void RenderSvgRect(BGraphics g, DrawSvgRectItem item)
-    {
-        double x = item.Bounds.X + item.X;
-        double y = item.Bounds.Y + item.Y;
-        if (!item.Fill.IsEmpty && item.Fill.A > 0)
-            g.DrawRectangle(g.GetSolidBrush(item.Fill), x, y, item.Width, item.Height);
-        if (!item.Stroke.IsEmpty && item.Stroke.A > 0 && item.StrokeWidth > 0)
-        {
-            // The canvas draws a frame inside a rectangle. This one lies on the edge, half of it on either side (SVG 2 §13.5).
-            var pen = g.GetPen(item.Stroke);
-            pen.Width = item.StrokeWidth;
-            double half = item.StrokeWidth / 2d;
-            g.DrawRectangle(pen, x - half, y - half, item.Width + item.StrokeWidth, item.Height + item.StrokeWidth);
-        }
-    }
-
-    private static void RenderSvgEllipse(BGraphics g, DrawSvgEllipseItem item)
-    {
-        if (item.Rx <= 0 || item.Ry <= 0)
-            return;
-
-        var points = CreateEllipsePoints(
-            item.Bounds.X + item.Cx,
-            item.Bounds.Y + item.Cy,
-            item.Rx,
-            item.Ry);
-
-        if (!item.Fill.IsEmpty && item.Fill.A > 0)
-            g.DrawPolygon(g.GetSolidBrush(item.Fill), points);
-
-        if (!item.Stroke.IsEmpty && item.Stroke.A > 0 && item.StrokeWidth > 0)
-        {
-            var pen = g.GetPen(item.Stroke);
-            pen.Width = item.StrokeWidth;
-
-            for (int i = 1; i < points.Length; i++)
-                g.DrawLine(pen, points[i - 1].X, points[i - 1].Y, points[i].X, points[i].Y);
-
-            g.DrawLine(pen, points[^1].X, points[^1].Y, points[0].X, points[0].Y);
-        }
-    }
-
-    private static void RenderSvgText(BGraphics g, DrawSvgTextItem item)
-    {
-        if (string.IsNullOrEmpty(item.Text))
-            return;
-        if (item.FontHandle is BFont font)
-        {
-            var origin = new PointF(item.Bounds.X + item.X, item.Bounds.Y + item.Y);
-            var size = new SizeF(item.Bounds.Width, item.Bounds.Height);
-            g.DrawString(item.Text, font, item.Fill, origin, size, false);
-        }
-    }
-
-    private static void RenderSvgLine(BGraphics g, DrawSvgLineItem item)
-    {
-        if (!item.Stroke.IsEmpty && item.Stroke.A > 0 && item.StrokeWidth > 0)
-        {
-            var pen = g.GetPen(item.Stroke);
-            pen.Width = item.StrokeWidth;
-            g.DrawLine(pen,
-                item.Bounds.X + item.X1, item.Bounds.Y + item.Y1,
-                item.Bounds.X + item.X2, item.Bounds.Y + item.Y2);
-        }
-    }
-
-    private static void RenderSvgPolygon(BGraphics g, DrawSvgPolygonItem item)
-    {
-        if (item.Points.Count < 2)
-            return;
-
-        var points = ToAbsolutePoints(item.Bounds, item.Points);
-        if (!item.Fill.IsEmpty && item.Fill.A > 0)
-            g.DrawPolygon(g.GetSolidBrush(item.Fill), points);
-
-        if (!item.Stroke.IsEmpty && item.Stroke.A > 0 && item.StrokeWidth > 0)
-        {
-            var pen = g.GetPen(item.Stroke);
-            pen.Width = item.StrokeWidth;
-            for (var i = 1; i < points.Length; i++)
-                g.DrawLine(pen, points[i - 1].X, points[i - 1].Y, points[i].X, points[i].Y);
-            g.DrawLine(pen, points[^1].X, points[^1].Y, points[0].X, points[0].Y);
-        }
-    }
-
-    private static void RenderSvgPolyline(BGraphics g, DrawSvgPolylineItem item)
-    {
-        if (item.Points.Count < 2)
-            return;
-
-        var points = ToAbsolutePoints(item.Bounds, item.Points);
-        if (!item.Fill.IsEmpty && item.Fill.A > 0)
-            g.DrawPolygon(g.GetSolidBrush(item.Fill), points);
-
-        if (!item.Stroke.IsEmpty && item.Stroke.A > 0 && item.StrokeWidth > 0)
-        {
-            var pen = g.GetPen(item.Stroke);
-            pen.Width = item.StrokeWidth;
-            for (var i = 1; i < points.Length; i++)
-                g.DrawLine(pen, points[i - 1].X, points[i - 1].Y, points[i].X, points[i].Y);
-        }
-    }
-
-    private static PointF[] ToAbsolutePoints(RectangleF bounds, IReadOnlyList<PointF> points)
-    {
-        var absolute = new PointF[points.Count];
-        for (var i = 0; i < points.Count; i++)
-            absolute[i] = new PointF(bounds.X + points[i].X, bounds.Y + points[i].Y);
-        return absolute;
     }
 
     private static void DrawDashedSide(BGraphics g, RectangleF side, bool isHorizontal, BColor color, string style, double width)
