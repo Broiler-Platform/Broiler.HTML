@@ -489,7 +489,7 @@ internal sealed class DomUtils
 
     private static void WriteHtml(StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen, Dictionary<CssBox, bool>? selectedBoxes, CssBox? selectionRoot)
     {
-        if (box is PlaceholderBox || (box.HtmlTag != null && selectedBoxes != null && !selectedBoxes.ContainsKey(box)))
+        if (box is PlaceholderBox or SvgCopiesBox || (box.HtmlTag != null && selectedBoxes != null && !selectedBoxes.ContainsKey(box)))
             return;
 
         if (box.HtmlTag != null)

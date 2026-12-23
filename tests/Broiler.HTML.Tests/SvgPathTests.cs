@@ -1,11 +1,10 @@
-using Broiler.Graphics.RenderList;
 using Broiler.Graphics.Rendering;
 using Broiler.Graphics.Windows;
 
 namespace Broiler.HTML.Tests;
 
 /// <summary>
-/// The paths of an SVG in a window: an icon looks as in an image. A render list has no command for them, so that small images show
+/// The paths of an SVG in a window: an icon looks as in an image. A render list has no command for them, so that a small image shows
 /// them.
 /// </summary>
 /// <remarks>Most icons were not there at all.</remarks>
@@ -58,25 +57,24 @@ public sealed class SvgPathTests
             window.AssertNearAnImage(scale, tolerance: 48);
     }
 
-    /// <summary>It turns with the box that it is in. Where the renderer does not turn images, there are its lines at least.</summary>
+    /// <summary>A line may keep the width that it has on the page, however large the drawing is shown there and on whatever display.</summary>
     [Fact]
-    public void An_Icon_Can_Be_Turned()
-    {
-        string page = "<div style=\"width:96px;transform:rotate(30deg)\">" + Svg("<path d=\"M4 4H20V12H4Z\" fill=\"#36c\" stroke=\"none\"/><line x1=\"4\" y1=\"18\" x2=\"20\" y2=\"18\"/>") + "</div>";
-        AssertOnAnyDisplay(page, new SmoothingRenderer());
+    public void A_Line_Can_Keep_Its_Width() => AssertOnAnyDisplay(
+        Svg("<path d=\"M4 6H20\" stroke-width=\"8\" vector-effect=\"non-scaling-stroke\"/><path d=\"M4 18H20\" stroke-width=\"2\"/>"), new SmoothingRenderer());
 
-        using var window = new WindowPaint(page);
-        Assert.Empty(window.Images);
-        Assert.Contains(window.List.RenderList.Commands, static command => command is BRenderCommand.FillRect);
-    }
-
-    /// <summary>In a round box it is not divided, as that would only make more images of it. Four are for the corners.</summary>
+    /// <summary>It turns with the box that it is in.</summary>
     [Fact]
-    public void An_Icon_Stays_Whole_In_A_Round_Box()
+    public void An_Icon_Can_Be_Turned() => AssertOnAnyDisplay(
+        "<div style=\"width:96px;transform:rotate(30deg)\">" + Svg("<path d=\"M4 4H20V12H4Z\" fill=\"#36c\" stroke=\"none\"/><line x1=\"4\" y1=\"18\" x2=\"20\" y2=\"18\"/>") + "</div>",
+        new SmoothingRenderer());
+
+    /// <summary>In a round box it is still one image, of which parts are shown. The others are for the corners.</summary>
+    [Fact]
+    public void An_Icon_Stays_One_Image_In_A_Round_Box()
     {
         using var window = new WindowPaint("<div style=\"width:96px;height:96px;overflow:hidden;border-radius:50%\">" + Svg("<path d=\"M0 0H24V24H0Z\"/>"));
 
-        Assert.Equal(5, window.Images.Count());
+        Assert.Single(window.Images.Select(static image => image.Image).Distinct(), static image => image.PixelSize is { Width: 96, Height: 96 });
     }
 
     /// <summary>
@@ -94,17 +92,16 @@ public sealed class SvgPathTests
         Assert.Equal(2, image.Source.Width / image.Destination.Width, 3);
     }
 
-    /// <summary>Long lines that nothing else belongs to need no image, and stay sharp.</summary>
+    /// <summary>The lines of a diagram are as sharp in it as they are in an image, on displays of all kinds.</summary>
     [Fact]
-    public void The_Lines_Of_A_Diagram_Are_Lines()
+    public void The_Lines_Of_A_Diagram_Stay_Sharp()
     {
-        const string Lines = "<svg width=\"900\" height=\"600\" stroke=\"#0a7\" stroke-width=\"2\"><line x1=\"0\" y1=\"20\" x2=\"900\" y2=\"20\"/><line x1=\"0\" y1=\"580\" x2=\"900\" y2=\"580\"/>";
-        using var lines = new WindowPaint(Lines + "</svg>");
-        using var diagram = new WindowPaint(Lines + "<path d=\"M0 580L900 20\"/></svg>");
+        const string Diagram = "<svg width=\"900\" height=\"600\" stroke=\"#0a7\" stroke-width=\"2\"><path d=\"M0 20H900M0 580H900M50 0V600\"/></svg>";
+        WindowPaint.AssertLikeAnImage(Diagram, tolerance: 0);
 
-        Assert.Empty(lines.Images);
-        Assert.Empty(lines.List.UnsupportedItems);
-        Assert.Contains(lines.List.RenderList.Commands, static command => command is BRenderCommand.FillRect);
-        Assert.Single(diagram.Images);
+        using var window = new WindowPaint(Diagram, new SmoothingRenderer());
+        using var picture = window.Paint();
+        Assert.Equal([255, 0, 0, 255], new[] { 18, 19, 20, 21 }.Select(y => (int)picture.GetPixel(100, y).R));
+        Assert.Equal([255, 0, 0, 255], new[] { 48, 49, 50, 51 }.Select(x => (int)picture.GetPixel(x, 50).R));
     }
 }

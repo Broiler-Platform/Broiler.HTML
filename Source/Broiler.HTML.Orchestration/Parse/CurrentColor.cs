@@ -108,7 +108,6 @@ internal static partial class CurrentColor
     public static void Resolve(CssBox box)
     {
         ResolveIn(box);
-        SvgPresentation.Resolve(box);
 
         foreach (var child in box.Boxes)
             Resolve(child);

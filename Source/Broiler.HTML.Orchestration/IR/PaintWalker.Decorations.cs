@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Drawing;
 using Broiler.Graphics;
 using Broiler.Graphics.Color;
-using Broiler.HTML.Orchestration.Parse;
 using Broiler.Layout.IR;
 using Bevel = Broiler.Layout.Engine.BorderBevel;
 
@@ -394,12 +393,12 @@ internal static partial class PaintWalker
     }
 
     /// <param name="clip">Where the box shows what is in it, if it clips that (<see cref="PaintPlan.ClipOf"/>).</param>
-    private static void EmitReplacedImage(Fragment fragment, List<DisplayItem> items, RoundBox? clip)
+    private static void EmitReplacedImage(Fragment fragment, List<DisplayItem> items, RoundBox? clip, Page page)
     {
-        // SVG content for <object data="...svg"> elements — render via SvgRenderer.
+        // An <svg>, or an <object> that shows an SVG file.
         if (!string.IsNullOrEmpty(fragment.SvgContent))
         {
-            EmitSvgContent(fragment, items, clip);
+            EmitDrawing(fragment, items, clip, page);
             return;
         }
 
@@ -469,29 +468,27 @@ internal static partial class PaintWalker
     }
 
     /// <summary>
-    /// Renders SVG content stored on the fragment using <see cref="SvgRenderer"/>.
+    /// Shows an SVG that stands in the page. It is drawn as a picture in the size that it has in the image or the window, and the units in it are
+    /// those of the page, before that is zoomed.
     /// </summary>
-    private static void EmitSvgContent(Fragment fragment, List<DisplayItem> items, RoundBox? clip)
+    private static void EmitDrawing(Fragment fragment, List<DisplayItem> items, RoundBox? clip, Page page)
     {
-        if (string.IsNullOrEmpty(fragment.SvgContent))
-            return;
-
-        string svg = SvgPresentation.ApplyToFile(fragment.SvgContent);
+        float zoom = (float)fragment.Style.EffectiveZoom;
+        bool isCut = fragment.Style.Overflow != "visible";
         foreach (var content in ContentEdgesOf(fragment, clip))
         {
             var r = content.Rect;
-            if (r is not { Width: > 0, Height: > 0 })
+            if (r is not { Width: > 0, Height: > 0 } || page.Drawings.Of(fragment.SvgContent!, new SizeF(r.Width / zoom, r.Height / zoom), isCut) is not var (picture, area))
                 continue;
 
-            if (content.IsRound)
+            bool clips = isCut && content.IsRound;
+            if (clips)
                 items.Add(content.ToClip());
 
-            // Pass the box's effective CSS zoom so a view-box-less SVG's raw user-unit geometry scales
-            // with the box (a view-boxed SVG is unaffected — its scale derives from the zoomed bounds).
-            // 1.0 while the native-zoom engine is off, so this is inert by default.
-            items.AddRange(SvgRenderer.RenderSvgContent(svg, r, fragment.Style.EffectiveZoom));
+            var place = new RectangleF(r.X + (area.X * zoom), r.Y + (area.Y * zoom), area.Width * zoom, area.Height * zoom);
+            items.Add(new DrawImageItem { Bounds = place, ImageHandle = picture, DestRect = place });
 
-            if (content.IsRound)
+            if (clips)
                 items.Add(new RestoreItem { Bounds = r });
         }
     }

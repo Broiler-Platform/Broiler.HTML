@@ -168,6 +168,7 @@ public sealed class SvgDocumentTests
         string file = Svg(content + $"{Rect} fill=\"#36c\"/>");
         var time = Stopwatch.StartNew();
         using var drawing = BSvgRasterizer.RasterizeToBitmap(Encoding.UTF8.GetBytes(file))!;
+        SvgMarkupAdapter.Read(file, new SizeF(60, 40), isCut: false)?.Bitmap.Dispose();
 
         Assert.InRange(time.Elapsed.TotalSeconds, 0, 30);
         Assert.Equal((60, 40), (drawing.Width, drawing.Height));

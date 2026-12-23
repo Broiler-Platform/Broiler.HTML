@@ -6,10 +6,10 @@ using static Broiler.HTML.Tests.ShownBoxes;
 
 namespace Broiler.HTML.Tests;
 
-/// <summary>What an SVG file shows. All of it is what Chromium shows.</summary>
+/// <summary>What an SVG shows, whether it is a file or stands in a page. All of it is what Chromium shows.</summary>
 /// <remarks>
 /// Gradients filled only rectangles, so that a shape with one was not there at all. Clips were rectangles, and there were no masks, patterns with
-/// pictures, dashes, or ends of lines. Of 1,292 logos and flags, every tenth looked wrong.
+/// pictures, dashes, or ends of lines. Of 1,292 logos and flags, every tenth looked wrong as a file, and two of three in a page.
 /// </remarks>
 public sealed class SvgDrawingTests
 {
@@ -25,11 +25,14 @@ public sealed class SvgDrawingTests
 
     private static string Image(string svg) => $"<img src=\"data:image/svg+xml;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(svg))}\" style=\"display:block\">";
 
+    private static string InPage(string svg) => $"<div style=\"font-size:0\">{svg}</div>";
+
     /// <summary>A drawing of 60 by 40 pixels shows these boxes.</summary>
     private static void AssertDraws(string content, string boxes, string attributes = "width=\"60\" height=\"40\"")
     {
         string svg = Svg(content, attributes);
         AssertShows(Image(svg), boxes);
+        AssertShows(InPage(svg), boxes);
     }
 
     /// <summary>Two drawings look the same.</summary>
@@ -37,6 +40,7 @@ public sealed class SvgDrawingTests
     {
         const string Size = "width=\"60\" height=\"40\"";
         AssertAlike(Image(Svg(expected, Size)), Image(Svg(actual, Size)));
+        AssertAlike(Image(Svg(expected, Size)), InPage(Svg(actual, Size)));
     }
 
     [Theory]

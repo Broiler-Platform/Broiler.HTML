@@ -33,7 +33,8 @@ internal static partial class PaintWalker
     /// <param name="Viewport">The part of the page to paint. It is empty where that is not known.</param>
     /// <param name="PropagatedFrom">The element whose background went to the canvas. Its box does not paint it again.</param>
     /// <param name="Clips">What clips the boxes that are painted by themselves.</param>
-    private sealed record Page(PaintPlan Plan, RectangleF Viewport, Fragment? PropagatedFrom, ClipState Clips)
+    /// <param name="Drawings">The SVGs that stand in the page.</param>
+    private sealed record Page(PaintPlan Plan, RectangleF Viewport, Fragment? PropagatedFrom, ClipState Clips, PageDrawings Drawings)
     {
         /// <summary>
         /// Whether what is painted at the moment lets something through (<c>opacity</c>). A window fades each item by itself,
@@ -252,7 +253,7 @@ internal static partial class PaintWalker
 
         // Replaced image (e.g. <img> elements)
         if (isVisible)
-            EmitReplacedImage(fragment, items, page.Plan.ClipOf(fragment));
+            EmitReplacedImage(fragment, items, page.Plan.ClipOf(fragment), page);
 
         PaintContent(fragment, items, page, textBackground, asInlineContent ? ContentPhase.Inline : ContentPhase.All);
 
@@ -504,7 +505,7 @@ internal static partial class PaintWalker
             items.Add(shownIn.ToClip(bounds));
 
         if (isVisible)
-            EmitReplacedImage(fragment, items, page.Plan.ClipOf(fragment));
+            EmitReplacedImage(fragment, items, page.Plan.ClipOf(fragment), page);
 
         // Recursively visit block children for their backgrounds
         if (style.Display is not ("table" or "inline-table"))

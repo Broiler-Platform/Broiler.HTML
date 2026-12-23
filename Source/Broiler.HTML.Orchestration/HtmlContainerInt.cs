@@ -124,6 +124,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// <summary>The order in which <see cref="LatestFragmentTree"/> is painted.</summary>
     private PaintPlan? _paintPlan;
 
+    private PageDrawings? _drawings;
+
     internal void InvalidateSelectionPaint() => _selectionPaintDirty = true;
 
     /// <summary>
@@ -1810,7 +1812,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         // Paint path: Fragment tree → DisplayList. Raster backends can replay this
         // into RGraphics, or other frontends can translate it into their own command list.
-        var displayList = PaintWalker.Paint(_paintPlan, paintViewport);
+        var displayList = PaintWalker.Paint(_paintPlan, paintViewport, _drawings ??= new PageDrawings(Adapter));
 
         // Apply scroll offset: shift all display items so that content scrolls
         // within the fixed viewport clip.

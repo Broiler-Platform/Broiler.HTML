@@ -388,6 +388,13 @@ internal sealed class StubImageAdapter : RAdapter
         return data;
     }
 
+    protected override BImage? ImageFromMarkupInt(string svg, SizeF size, bool isCut, out RectangleF area)
+    {
+        var picture = SvgMarkupAdapter.Read(svg, size, isCut);
+        area = picture?.Area ?? RectangleF.Empty;
+        return picture;
+    }
+
     private static BImage? ImageFromData(byte[] data, bool rememberFrames = false)
     {
         if (BSvgRasterizer.IsSvgData(data))

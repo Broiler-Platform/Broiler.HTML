@@ -1,4 +1,3 @@
-using Broiler.HTML.Orchestration.Parse;
 using static Broiler.HTML.Tests.ShownBoxes;
 
 namespace Broiler.HTML.Tests;
@@ -148,16 +147,18 @@ public sealed class SvgColorTests
         AssertIcon($"<object data=\"{address}\" type=\"image/svg+xml\" width=\"60\" height=\"40\"></object>", colour);
     }
 
-    /// <summary>In a file only what is in its tags is changed.</summary>
+    /// <summary>What looks like a colour elsewhere in a file is none.</summary>
     [Theory]
-    [InlineData("<svg fill='none'><text>currentColor</text></svg>", "<svg fill='none'><text>currentColor</text></svg>")]
-    [InlineData("<?xml version=\"1.0\"?><svg width=\"9\"/>", "<?xml version=\"1.0\"?><svg fill=\"black\" width=\"9\"/>")]
-    [InlineData("<svg data-fill=\"9\"><rect fill=\"red\"/></svg>", "<svg fill=\"black\" data-fill=\"9\"><rect fill=\"red\"/></svg>")]
-    [InlineData("<svg fill=\"none\" stroke='currentColor'/>", "<svg fill=\"none\" stroke='black'/>")]
-    [InlineData("<svg style=\"fill:red\"/>", "<svg style=\"fill:red\"/>")]
-    [InlineData("<svg fill=\"none\" stroke=\"currentcolor\"><a currentColor=\"9\" fill=\"url(#currentColor)\"/></svg>", "<svg fill=\"none\" stroke=\"black\"><a currentColor=\"9\" fill=\"url(#currentColor)\"/></svg>")]
-    [InlineData("<svg fill=\"none\"><g color=\"red\"><a stop-color=\"blue\" style=\"stroke:currentColor\"/></g><b stroke=\"currentColor\"/></svg>",
-        "<svg fill=\"none\"><g color=\"red\"><a stop-color=\"blue\" style=\"stroke:red\"/></g><b stroke=\"black\"/></svg>")]
-    [InlineData("no picture", "no picture")]
-    public void A_File_Is_Changed_In_Its_Tags(string file, string expected) => Assert.Equal(expected, SvgPresentation.ApplyToFile(file));
+    [InlineData("data-fill=\"red\"", "", "black")]
+    [InlineData("data-fill=\"red\" fill=\"#0a7\"", "", Green)]
+    [InlineData("fill=\"red\"", "fill=\"url(#currentColor)\"", Green)]
+    [InlineData("fill=\"red\"", "currentColor=\"9\" fill=\"#0a7\"", Green)]
+    [InlineData("fill=\"#0a7\"", "id=\"currentColor\"", Green)]
+    public void A_File_Is_Read_As_It_Is(string root, string shape, string colour)
+    {
+        const string Gradient = "<linearGradient id=\"currentColor\"><stop stop-color=\"#0a7\"/></linearGradient><desc>fill: red</desc>";
+        string file = Svg($"xmlns=\"http://www.w3.org/2000/svg\" {root}", Gradient + Rect.Replace("/>", $" {shape}/>"));
+
+        AssertIcon($"<img src=\"data:image/svg+xml,{Uri.EscapeDataString(file)}\" width=\"60\" height=\"40\">", colour);
+    }
 }

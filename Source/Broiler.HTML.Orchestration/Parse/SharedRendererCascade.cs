@@ -129,7 +129,6 @@ internal static class SharedRendererCascade
         CurrentColor.Apply(box, style);
         IndividualTransforms.Apply(box, style);
         OverflowDirections.Apply(box, style);
-        SvgPresentation.Apply(box, engine, style);
     }
 
     /// <summary>Finds the canonical <see cref="Broiler.Dom.DomDocument"/> behind a box tree, if any.</summary>

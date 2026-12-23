@@ -151,6 +151,8 @@ internal sealed class LayoutTreeBuilder
                 GeneratesPseudoElements(styleSet, before: false));
             GenerateNativeBackdrops(root, engine, baseUrl);
             CurrentColor.Resolve(root);
+            if (engine is not null)
+                SvgPresentation.Prepare(root, engine, _authorEngine);
             SetTextSelectionStyle(htmlContainer, root, engine);
         }
 
@@ -237,6 +239,8 @@ internal sealed class LayoutTreeBuilder
                 engine,
                 GeneratesPseudoElements(styleSet, before: true),
                 GeneratesPseudoElements(styleSet, before: false));
+            if (engine is not null)
+                SvgPresentation.Prepare(nestedRoot, engine, authorEngine);
         }
         finally
         {
@@ -419,9 +423,8 @@ internal sealed class LayoutTreeBuilder
             }
 
             // SVG §7.1: Inline <svg> elements are replaced elements rendered as
-            // inline-block boxes.  Their child elements (rect, circle, path, etc.)
-            // are not CSS-visible — the SVG subtree is serialised to markup and
-            // rendered later by SvgRenderer via PaintWalker.
+            // inline-block boxes. What is in them is drawn from its markup as one picture
+            // (PaintWalker.EmitDrawing), and has no boxes in the page (SvgPresentation.Prepare).
             if (!isVideo && !isAudio &&
                 box.HtmlTag.Name.Equals("svg", StringComparison.OrdinalIgnoreCase))
             {
@@ -435,21 +438,8 @@ internal sealed class LayoutTreeBuilder
                 // (css/compositing/line-with-svg-background is ten such block <svg>s and came
                 // out two to a row), and `svg { display: none }` was overridden into a visible
                 // box, so an author-hidden SVG painted.
-                //
-                // A *nested* <svg> is SVG content rather than a CSS box, and the loop below
-                // deliberately hides every child of the SVG it sits in. Reading the author's
-                // display off such a box would read that hiding back as `display: none` and
-                // drop the inner viewport for good, so only the outermost <svg> — the one that
-                // really is a replaced element in the host document — takes the cascaded value.
-                if (!HasSvgAncestor(box))
-                {
-                    if (box.Display == CssConstants.Inline)
-                        box.Display = CssConstants.InlineBlock;
-                }
-                else
-                {
+                if (box.Display == CssConstants.Inline)
                     box.Display = CssConstants.InlineBlock;
-                }
 
                 ApplySvgReplacedSizing(box);
 
@@ -2284,28 +2274,6 @@ internal sealed class LayoutTreeBuilder
             box.Width = "300px";
         if (heightIsAuto && !hasRatio)
             box.Height = "150px";
-    }
-
-    /// <summary>
-    /// True when <paramref name="box"/> sits inside another <c>&lt;svg&gt;</c> — i.e. it is a
-    /// nested SVG viewport rather than the outermost <c>&lt;svg&gt;</c> the host document lays
-    /// out as a replaced element. The distinction matters because the outer element hides every
-    /// box beneath it (SVG internals are not CSS-visible here), so a nested <c>&lt;svg&gt;</c>
-    /// arrives at the cascade already carrying <c>display: none</c> from its ancestor rather
-    /// than from the stylesheet.
-    /// </summary>
-    private static bool HasSvgAncestor(CssBox box)
-    {
-        for (var ancestor = box.ParentBox; ancestor != null; ancestor = ancestor.ParentBox)
-        {
-            if (ancestor.HtmlTag != null &&
-                ancestor.HtmlTag.Name.Equals("svg", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>Reads an outer <c>&lt;svg&gt;</c>'s <c>width</c>/<c>height</c>

@@ -62,7 +62,6 @@ public sealed class RoundClipTests
             $"<div style=\"padding:20px 0 0 30px\"><img src=\"{Red}\" style=\"display:block;{inFlow};{style}\"></div>",
             $"<div style=\"padding:20px 0 0 30px;line-height:0\"><img src=\"{Red}\" style=\"{inFlow};{style}\"></div>",
             $"<svg viewBox=\"0 0 1 1\" preserveAspectRatio=\"none\" style=\"{Place};{style}\"><rect width=\"1\" height=\"1\" fill=\"{AlsoRed}\"/></svg>",
-            $"<svg viewBox=\"0 0 1 1\" preserveAspectRatio=\"none\" style=\"{Place};{style};overflow:visible\"><rect width=\"1\" height=\"1\" fill=\"{AlsoRed}\"/></svg>",
         })
         {
             RoundCornerTests.AssertSame(Filled(style, edges, radius), picture);

@@ -16,12 +16,12 @@ public sealed class SvgEffectTests
 
     private static BBitmap Draw(string content) => BSvgRasterizer.RasterizeToBitmap(Encoding.UTF8.GetBytes(Svg(content)))!;
 
-    /// <summary>A drawing shows these boxes, as a file. What shines through in two steps is not always the same number.</summary>
+    /// <summary>A drawing shows these boxes, as a file and in a page. What shines through in two steps is not always the same number.</summary>
     private static void AssertDraws(string content, string boxes)
     {
         string svg = Svg(content);
         using var expected = TestContent.Paint(Boxes(boxes), Width, Height);
-        foreach (string page in new[] { $"<img src=\"data:image/svg+xml,{Uri.EscapeDataString(svg)}\" style=\"display:block\">" })
+        foreach (string page in new[] { $"<img src=\"data:image/svg+xml,{Uri.EscapeDataString(svg)}\" style=\"display:block\">", $"<div style=\"font-size:0\">{svg}</div>" })
         {
             using var actual = TestContent.Paint(page, Width, Height);
             TestContent.AssertSame(expected, actual, tolerance: 1);

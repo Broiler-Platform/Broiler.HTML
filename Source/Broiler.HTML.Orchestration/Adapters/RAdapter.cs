@@ -46,6 +46,8 @@ public abstract class RAdapter : IColorResolver, IResourceFactory, IFontCreator,
 
     public BImage? ImageFromBody(byte[] body) => ImageFromBodyInt(body);
 
+    public BImage? ImageFromMarkup(string svg, SizeF size, bool isCut, out RectangleF area) => ImageFromMarkupInt(svg, size, isCut, out area);
+
     public bool IsFontExists(string font) => _fontsHandler.IsFontExists(font);
 
     public void AddFontFamily(BFontFamily fontFamily) => _fontsHandler.AddFontFamily(fontFamily);
@@ -93,6 +95,13 @@ public abstract class RAdapter : IColorResolver, IResourceFactory, IFontCreator,
     /// resource. An adapter that keeps nothing it decoded decodes it each time.
     /// </summary>
     protected virtual BImage? ImageFromBodyInt(byte[] body) => ImageFromStreamInt(new MemoryStream(body, writable: false));
+
+    /// <summary>The picture of an SVG that stands in a page (<see cref="IAdapter.ImageFromMarkup"/>). An adapter that cannot draw any shows none.</summary>
+    protected virtual BImage? ImageFromMarkupInt(string svg, SizeF size, bool isCut, out RectangleF area)
+    {
+        area = RectangleF.Empty;
+        return null;
+    }
 
     protected abstract BFont CreateFontInt(string family, double size, FontStyle style);
 
