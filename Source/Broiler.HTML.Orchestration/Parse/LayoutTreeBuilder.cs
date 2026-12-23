@@ -1360,22 +1360,31 @@ internal sealed class LayoutTreeBuilder
                 // its name really must be ignored.
                 block.Page = childBox.Page;
 
-                // CSS2.1 §10.3.4: a block-level replaced element resolves its
-                // horizontal margins with the non-replaced-block rules, so
-                // `margin-left/right:auto` can center it or push it to one side.
-                // The image is painted as an inline replaced word inside this
-                // anonymous block wrapper, and auto side-margins on an *inline*
-                // replaced box compute to 0 — so without help the image is stuck
-                // flush-left (WPT c43-rpl-bbx-001: `width:50%; margin-left:auto`
-                // must be flush right). When the replaced element has a definite
-                // width and an auto side-margin, hand the block-level width and
-                // horizontal margins to the WRAPPER (which runs the block
-                // auto-margin resolution) and let the inline image fill it.
+                // CSS2.1 §10.3.4: a block-level replaced element resolves its horizontal margins with the
+                // non-replaced-block rules, so `margin-left/right:auto` can center it or push it to one
+                // side. Layout does that by the image's own width and margins (BlockLevelImageLeft in
+                // CssLayoutEngine), and places a floated or positioned image by them, too, so the image
+                // keeps them. The WRAPPER gets them wrong: it is in the flow, and is centered in place of a
+                // floated image; `width:100%` makes a positioned image as wide as the box it is positioned
+                // in, and not as the wrapper; and an `em` is one of the font around the image.
+                //
+                // An image in the flow with a definite width and an auto side margin still hands both to the
+                // wrapper, and fills it, in two cases:
+                // - Its parent is a column flex container or a grid. These take the wrapper for their item,
+                //   and size and place that.
+                // - Its `max-width` is a percentage. Only an image that fills its wrapper gives way to a
+                //   narrower box around it in layout (CssBox.GivesWayToItsContainer). One 600px wide with
+                //   `width:fit-content; max-width:100%` would make a table cell or a flex item 600px wide,
+                //   and one with `max-width:50%` in a float would get narrower with each layout.
+                bool isInFlow = childBox.Float == CssConstants.None
+                    && childBox.Position is not (CssConstants.Absolute or CssConstants.Fixed);
+                bool isItem = box.Display is "flex" or "inline-flex" or "grid" or "inline-grid";
+                bool hasPercentageLimit = childBox.MaxWidth.Contains('%');
                 bool hasAutoSideMargin = childBox.MarginLeft == CssConstants.Auto
                                       || childBox.MarginRight == CssConstants.Auto;
                 bool hasDefiniteWidth = !string.IsNullOrEmpty(childBox.Width)
                                       && childBox.Width != CssConstants.Auto;
-                if (hasAutoSideMargin && hasDefiniteWidth)
+                if (isInFlow && (isItem || hasPercentageLimit) && hasAutoSideMargin && hasDefiniteWidth)
                 {
                     block.Width = childBox.Width;
                     block.MarginLeft = childBox.MarginLeft;
