@@ -151,6 +151,36 @@ public sealed class RendererSelectorStateTests
         Assert.Contains("value=\"typed\"", container.GetHtml());
     }
 
+    /// <summary>
+    /// Another document that was laid out since has left its own mode on the thread. In quirks mode a length needs no unit.
+    /// </summary>
+    [Theory]
+    [InlineData("", "<!DOCTYPE html>", 80)]
+    [InlineData("<!DOCTYPE html>", "", 800)]
+    public void Restyling_Keeps_The_Mode_Of_The_Document(string doctype, string otherDoctype, float width)
+    {
+        using var container = Page(doctype);
+
+        // The first time binds the document, which has a way of its own from then on.
+        for (var time = 0; time < 2; time++)
+        {
+            using var other = Page(otherDoctype);
+            container.RestyleDocument();
+            container.PerformLayout();
+
+            Assert.Equal(doctype.Length == 0, container.IsQuirksMode);
+            Assert.Equal(width, container.GetElementRectangle("a")!.Value.Width);
+        }
+
+        static HtmlContainer Page(string doctype)
+        {
+            var container = new HtmlContainer { MaxSize = new SizeF(800, 600) };
+            container.SetHtmlWithStyleSet(doctype + "<html><body style=\"margin: 0\"><div id=\"a\" style=\"width: 80\">a</div></body></html>");
+            container.PerformLayout();
+            return container;
+        }
+    }
+
     /// <summary>A control a scripting host stamped as interacted with is <c>:user-invalid</c> when it is invalid.</summary>
     [Fact]
     public void A_Stamped_Interaction_Makes_An_Invalid_Control_User_Invalid()

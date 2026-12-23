@@ -74,21 +74,21 @@ internal static class CssDefaults
         input, select   { display: inline-block; border: 1px solid #767676;
                           padding: 1px 2px; background-color: #ffffff; color: black;
                           font-size: 13.3333px; font-family: Arial, sans-serif; }
-        input            { min-width: 173px; height: 1.2em; }
-        input[type=""hidden""] { display: none; min-width: 0; height: auto;
-                          border: none; padding: 0; }
+        /* How large a field is goes by what is in it, and so does the rest of a select's padding (FieldContent). */
+        select           { padding: 1px 0; }
+        input[type=""hidden""] { display: none; border: none; padding: 0; }
         input[type=""checkbox""],
         input[type=""radio""] { min-width: 13px; width: 13px; height: 13px;
                           padding: 0; box-sizing: border-box; }
         /* 13px square with the border, and the margins Chromium and Firefox give the two. */
         input[type=""radio""]    { margin: 3px 3px 0 5px; }
         input[type=""checkbox""] { margin: 3px 3px 3px 4px; }
-        input[type=""range""] { min-width: 0; height: auto; padding: 0; border: none; }
+        input[type=""range""] { padding: 0; border: none; }
+        input[type=""color""] { width: 50px; height: 27px; box-sizing: border-box; }
         input[type=""submit""],
         input[type=""button""],
-        input[type=""reset""] { min-width: 0; padding: 1px 6px;
+        input[type=""reset""] { padding: 1px 6px;
                           background-color: #f0f0f0; text-align: center; }
-        select           { min-width: 60px; height: 1.4em; }
         button           { padding: 1px 6px; background-color: #f0f0f0; text-align: center; }
         /* Chromium's disabled controls: greyed text on a faint grey field. */
         input:disabled,
@@ -102,11 +102,18 @@ internal static class CssDefaults
            tracked in docs/roadmap.md: the tree builder drops a line feed right after the
            textarea start tag, but Broiler.Dom.Html keeps it, so content that starts on the
            line after the tag paints an empty first line. */
-        textarea         { min-width: 170px; min-height: 3em; white-space: pre-wrap; }
+        textarea         { white-space: pre-wrap; }
+        /* The text of an empty field, as Chromium has it: grey on a light and on a dark page, and with all of its
+           spaces. Where it is in the field is up to FieldContent. */
+        ::placeholder    { color: rgb(117, 117, 117) }
+        input::placeholder { white-space: pre }
         /* HTML §15.3.10 (Form controls) resets text properties of these, so they do not have those of the
-           page around them. word-spacing is the only one here yet, see docs/roadmap.md for the others. */
+           page around them. word-spacing is the only one here yet, and the line-height of all but a button, see
+           docs/roadmap.md for the others. */
         button, textarea,
         input, select   { word-spacing: normal }
+        textarea,
+        input, select   { line-height: normal }
         big             { font-size: 1.17em }
         small, sub, sup { font-size: .83em }
         sub             { vertical-align: sub }
