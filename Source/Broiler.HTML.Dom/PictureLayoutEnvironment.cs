@@ -1,0 +1,119 @@
+using System;
+using System.Drawing;
+using System.Text.RegularExpressions;
+using Broiler.CSS;
+using Broiler.Graphics.Adapters;
+using Broiler.HTML.Core;
+using Broiler.Layout.Engine;
+
+namespace Broiler.HTML.Dom;
+
+/// <summary>
+/// The layout environment of a picture. It is that of the page, except that an absolutely positioned picture does not make the page
+/// any wider by a percentage of a width that nobody knows yet.
+/// </summary>
+/// <remarks>
+/// <para>
+/// If the width of a page is not known, the page is laid out 99,999 pixels wide first, to see how wide its content is, and then as
+/// wide as that. <c>width: 100%</c> is no width in the first layout. Layout leaves out other boxes that are as wide as that, but it
+/// counts a picture: one behind the text of a page made an image that follows its content as wide as an image can get.
+/// </para>
+/// <para>
+/// The place to settle this is where layout reports how far the picture reaches. Only then can it be asked what the percentages are
+/// a part of, for a block that wide shrinks to its content as soon as that has been laid out.
+/// </para>
+/// </remarks>
+internal sealed partial class PictureLayoutEnvironment(IHtmlContainerInt container, HtmlLayoutEnvironment page, CssBoxImage picture)
+    : HtmlLayoutEnvironment(container)
+{
+    /// <summary>A box at least this wide has no width of its own. Layout draws the line there as well.</summary>
+    private const double NoWidth = 90999;
+
+    /// <summary>Gives each picture in a tree of boxes an environment of its own.</summary>
+    /// <param name="root">The root of the tree, which has the environment of the page.</param>
+    public static void GiveToPictures(CssBox root, IHtmlContainerInt container)
+    {
+        var page = (HtmlLayoutEnvironment)root.LayoutEnvironment;
+        Visit(root);
+
+        void Visit(CssBox box)
+        {
+            if (box is CssBoxImage picture)
+                picture.LayoutEnvironment = new PictureLayoutEnvironment(container, page, picture);
+
+            foreach (var child in box.Boxes)
+                Visit(child);
+        }
+    }
+
+    internal override BGraphics Graphics => page.Graphics;
+
+    /// <summary>
+    /// The window. A picture is placed in it if no box around the picture is positioned. If nobody knows how wide the window is,
+    /// it is as wide as the page then, or the picture would not show.
+    /// </summary>
+    public override SizeF ViewportSize
+    {
+        get
+        {
+            var window = base.ViewportSize;
+            if (window.Width < NoWidth || picture.Position != CssConstants.Absolute)
+                return window;
+
+            CssBox root = picture;
+            while (root.ParentBox is { } parent)
+                root = parent;
+
+            return window with { Width = root.Size.Width };
+        }
+    }
+
+    /// <summary>How far the page reaches so far. Layout sets it when it is through with the picture.</summary>
+    public override SizeF ActualSize
+    {
+        get => base.ActualSize;
+        set => base.ActualSize = GoesByUnknownWidth() ? value with { Width = Math.Max(base.ActualSize.Width, OwnReach()) } : value;
+    }
+
+    /// <summary>Whether the picture gets wider with the box that it is placed in, while nobody knows how wide that is.</summary>
+    private bool GoesByUnknownWidth()
+    {
+        if (picture.Position != CssConstants.Absolute)
+            return false;
+
+        double around = picture.PercentageSizeBasisWidth();
+        return around >= NoWidth && WidthIn(around) > WidthIn(NoWidth);
+    }
+
+    /// <summary>How wide its style makes the picture in a box of this width. It is 0 if the style leaves that to the picture.</summary>
+    private double WidthIn(double around)
+    {
+        double width = LengthOf(picture.Width), most = LengthOf(picture.MaxWidth);
+        return Math.Max(most > 0 ? Math.Min(width, most) : width, LengthOf(picture.MinWidth));
+
+        double LengthOf(string length) => CssLengthParser.ParseLength(length, around, picture.GetEmHeight());
+    }
+
+    /// <summary>
+    /// How far the picture reaches with what is left of its width if percentages come to nothing, such as a <c>min-width</c> in
+    /// pixels. It counts as if it began where the box around it does, as its place may go by the unknown width, too.
+    /// </summary>
+    private float OwnReach()
+    {
+        // The width of a vertical box may stand in its height, and could not be given back.
+        if (picture.Words is not [CssRectImage word, ..] || CssWritingMode.IsVertical(picture.WritingMode))
+            return 0;
+
+        var (width, minWidth, place) = (picture.SpecifiedWidth, picture.SpecifiedMinWidth, word.Rectangle);
+        picture.Width = Percentages().Replace(picture.Width, "0%");
+        picture.MinWidth = Percentages().Replace(picture.MinWidth, "0%");
+        CssLayoutEngine.MeasureImageSize(this, word);
+        double own = picture.GetMinimumWidth();
+        (picture.Width, picture.MinWidth, word.Rectangle) = (width, minWidth, place);
+
+        return own > 0 ? (float)(picture.ContainingBlock.Location.X - RootLocation.X + own) : 0;
+    }
+
+    [GeneratedRegex(@"(\d+\.?\d*|\.\d+)(e[+-]?\d+)?%", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Percentages();
+}
