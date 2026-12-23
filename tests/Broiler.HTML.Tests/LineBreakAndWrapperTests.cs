@@ -30,7 +30,7 @@ public sealed class LineBreakAndWrapperTests
     [InlineData("a<span style=\"position:absolute\">x</span><br>b", 1)]
     [InlineData("<div style=\"position:absolute\">x</div>a<br><br>b", 2)]
     [InlineData("<span style=\"display:inline-block;width:9px;height:9px\"></span><br>b", 1)]
-    [InlineData("<span style=\"display:inline-table\">a</span><br>b", 1)]
+    [InlineData("<table style=\"display:inline-table;vertical-align:top\" cellspacing=\"0\" cellpadding=\"0\"><tr><td>a</td></tr></table><br>b", 1)]
     // After an inline box it matters what is at the end of that.
     [InlineData("<i>a</i><br>b", 1)]
     [InlineData("<i>a<br>c</i><br>b", 2)]
