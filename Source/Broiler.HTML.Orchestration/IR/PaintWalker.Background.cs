@@ -40,7 +40,7 @@ internal static partial class PaintWalker
         if (!HasBackgroundImage(style))
             return [];
 
-        var images = SplitOnTopLevelCommas(style.BackgroundImage);
+        var images = ImagesOf(style.BackgroundImage);
         var pictures = NormalizeBackgroundImageHandles(fragment.BackgroundImageHandle, images.Count);
         var repeats = ValuesOf(style.BackgroundRepeat, "repeat");
         var attachments = ValuesOf(style.BackgroundAttachment, "scroll");
@@ -77,6 +77,13 @@ internal static partial class PaintWalker
 
         return layers;
     }
+
+    /// <summary>
+    /// The images in a list. Most have one, and the address of a picture may be a megabyte of data, in which there is no need to
+    /// look for commas.
+    /// </summary>
+    private static List<string> ImagesOf(string list) =>
+        list.StartsWith("url(", StringComparison.OrdinalIgnoreCase) && list.IndexOf(')') == list.Length - 1 ? [list] : SplitOnTopLevelCommas(list);
 
     /// <summary>The values of a property that has one for each image of a background: at least one.</summary>
     private static IReadOnlyList<string> ValuesOf(string? list, string initial)
@@ -118,7 +125,7 @@ internal static partial class PaintWalker
             return clips[0];
 
         // The images have to be counted only where it matters which one it is.
-        int images = SplitOnTopLevelCommas(style.BackgroundImage ?? "").Count;
+        int images = ImagesOf(style.BackgroundImage ?? "").Count;
         return clips[(Math.Max(1, images) - 1) % clips.Count];
     }
 
