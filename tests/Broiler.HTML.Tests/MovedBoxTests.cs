@@ -125,7 +125,7 @@ public sealed class MovedBoxTests
     [InlineData("translateX(10vw)", 20, 0)]
     [InlineData("translate(7px, 3px) translateY(100%)", 7, 23)]
     [InlineData("matrix(1, 0, 0, 1, 7, 3)", 7, 3)]
-    [InlineData("matrix(1 0 0 1 7 3)", 7, 3)]
+    [InlineData("matrix(1 0 0 1 7 3)", 0, 0)] // It needs commas.
     public void A_Box_Is_Moved_As_In_Browsers(string transform, int x, int y)
     {
         using var container = TiledPaint.Lay(
