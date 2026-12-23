@@ -605,7 +605,7 @@ internal sealed class LayoutTreeBuilder
         if (style.TryGetValue("color", out var foreground))
             htmlContainer.SelectionForeColor = htmlContainer.ParseCssColor(foreground);
 
-        if (style.TryGetValue("background-color", out var background))
+        if (BackgroundShorthand.ColorOf(style) is { } background)
             htmlContainer.SelectionBackColor = htmlContainer.ParseCssColor(background);
     }
 
@@ -696,6 +696,7 @@ internal sealed class LayoutTreeBuilder
                 CssUtils.SetPropertyValue(pseudoBox, prop.Key, value);
         }
 
+        BackgroundShorthand.Apply(pseudoBox, properties);
         CurrentColor.Apply(pseudoBox, properties);
         IndividualTransforms.Apply(pseudoBox, properties);
         OverflowDirections.Apply(pseudoBox, properties);

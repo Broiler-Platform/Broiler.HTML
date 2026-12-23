@@ -125,6 +125,7 @@ internal static class SharedRendererCascade
             CssUtils.SetPropertyValue(box, pair.Key, pair.Value);
         }
 
+        BackgroundShorthand.Apply(box, style);
         CurrentColor.Apply(box, style);
         IndividualTransforms.Apply(box, style);
         OverflowDirections.Apply(box, style);

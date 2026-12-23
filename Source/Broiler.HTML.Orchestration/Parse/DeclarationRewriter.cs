@@ -25,10 +25,11 @@ internal static class DeclarationRewriter
             : attribute;
 
     private static bool MayChange(string attribute) => attribute.Contains("overflow", StringComparison.OrdinalIgnoreCase)
-        || attribute.Contains("border", StringComparison.OrdinalIgnoreCase) || attribute.Contains("outline", StringComparison.OrdinalIgnoreCase);
+        || attribute.Contains("border", StringComparison.OrdinalIgnoreCase) || attribute.Contains("outline", StringComparison.OrdinalIgnoreCase)
+        || attribute.Contains("background", StringComparison.OrdinalIgnoreCase);
 
     private static CssDeclaration[]? Rewrite(CssDeclaration declaration) =>
-        OverflowDirections.Expand(declaration) ?? CurrentColor.NameIn(declaration);
+        OverflowDirections.Expand(declaration) ?? CurrentColor.NameIn(declaration) ?? BackgroundShorthand.Expand(declaration);
 
     private static List<CssRule>? Rewrite(IReadOnlyList<CssRule> rules)
     {
