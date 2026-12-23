@@ -2146,18 +2146,11 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         // written into the element's value attribute, or a textarea's text: its default value, which
         // the document's own selectors, a form reset and a script's getAttribute all read.
         if (box.SourceElement is { } element)
-        {
             FormState.SetDirtyValue(element, value);
 
-            // With the first character a placeholder goes, and after the last one it comes back.
-            if (box.Boxes.Exists(static child => child is PlaceholderBox) || FieldPlaceholder.TextOf(element, FormState) is not null)
-            {
-                RestyleDocument();
-                return;
-            }
-        }
-
-        box.SetGeneratedTextContent(value);
+        // With the first character a placeholder goes, and after the last one it comes back.
+        if (!FieldContent.TrySetText(box, value))
+            RestyleDocument();
     }
 
     /// <summary>
