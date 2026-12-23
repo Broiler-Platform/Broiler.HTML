@@ -359,6 +359,9 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// <summary>How high a window counts as that nobody has given a height, while a page is laid out in it.</summary>
     private float? _heightWithoutOne;
 
+    /// <summary>How wide the page has been laid out. The root box may be less wide after that.</summary>
+    private float _laidOutWidth;
+
     /// <summary>The window of the last layout, if nobody had given it a height.</summary>
     private EndlessWindow? _endlessWindow;
 
@@ -1651,7 +1654,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         _heightWithoutOne = height;
         if (isAgain)
         {
-            LayOut(Root!.Size.Width, 0);
+            LayOut(_laidOutWidth, 0);
             return;
         }
 
@@ -1668,6 +1671,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         void LayOut(float width, float rootHeight)
         {
+            _laidOutWidth = width;
             Root!.Size = new SizeF(width, rootHeight);
             ActualSize = SizeF.Empty;
             LayoutPassCounter.Record();

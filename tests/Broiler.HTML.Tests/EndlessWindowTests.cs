@@ -279,12 +279,40 @@ public sealed class EndlessWindowTests
     {
         foreach (string doctype in (string[])["<!DOCTYPE html>", ""])
         {
+            // As for an image: the first layout finds out how wide the page is.
             string html = doctype + $"<html><head><style>body{{margin:0}}{css}</style></head><body>{body.Replace("LINES", Lines)}</body></html>";
-            using var container = LaidOut(html, new SizeF(800, 0));
+            using var container = LaidOut(html);
+            container.MaxSize = new SizeF(800, 0);
+            container.PerformLayout();
 
             Assert.Empty(WordsThatCannotBeRead(container));
             float most = body.Contains("LINES") ? 1700 : 680;
             Assert.True(container.ActualSize.Height < most, $"The page is {container.ActualSize.Height} pixels tall.");
+        }
+    }
+
+    /// <summary>
+    /// Automatic margins put a box into the middle of a window with a height. That needs no more room than the box itself, and the
+    /// box lies over nothing that comes after it.
+    /// </summary>
+    [Theory]
+    [InlineData("height:100vh", "inset:0;margin:auto;width:200px;height:60px")]
+    [InlineData("height:calc(100vh - 50px)", "inset:0;margin:auto;width:80%;height:60px")]
+    [InlineData("min-height:100vh", "inset:0;margin:auto;width:fit-content;height:fit-content")]
+    [InlineData("height:100vh", "top:0;bottom:0;width:100%;margin:auto 0;height:60px")]
+    [InlineData("height:100vh", "top:50%;width:100%;margin-top:-30px;height:60px")]
+    public void A_Box_In_The_Middle_Takes_Only_Its_Own_Room(string window, string box)
+    {
+        using var container = LaidOut(Page($".a{{{window};position:relative}}.t{{position:absolute;{box}}}",
+            "<div id=a class=a><div id=t class=t><div style=\"height:60px\">Title</div></div></div><div id=p>Text</div>"));
+
+        // An image is laid out once more when its width is known.
+        for (int layout = 1; layout <= 2; layout++)
+        {
+            Assert.Equal((0, 60), (Box(container, "t").Top, Box(container, "t").Height));
+            Assert.Equal((60, 60), (Box(container, "a").Height, Box(container, "p").Top));
+            container.MaxSize = new SizeF(800, 0);
+            container.PerformLayout();
         }
     }
 
@@ -355,6 +383,21 @@ public sealed class EndlessWindowTests
         container.MaxSize = new SizeF(800, 0);
         container.PerformLayout();
         Assert.Equal(inEndless, panes.Select(id => Box(container, id)));
+    }
+
+    /// <summary>How wide an image is does not depend on whether the window has a height.</summary>
+    [Theory]
+    [InlineData(".p{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}", "<div class=a><img class=p src=\"PICTURE\"><div>Hero</div></div>")]
+    [InlineData(".p{position:absolute;bottom:0;left:0;height:50%}", "<div class=a><img class=p src=\"PICTURE\"><div>Hero</div></div>")]
+    [InlineData(".p{position:absolute;inset:0;margin:auto;width:200px;height:60px}", "<div class=a><div class=p>Title</div></div>")]
+    [InlineData(".p{position:fixed;bottom:0;width:100%}", "<div class=a>Text</div><div class=p>A footer that is wider</div>")]
+    [InlineData(".a{display:flex;flex-direction:column}.p{margin-top:auto}", "<div class=a>Text<div class=p>A footer that is wider</div></div>")]
+    public void The_Width_Is_The_Same_As_In_A_Window_With_A_Height(string css, string body)
+    {
+        const string Picture = "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22600%22 height=%22300%22/%3E";
+        string html = Page($".a{{height:100vh;position:relative}}{css}", body.Replace("PICTURE", Picture));
+
+        Assert.Equal(ImageOf(html.Replace("100vh", "600px")).Width, ImageOf(html).Width);
     }
 
     /// <summary>What the height of the window has nothing to do with is where it always is.</summary>
