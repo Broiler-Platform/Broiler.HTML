@@ -264,6 +264,8 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     /// <summary>The place of a rectangle on the surface, from one pixel to another.</summary>
     private RectangleF ToPixels(RectangleF rect) => WholePixels.Of(Translate(rect));
 
+    public SizeF PixelsPerUnit => new(MathF.Abs(_scaleX), MathF.Abs(_scaleY));
+
     /// <summary>The same place in the coordinates of what is drawn.</summary>
     public RectangleF MoveToPixels(RectangleF rect)
     {

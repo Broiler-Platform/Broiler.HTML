@@ -706,11 +706,12 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         if (item.ImageHandle is not BImage image)
             return;
 
-        if (item.SourceRect != RectangleF.Empty)
-            g.DrawImage(image, item.DestRect, item.SourceRect);
-        else
-            g.DrawImage(image, item.DestRect);
+        var part = item.SourceRect == RectangleF.Empty ? new RectangleF(0, 0, (float)image.Width, (float)image.Height) : item.SourceRect;
+        (image, part) = ISizedPicture.ForSize(image, part, item.DestRect.Size, ScaleOf(g));
+        g.DrawImage(image, item.DestRect, part);
     }
+
+    private static SizeF ScaleOf(BGraphics g) => g is IPixelSurface surface ? surface.PixelsPerUnit : new SizeF(1f, 1f);
 
     private static void RenderDrawTiledImage(BGraphics g, DrawTiledImageItem item)
     {
@@ -725,6 +726,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         // the visual tile dimensions differ from the source image dimensions.
         float tileW = item.TileWidth > 0 ? item.TileWidth : srcRect.Width;
         float tileH = item.TileHeight > 0 ? item.TileHeight : srcRect.Height;
+        (image, srcRect) = ISizedPicture.ForSize(image, srcRect, new SizeF(tileW, tileH), ScaleOf(g));
 
         var fill = item.FillRect;
         var positioningArea = item.PositioningArea == RectangleF.Empty ? fill : item.PositioningArea;

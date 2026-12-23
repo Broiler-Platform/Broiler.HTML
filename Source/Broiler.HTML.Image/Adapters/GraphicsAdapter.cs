@@ -176,6 +176,8 @@ internal sealed class GraphicsAdapter : BGraphics, ITileParallelSurface, IBounds
             new SizeF((float)cornerSw, (float)cornerSwY)));
     }
 
+    public SizeF PixelsPerUnit => _rasterCanvas?.PixelsPerUnit ?? new SizeF(1f, 1f);
+
     public RectangleF ToPixels(RectangleF box) => _rasterCanvas?.MoveToPixels(box) ?? box;
 
     public bool CanFillRings => CanUseRaster;

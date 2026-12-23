@@ -602,36 +602,28 @@ public static partial class HtmlGraphicsRenderListBuilder
     private static void DrawImage(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
         Dictionary<object, BImageHandle> imageCache, object? imageHandle, RectangleF source, RectangleF destination, double opacity)
     {
-        if (imageHandle == null || !IsDrawable(destination) || opacity <= 0)
+        if (imageHandle is not BImage picture || !IsDrawable(destination) || opacity <= 0)
             return;
 
-        BImageHandle image = GetImage(renderer, images, imageCache, imageHandle);
-        if (!image.IsValid)
-            return;
-
-        if (!IsDrawable(source))
-            source = new RectangleF(0, 0, (float)image.PixelSize.Width, (float)image.PixelSize.Height);
-
-        list.DrawImage(image, ToRect(source), ToRect(destination), opacity);
+        BImageHandle image = GetImage(renderer, images, imageCache, picture, destination.Size, ref source);
+        if (image.IsValid)
+            list.DrawImage(image, ToRect(source), ToRect(destination), opacity);
     }
 
     private static void DrawTiledImage(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
         Dictionary<object, BImageHandle> imageCache, DrawTiledImageItem item, double opacity)
     {
-        if (item.ImageHandle == null || !IsDrawable(item.FillRect) || opacity <= 0)
+        if (item.ImageHandle is not BImage picture || !IsDrawable(item.FillRect) || opacity <= 0)
             return;
 
-        BImageHandle image = GetImage(renderer, images, imageCache, item.ImageHandle);
-        if (!image.IsValid)
-            return;
-
-        RectangleF source = IsDrawable(item.SourceRect)
-            ? item.SourceRect
-            : new RectangleF(0, 0, (float)image.PixelSize.Width, (float)image.PixelSize.Height);
-
-        float tileWidth = item.TileWidth > 0 ? item.TileWidth : source.Width;
-        float tileHeight = item.TileHeight > 0 ? item.TileHeight : source.Height;
+        RectangleF source = item.SourceRect;
+        float tileWidth = item.TileWidth > 0 ? item.TileWidth : IsDrawable(source) ? source.Width : (float)picture.Width;
+        float tileHeight = item.TileHeight > 0 ? item.TileHeight : IsDrawable(source) ? source.Height : (float)picture.Height;
         if (tileWidth <= 0 || tileHeight <= 0)
+            return;
+
+        BImageHandle image = GetImage(renderer, images, imageCache, picture, new SizeF(tileWidth, tileHeight), ref source);
+        if (!image.IsValid)
             return;
 
         RectangleF fill = item.FillRect;
@@ -681,18 +673,26 @@ public static partial class HtmlGraphicsRenderListBuilder
         list.PopClip();
     }
 
-    private static BImageHandle GetImage(IBroilerRenderer renderer, List<BImageHandle> images, 
-        Dictionary<object, BImageHandle> imageCache, object imageHandle)
+    /// <summary>The image of a picture as it is best drawn in a size (<see cref="ISizedPicture"/>).</summary>
+    /// <param name="shown">The size in which the part is shown.</param>
+    /// <param name="part">The part of the picture that is shown, all of it if that is empty. It comes back in pixels of the image.</param>
+    private static BImageHandle GetImage(IBroilerRenderer renderer, List<BImageHandle> images,
+        Dictionary<object, BImageHandle> imageCache, BImage picture, SizeF shown, ref RectangleF part)
     {
-        if (imageCache.TryGetValue(imageHandle, out BImageHandle cached))
+        if (!IsDrawable(part))
+            part = new RectangleF(0, 0, (float)picture.Width, (float)picture.Height);
+
+        int scale = ImageScale(renderer);
+        (picture, part) = ISizedPicture.ForSize(picture, part, shown, new SizeF(scale, scale));
+        if (imageCache.TryGetValue(picture, out BImageHandle cached))
             return cached;
 
-        if (!Image.HtmlRender.TryCreatePixelBuffer(imageHandle, out BPixelBuffer? pixels))
+        if (!Image.HtmlRender.TryCreatePixelBuffer(picture, out BPixelBuffer? pixels))
             return BImageHandle.Invalid;
 
         BImageHandle image = renderer.CreateImage(pixels);
         images.Add(image);
-        imageCache[imageHandle] = image;
+        imageCache[picture] = image;
         return image;
     }
 
