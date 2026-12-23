@@ -503,9 +503,13 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     /// edges go from the font's own outline straight into a pooled list. Sorted by where they start, the
     /// edges let a scanline look only at those that reach it instead of at the whole outline.
     /// </remarks>
-    public void FillGlyphContours(IReadOnlyList<PointF[]> contours, BColor color, GlyphPlacement? placement = null)
+    public void FillGlyphContours(IReadOnlyList<PointF[]> contours, BColor color, GlyphPlacement? placement = null) =>
+        FillContours(contours, new ContourFill(color), placement);
+
+    /// <summary>Fills any outlines in the same way.</summary>
+    public void FillContours(IReadOnlyList<PointF[]> contours, ContourFill fill, GlyphPlacement? placement = null)
     {
-        if (contours == null || contours.Count == 0 || color.A == 0)
+        if (contours == null || contours.Count == 0 || fill.Color.A == 0)
             return;
 
         int pointCount = 0;
@@ -529,9 +533,9 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
             sorted.Sort(static (left, right) => left.Top.CompareTo(right.Top));
 
             if (BRasterParallelism.StaysInline(minY, maxY, maxX - minX + 1, !_bandsDisabled && target.SupportsConcurrentPixelWrites))
-                FillGlyphRows(sorted, target, color, minX, maxX, minY, maxY, allVisible);
+                FillGlyphRows(sorted, target, fill, minX, maxX, minY, maxY, allVisible);
             else
-                FillGlyphBands(edges, edgeCount, target, color, minX, maxX, minY, maxY, allVisible);
+                FillGlyphBands(edges, edgeCount, target, fill, minX, maxX, minY, maxY, allVisible);
         }
         finally
         {
@@ -586,18 +590,21 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     /// Fills a glyph large enough to be split: a drop cap, headline text. On its own so that only such a
     /// glyph pays for the delegate.
     /// </summary>
-    private void FillGlyphBands(GlyphEdge[] edges, int edgeCount, BBitmap target, BColor color, int minX, int maxX, int minY, int maxY, bool allVisible) =>
+    private void FillGlyphBands(GlyphEdge[] edges, int edgeCount, BBitmap target, ContourFill fill, int minX, int maxX, int minY, int maxY, bool allVisible) =>
         ForEachBand(minY, maxY, minX, maxX, (fromY, toY) =>
-            FillGlyphRows(edges.AsSpan(0, edgeCount), target, color, minX, maxX, fromY, toY, allVisible));
+            FillGlyphRows(edges.AsSpan(0, edgeCount), target, fill, minX, maxX, fromY, toY, allVisible));
 
     /// <summary>
     /// Fills the rows from <paramref name="fromY"/> to <paramref name="toY"/> of a glyph whose
     /// <paramref name="edges"/> are sorted by <see cref="GlyphEdge.Top"/>.
     /// </summary>
-    private void FillGlyphRows(ReadOnlySpan<GlyphEdge> edges, BBitmap target, BColor color, int minX, int maxX, int fromY, int toY, bool allVisible)
+    private void FillGlyphRows(ReadOnlySpan<GlyphEdge> edges, BBitmap target, ContourFill fill, int minX, int maxX, int fromY, int toY, bool allVisible)
     {
         const int subSamples = 4;
         const int stackLimit = 256;
+
+        // Up to so many, putting each in its place takes no longer than sorting them.
+        const int fewCrossings = 64;
         int width = maxX - minX + 1;
         Span<float> coverage = width <= stackLimit ? stackalloc float[width] : new float[width];
 
@@ -619,6 +626,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
                     active[activeCount++] = next++;
 
                 int crossingCount = 0;
+                bool areMany = activeCount > fewCrossings;
                 for (int i = 0; i < activeCount;)
                 {
                     ref readonly var edge = ref edges[active[i]];
@@ -632,7 +640,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
                     float t = (sampleY - edge.From.Y) / edge.DeltaY;
                     float x = edge.From.X + t * edge.DeltaX;
                     int slot = crossingCount++;
-                    for (; slot > 0 && crossings[slot - 1] > x; slot--)
+                    for (; !areMany && slot > 0 && crossings[slot - 1] > x; slot--)
                     {
                         crossings[slot] = crossings[slot - 1];
                         directions[slot] = directions[slot - 1];
@@ -643,11 +651,14 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
                     i++;
                 }
 
+                if (areMany)
+                    crossings[..crossingCount].Sort(directions[..crossingCount]);
+
                 int winding = 0;
                 for (int i = 0; i < crossingCount - 1; i++)
                 {
                     winding += directions[i];
-                    if (winding != 0)
+                    if (fill.IsEvenOdd ? winding % 2 != 0 : winding != 0)
                         AccumulateGlyphSpan(coverage, minX, crossings[i], crossings[i + 1], 1f / subSamples);
                 }
             }
@@ -666,6 +677,7 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
                 if (cov <= 0f)
                     continue;
 
+                var color = fill.ColorAt is { } colorAt ? colorAt(x, y) : fill.Color;
                 byte a = (byte)Math.Clamp((int)Math.Round(color.A * cov), 0, 255);
                 BlendPixel(target, x, y, new BColor(color.R, color.G, color.B, a));
             }
@@ -1038,6 +1050,20 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
     public void SaveBlendLayer(string blendMode) => OpenLayer(1f, PixelBlending.Parse(blendMode));
 
     public void RestoreBlendLayer() => CloseLayer();
+
+    /// <summary>Opens a layer that shows only as far as a picture is opaque.</summary>
+    /// <param name="place">Where the picture lies. Nothing shows beyond it.</param>
+    public void SaveMaskedLayer(BBitmap mask, Point place)
+    {
+        PushClip(new RectangleF(place, new SizeF(mask.Width, mask.Height)));
+        _layerStack.Push(new LayerState(RentLayerBuffer(), 1f, PixelBlend.Normal, CurrentClipBounds) { Mask = mask, Place = place });
+    }
+
+    public void RestoreMaskedLayer()
+    {
+        CloseLayer();
+        PopClip();
+    }
 
     /// <summary>
     /// Opens a layer that fills what has been drawn into the layer below it: its content shows there and
@@ -1561,6 +1587,9 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         if (layer.Filter is { } filter)
             source = filter.Apply(source);
 
+        if (layer.Mask is { } mask)
+            source = ApplyOpacity(source, mask.GetPixel(x - layer.Place.X, y - layer.Place.Y).A / 255f);
+
         if (layer.Opacity < 1f)
             source = ApplyOpacity(source, layer.Opacity);
 
@@ -1901,7 +1930,10 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         /// <summary>Whether the layer fills what the one below it holds, instead of being drawn over it.</summary>
         public bool FillsLayerBelow { get; init; }
 
-        /// <summary>The pixel that its buffer begins with, for one that does not lie on the surface.</summary>
+        /// <summary>A picture that the layer shows through, as far as that is opaque.</summary>
+        public BBitmap? Mask { get; init; }
+
+        /// <summary>The pixel that its buffer begins with, for one that does not lie on the surface, or its mask.</summary>
         public Point Place { get; init; }
 
         /// <summary>The box drawn into so far (<see cref="BCanvas.MarkPainted"/>): often a small part of the clip.</summary>

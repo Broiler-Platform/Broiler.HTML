@@ -63,6 +63,19 @@ public sealed class BBitmap : IDisposable
         }
     }
 
+    /// <summary>Makes each pixel as opaque as it is light, which is how a mask is read (CSS Masking 1 §7.10).</summary>
+    internal void MakeLightOpaque()
+    {
+        for (int y = 0; y < Height; y++)
+        {
+            foreach (ref uint pixel in GetRow(y, 0, Width - 1))
+            {
+                uint light = (((pixel & 0xFF) * 13933) + (((pixel >> 8) & 0xFF) * 46871) + (((pixel >> 16) & 0xFF) * 4732)) >> 16;
+                pixel = light * (pixel >> 24) / 255 << 24;
+            }
+        }
+    }
+
     private static Lazy<ImageAdapter> HalfOf(BBitmap picture) => new(() => new ImageAdapter(HalfSize.Of(picture)));
 
     public BColor GetPixel(int x, int y)
