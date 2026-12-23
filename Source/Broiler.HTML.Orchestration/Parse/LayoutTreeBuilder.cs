@@ -907,7 +907,7 @@ internal sealed class LayoutTreeBuilder
             HtmlConstants.Font => BoxKind.Font,
             HtmlConstants.Input => BoxKind.Input,
             "h1" or "h2" or "h3" or "h4" or "h5" or "h6" => BoxKind.Heading,
-            "object" when box is CssBoxImage => BoxKind.ReplacedImage,
+            "object" or "embed" when box is CssBoxImage => BoxKind.ReplacedImage,
             _ => BoxKind.Anonymous,
         };
 
@@ -2022,9 +2022,8 @@ internal sealed class LayoutTreeBuilder
                 childBox.HtmlTag != null &&
                 childBox.HtmlTag.Name.Equals("object", StringComparison.OrdinalIgnoreCase))
             {
-                // This <object> was promoted to CssBoxImage because its data
-                // attribute contains a data:image URI.  Remove fallback children
-                // so only the image renders.
+                // This <object> was promoted to CssBoxImage because its data is an image
+                // or an SVG file. Remove fallback children so only the image renders.
                 childBox.Boxes.Clear();
             }
 
