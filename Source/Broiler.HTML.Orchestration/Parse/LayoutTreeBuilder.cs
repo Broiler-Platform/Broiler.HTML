@@ -1032,7 +1032,8 @@ internal sealed class LayoutTreeBuilder
                     box.MarginTop = box.MarginBottom = TranslateLength(value);
                     break;
                 case HtmlConstants.Width:
-                    box.Width = TranslateLength(value);
+                    if (!tag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase) || !IsZeroDimension(value))
+                        box.Width = TranslateLength(value);
                     break;
             }
         }
@@ -1175,6 +1176,23 @@ internal sealed class LayoutTreeBuilder
             System.Globalization.CultureInfo.InvariantCulture, out var parsed) ? Math.Min(parsed, 10) : 10;
         var size = sign == 0 ? number : 3 + (sign * number);
         return LegacyFontSizes[Math.Clamp(size, 1, LegacyFontSizes.Length) - 1];
+    }
+
+    /// <summary>
+    /// Whether the number that a dimension attribute starts with is zero, whatever comes after it: <c>0</c>, <c>0%</c>,
+    /// <c>0px</c>.
+    /// </summary>
+    /// <remarks>
+    /// The HTML Standard ignores such a <c>width</c> on a <c>&lt;table&gt;</c> (§15.3.8). As the <c>width: 0</c> of a style
+    /// sheet, it would make the table as narrow as its cells get.
+    /// </remarks>
+    private static bool IsZeroDimension(string value)
+    {
+        var text = value.AsSpan().TrimStart(" \t\n\f\r");
+        int end = text.IndexOfAnyExcept("0123456789.");
+        var number = end < 0 ? text : text[..end];
+
+        return !number.IsEmpty && !number.ContainsAnyInRange('1', '9');
     }
 
     private static string TranslateLength(string htmlLength)
