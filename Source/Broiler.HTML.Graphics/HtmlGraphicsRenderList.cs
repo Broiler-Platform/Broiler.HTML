@@ -666,52 +666,16 @@ public static partial class HtmlGraphicsRenderListBuilder
         string.Equals(style, "dashed", StringComparison.OrdinalIgnoreCase)
         || string.Equals(style, "dotted", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// A dashed or dotted side, as a run of solid rectangles. Both styles used to fall through to
-    /// the solid case, so a dashed rule was indistinguishable from a solid one.
-    /// </summary>
-    /// <remarks>
-    /// CSS does not specify dash geometry, and engines differ; these are the conventional
-    /// proportions — dashes three times the border width with equal gaps, dots one width square
-    /// with one width between. The run is fitted to the side's length so it starts and ends on a
-    /// dash rather than being cut mid-gap, which is what makes a short side still read as dashed.
-    /// </remarks>
-    private static void DrawDashedBorderSide(BRenderList list, bool horizontal, RectangleF rect, BColor color, string style, double width, double opacity)
+    /// <summary>A dashed or dotted side, as a rectangle for each dash and a circle for each dot, if that is not too small for one.</summary>
+    private static void DrawDashedBorderSide(BRenderList list, bool isHorizontal, RectangleF side, BColor color, string style, double width, double opacity)
     {
-        double length = horizontal ? rect.Width : rect.Height;
-        if (length <= 0)
-            return;
-
-        bool dotted = string.Equals(style, "dotted", StringComparison.OrdinalIgnoreCase);
-        double dash = Math.Max(1d, dotted ? width : width * 3d);
-        double gap = Math.Max(1d, width);
-
-        // Fit a whole number of periods so the side ends on a dash. One period minimum: a side
-        // shorter than a single dash is drawn solid, which is what every engine does.
-        int periods = (int)Math.Round((length + gap) / (dash + gap), MidpointRounding.AwayFromZero);
-        if (periods <= 1)
+        bool isDotted = string.Equals(style, "dotted", StringComparison.OrdinalIgnoreCase);
+        foreach (var part in DashedSide.PartsOf(side, isHorizontal, width, isDotted))
         {
-            FillRect(list, rect, color, opacity);
-            return;
-        }
-
-        double period = (length + gap) / periods;
-        double dashLength = Math.Max(1d, period - gap);
-
-        for (int index = 0; index < periods; index++)
-        {
-            double offset = index * period;
-            double span = Math.Min(dashLength, length - offset);
-            if (span <= 0)
-                break;
-
-            FillRect(
-                list,
-                horizontal
-                    ? new RectangleF((float)(rect.X + offset), rect.Y, (float)span, rect.Height)
-                    : new RectangleF(rect.X, (float)(rect.Y + offset), rect.Width, (float)span),
-                color,
-                opacity);
+            if (DashedSide.HasRoundDots(width, isDotted))
+                list.FillRoundedRect(ToRect(part), ToColor(color, opacity), part.Width / 2, part.Height / 2);
+            else
+                FillRect(list, part, color, opacity);
         }
     }
 

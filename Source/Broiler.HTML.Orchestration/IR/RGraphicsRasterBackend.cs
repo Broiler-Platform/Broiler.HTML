@@ -413,8 +413,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
             }
             else
             {
-                var pen = CreateBorderPen(g, item.TopStyle, item.TopColor, widths.Top);
-                g.DrawLine(pen, Math.Ceiling(bounds.Left), bounds.Top + widths.Top / 2, bounds.Right - 1, bounds.Top + widths.Top / 2);
+                DrawDashedSide(g, bounds with { Height = (float)widths.Top }, isHorizontal: true, item.TopColor, item.TopStyle, widths.Top);
             }
         }
 
@@ -436,8 +435,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
             }
             else
             {
-                var pen = CreateBorderPen(g, item.LeftStyle, item.LeftColor, widths.Left);
-                g.DrawLine(pen, bounds.Left + widths.Left / 2, Math.Ceiling(bounds.Top), bounds.Left + widths.Left / 2, Math.Floor(bounds.Bottom));
+                DrawDashedSide(g, bounds with { Width = (float)widths.Left }, isHorizontal: false, item.LeftColor, item.LeftStyle, widths.Left);
             }
         }
 
@@ -459,9 +457,8 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
             }
             else
             {
-                var pen = CreateBorderPen(g, item.BottomStyle, item.BottomColor, widths.Bottom);
-                g.DrawLine(pen, Math.Ceiling(bounds.Left), bounds.Bottom - widths.Bottom / 2,
-                    bounds.Right - 1, bounds.Bottom - widths.Bottom / 2);
+                var side = bounds with { Y = (float)(bounds.Bottom - widths.Bottom), Height = (float)widths.Bottom };
+                DrawDashedSide(g, side, isHorizontal: true, item.BottomColor, item.BottomStyle, widths.Bottom);
             }
         }
 
@@ -483,9 +480,8 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
             }
             else
             {
-                var pen = CreateBorderPen(g, item.RightStyle, item.RightColor, widths.Right);
-                g.DrawLine(pen, bounds.Right - widths.Right / 2, Math.Ceiling(bounds.Top),
-                    bounds.Right - widths.Right / 2, Math.Floor(bounds.Bottom));
+                var side = bounds with { X = (float)(bounds.Right - widths.Right), Width = (float)widths.Right };
+                DrawDashedSide(g, side, isHorizontal: false, item.RightColor, item.RightStyle, widths.Right);
             }
         }
     }
@@ -557,8 +553,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
     /// stroke has no mitre — it butts square into its neighbour, so whichever side is drawn last
     /// owns the whole corner. That is only invisible while the two sides share a colour, which is
     /// exactly what the 3D styles do not do: a `groove` puts a darkened top against a lit right.
-    /// They stroke solid (<see cref="CreateBorderPen"/> gives them <c>DashStyle.Solid</c>), so the
-    /// trapezoid draws the same band and mitres it properly. `dashed`, `dotted` and `double` keep
+    /// The trapezoid draws the same band and mitres it properly. `dashed`, `dotted` and `double` keep
     /// their own paths, which are about the pattern along the side rather than its ends.
     /// </summary>
     private static bool UsesMitredTrapezoid(string? style) =>
@@ -1290,17 +1285,20 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         return absolute;
     }
 
-    private static BPen CreateBorderPen(BGraphics g, string style, BColor color, double width)
+    private static void DrawDashedSide(BGraphics g, RectangleF side, bool isHorizontal, BColor color, string style, double width)
     {
-        var pen = g.GetPen(color);
-        pen.Width = width;
-        pen.DashStyle = style switch
+        bool isDotted = style == "dotted", isRound = DashedSide.HasRoundDots(width, isDotted);
+        foreach (var part in DashedSide.PartsOf(side, isHorizontal, width, isDotted))
         {
-            "dotted" => DashStyle.Dot,
-            "dashed" => DashStyle.Dash,
-            _ => DashStyle.Solid,
-        };
-        return pen;
+            var radii = isRound ? part.Size / 2f : default;
+            var middle = new RectangleF(part.X + (part.Width / 2f), part.Y + (part.Height / 2f), 0f, 0f);
+            if (g is IRoundBorderSurface { CanFillRings: true } surface)
+                surface.FillRing(new RoundBox(part, radii, radii, radii, radii), new RoundBox(middle), new RoundBorder(part, middle, color, color, color, color));
+            else if (isRound)
+                g.DrawPolygon(g.GetSolidBrush(color), CreateEllipsePoints(middle.X, middle.Y, radii.Width, radii.Height));
+            else
+                g.DrawRectangle(g.GetSolidBrush(color), part.X, part.Y, part.Width, part.Height);
+        }
     }
 
     private static bool IsBorderStyleVisible(string style) => !string.IsNullOrEmpty(style) && style != "none" && style != "hidden";
