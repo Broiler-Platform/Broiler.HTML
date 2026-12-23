@@ -33,6 +33,12 @@ internal sealed class HtmlLayoutEnvironment(IHtmlContainerInt container) : ILayo
     private const double DefaultObjectWidth = 300;
     private const double DefaultObjectHeight = 150;
 
+    /// <summary>The height of a picture with a shape and no size as long as nobody knows how much room it has. With none at all it would lose its shape.</summary>
+    private const double WithoutRoom = 0.001;
+
+    /// <summary>How wide pictures that have a shape and no size can be where they are, as soon as that is known.</summary>
+    public Dictionary<object, double> RoomFor { get; } = new(ReferenceEqualityComparer.Instance);
+
     /// <summary>Sets the graphics surface for the current layout pass (used by text measurement).</summary>
     public void SetGraphics(BGraphics graphics) => _graphics = graphics;
 
@@ -54,26 +60,18 @@ internal sealed class HtmlLayoutEnvironment(IHtmlContainerInt container) : ILayo
     public ImageIntrinsics GetImageIntrinsics(object imageHandle)
     {
         var image = (BImage)imageHandle;
+        double ratio = image.IntrinsicAspectRatio;
 
-        // Replaced-element sizing must use the image's *intrinsic* CSS size, not
-        // its backing-bitmap size.  They differ for SVGs: the rasterizer may
-        // supersample (both-dimension SVGs) or render partial-/ratio-only SVGs
-        // at an inflated working resolution, so RImage.Width/Height (the bitmap
-        // size) is not the CSS intrinsic size.
-        //
-        // An <img> only has true intrinsic dimensions when both are known; when
-        // either is missing the used object size is the 300×150 default (the
-        // partial dimension and any viewBox ratio are ignored for replaced
-        // sizing, matching Chromium).  Raster images always report both, so they
-        // continue to use their bitmap size unchanged.
-        bool bothIntrinsic = image.HasIntrinsicWidth && image.HasIntrinsicHeight;
-        double width = bothIntrinsic ? image.IntrinsicWidth : DefaultObjectWidth;
-        double height = bothIntrinsic ? image.IntrinsicHeight : DefaultObjectHeight;
+        // Pictures made of pixels have both sides. An SVG file may give one or none of them, and its shape as well or not
+        // (SVG 2 §8.2). A side that it leaves open follows from the other one if it has a shape (CSS 2.1 §10.3.2 and §10.6.2).
+        bool hasWidth = image.HasIntrinsicWidth, hasHeight = image.HasIntrinsicHeight, hasShape = image.HasIntrinsicRatio && ratio > 0;
+        double width = hasWidth ? image.IntrinsicWidth
+            : !hasShape ? DefaultObjectWidth
+            : hasHeight ? image.IntrinsicHeight * ratio
+            : RoomFor.GetValueOrDefault(image, ratio * WithoutRoom);
+        double height = hasHeight ? image.IntrinsicHeight : hasShape ? width / ratio : DefaultObjectHeight;
 
-        // The ratio and whether the size above is real are reported separately, because paint needs
-        // to tell "16×8" from "no size, but 2∶1" and the two report the same width and height here.
-        return new ImageIntrinsics(
-            width, height, image.HasIntrinsicRatio, image.IntrinsicAspectRatio, bothIntrinsic);
+        return new ImageIntrinsics(width, height, image.HasIntrinsicRatio, ratio, HasIntrinsicSize: hasShape ? hasWidth || hasHeight : hasWidth && hasHeight);
     }
 
     public BColor ParseColor(string value) => container.ParseColor(value);

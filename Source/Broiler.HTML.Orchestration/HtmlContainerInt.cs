@@ -1685,10 +1685,19 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         void LayOut(float width, float rootHeight)
         {
             _laidOutWidth = width;
-            Root!.Size = new SizeF(width, rootHeight);
-            ActualSize = SizeF.Empty;
-            LayoutPassCounter.Record();
-            OverflowDirections.LayOut(Root, Root.LayoutEnvironment);
+            var environment = (HtmlLayoutEnvironment)Root!.LayoutEnvironment;
+            environment.RoomFor.Clear();
+            LayOutOnce();
+            if (ShapedPictures.FindRoom(Root, environment))
+                LayOutOnce();
+
+            void LayOutOnce()
+            {
+                Root.Size = new SizeF(width, rootHeight);
+                ActualSize = SizeF.Empty;
+                LayoutPassCounter.Record();
+                OverflowDirections.LayOut(Root, environment);
+            }
         }
     }
 
