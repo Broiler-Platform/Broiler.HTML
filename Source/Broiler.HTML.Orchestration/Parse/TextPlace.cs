@@ -44,8 +44,14 @@ internal sealed class TextPlace : CssBox
     {
         var lines = ContainingBlock.LineBoxes;
         int number = lines.FindLastIndex(line => line.FlowTop <= top);
-        return number >= 0 && number < lines.Count - 1 && lines[number].FlowBottom is { } bottom
+
+        // The last line ends with the box, unless that ends in the middle of its text.
+        return number >= 0 && (number < lines.Count - 1 || IsCutOff(ContainingBlock)) && lines[number].FlowBottom is { } bottom
             ? bottom + lines[number].RestackBottom
             : ContainingBlock.ClientBottom;
     }
+
+    /// <summary>Whether a box is less high than its text, and hides the rest or scrolls it. Layout only gives it its height then, and otherwise that of the text.</summary>
+    private static bool IsCutOff(CssBox box) =>
+        box is { Overflow: "hidden" or "auto" or "scroll", Height: not (null or "" or CssConstants.Auto) } && box.ActualBottom - box.Location.Y > box.ActualHeight - 0.01;
 }

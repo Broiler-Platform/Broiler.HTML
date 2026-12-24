@@ -115,6 +115,36 @@ public sealed class TextPlaceTests
         }
     }
 
+    /// <summary>A box can be less high than its text, and hide the rest or scroll it. The place is below the text all the same.</summary>
+    [Theory]
+    [InlineData("height:20px")]
+    [InlineData("height:20px;overflow:hidden")]
+    [InlineData("height:30px;overflow:auto")]
+    [InlineData("max-height:20px;overflow:scroll")]
+    public void It_Is_Below_Text_That_Is_Longer_Than_Its_Box(string style)
+    {
+        string box = $"<div style=\"width:40px;{style}\">*</div>";
+        AssertShows(Page(box, "one two three*", Blocks["a block"]), "0 60 30 12 #36c");
+        AssertShows(Page(box, "one two <b style=\"padding:9px 0\">three</b>*", Blocks["a block"]), "0 60 30 12 #36c");
+        AssertShows(Page(box, "one two <b style=\"line-height:36px\">three</b>*", Blocks["a block"]), "0 76 30 12 #36c");
+        AssertShows(Page(box, "one<br><b style=\"display:inline-block;vertical-align:top;height:30px\"></b>*", Blocks["a block"]), "0 50 30 12 #36c");
+    }
+
+    /// <summary>But if there is room below the text, or nothing is cut off, it is where the text ends, whatever stands on its last line.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("height:20px")]
+    [InlineData("height:70px")]
+    [InlineData("height:70px;overflow:hidden")]
+    [InlineData("max-height:70px;overflow:auto")]
+    public void It_Is_Where_The_Text_Ends(string style)
+    {
+        string box = $"<div style=\"font-size:0;width:40px;{style}\">*</div>", high = "<b style=\"display:inline-block;vertical-align:middle;height:30px\"></b>";
+        AssertShows(Page(box, $"{high}*", Blocks["a block"]), "0 30 30 12 #36c");
+        AssertShows(Page(box, $"{high}<br>*", Blocks["a block"]), "0 30 30 12 #36c");
+        AssertShows(Page(box, $"{high}<br>{high}*", Blocks["a block"]), "0 60 30 12 #36c");
+    }
+
     /// <summary>What is inline is where the text has got to.</summary>
     [Theory]
     [InlineData("", 40, 20)]
