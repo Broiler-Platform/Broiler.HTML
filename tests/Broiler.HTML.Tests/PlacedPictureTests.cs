@@ -21,7 +21,7 @@ namespace Broiler.HTML.Tests;
 public sealed class PlacedPictureTests
 {
     /// <summary>120 x 60 pixels. Its quarters are red, green, blue and yellow, so that it can be seen how large it is painted.</summary>
-    private const string Source =
+    internal const string Source =
         "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%2260%22%3E"
         + "%3Crect width=%2260%22 height=%2230%22 fill=%22red%22/%3E%3Crect x=%2260%22 width=%2260%22 height=%2230%22 fill=%22lime%22/%3E"
         + "%3Crect y=%2230%22 width=%2260%22 height=%2230%22 fill=%22blue%22/%3E%3Crect x=%2260%22 y=%2230%22 width=%2260%22 height=%2230%22 fill=%22yellow%22/%3E%3C/svg%3E";
@@ -32,19 +32,19 @@ public sealed class PlacedPictureTests
     private const string Content = "<div style=\"width:60px;height:40px\"></div>";
 
     /// <summary>The same, but only 20 pixels tall. The picture is taller than that if it is as wide.</summary>
-    private const string Line = "<div style=\"width:60px;height:20px\"></div>";
+    internal const string Line = "<div style=\"width:60px;height:20px\"></div>";
 
     private static string Picture(string style) => $"<img id=p style=\"position:absolute;{style}\" src=\"{Source}\">";
 
-    private static string Page(string body) => $"<!DOCTYPE html><html><body style=\"margin:0\">{body}</body></html>";
+    internal static string Page(string body) => $"<!DOCTYPE html><html><body style=\"margin:0\">{body}</body></html>";
 
-    private static Size ImageOf(string body, int maxWidth = 0)
+    internal static Size ImageOf(string body, int maxWidth = 0)
     {
         using var image = HtmlRender.RenderToImageAutoSizedWithStyleSet(Page(body), maxWidth: maxWidth);
         return new Size(image.Width, image.Height);
     }
 
-    private static HtmlContainer LaidOut(string body, SizeF most = default)
+    internal static HtmlContainer LaidOut(string body, SizeF most = default)
     {
         var container = new HtmlContainer { AvoidAsyncImagesLoading = true, AvoidImagesLateLoading = true, MaxSize = most };
         container.SetHtmlWithStyleSet(Page(body));
@@ -185,6 +185,7 @@ public sealed class PlacedPictureTests
     [InlineData("width:300px", "left:0;width:200%", 600)]
     [InlineData("max-width:300px", "left:10px;width:100%", 310)]
     [InlineData("display:inline-block", "left:10px;width:100%", 70)]
+    [InlineData("display:inline-block", "left:0;width:100%;height:100%;border:3px solid", 66)]
     [InlineData("float:left", "left:0;width:200%", 120)]
     public void A_Part_Of_A_Known_Width_Counts(string box, string style, int width)
     {

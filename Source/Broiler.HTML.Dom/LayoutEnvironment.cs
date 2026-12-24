@@ -23,7 +23,7 @@ namespace Broiler.HTML.Dom;
 /// (so it is available before the first layout pass, e.g. for pre-layout font/colour
 /// resolution). The graphics surface changes per layout pass and is supplied via
 /// <see cref="SetGraphics"/>; only the text-measurement members require it.
-/// Pictures have an environment of their own (<see cref="PictureLayoutEnvironment"/>).
+/// Boxes that are absolutely positioned have an environment of their own (<see cref="PlacedLayoutEnvironment"/>).
 /// </remarks>
 internal class HtmlLayoutEnvironment(IHtmlContainerInt container) : ILayoutEnvironment
 {

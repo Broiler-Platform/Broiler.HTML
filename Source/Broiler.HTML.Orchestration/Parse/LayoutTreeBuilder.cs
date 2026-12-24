@@ -193,7 +193,7 @@ internal sealed class LayoutTreeBuilder
         }
 
         // Last, as the cascade makes boxes for pictures as well.
-        PictureLayoutEnvironment.GiveToPictures(root, htmlContainer);
+        PlacedLayoutEnvironment.GiveTo(root, htmlContainer);
 
         return root;
     }
