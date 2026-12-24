@@ -39,6 +39,9 @@ internal sealed class InlineBreaker
     /// <summary>The line that is being filled, or null after a block.</summary>
     private CssBox? _line;
 
+    /// <summary>Whether there has been a line or a block already. Only the first line of all is indented (CSS 2.1 §16.1).</summary>
+    private bool _hasBegun;
+
     /// <summary>Whether the line ends with a line break that <c>white-space</c> keeps. A float behind it is not beside that line.</summary>
     private bool _isLineOver;
 
@@ -281,6 +284,7 @@ internal sealed class InlineBreaker
     {
         EndLine();
         lineBreak.ParentBox = _box;
+        _hasBegun = true;
     }
 
     private void PlaceWaiting(CssBox parent)
@@ -310,6 +314,7 @@ internal sealed class InlineBreaker
         }
 
         block.ParentBox = parent;
+        _hasBegun = true;
 
         // It is out of the positioned box that contains it, and this is how layout finds that.
         if (_around.FindLast(static inline => inline.IsPositioned) is { } container)
@@ -323,6 +328,9 @@ internal sealed class InlineBreaker
         if (_line is null)
         {
             _line = CssBoxHelper.CreateBlock(_box, _baseUrl);
+            if (_hasBegun)
+                _line.TextIndent = "0";
+            _hasBegun = true;
             PlaceWaiting(_line);
         }
 

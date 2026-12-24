@@ -209,6 +209,20 @@ public sealed class WholeLineTests
         Assert.InRange(time.Elapsed.TotalSeconds, 0, 30);
     }
 
+    /// <summary>Only the first line of all is indented, not each one behind a line break or a block (CSS 2.1 §16.1).</summary>
+    [Theory]
+    [InlineData("one<br>two<br>three", "<div>*one</div><div>two</div><div>three</div>")]
+    [InlineData("<b>one<br>two</b>", "<div>*<b>one</b></div><div><b>two</b></div>")]
+    [InlineData("<br>two", "<div>&nbsp;</div><div>two</div>")]
+    [InlineData("one<div>two</div>three", "<div>*one</div><div>*two</div><div>three</div>")]
+    [InlineData("<div>one</div>two", "<div>*one</div><div>two</div>")]
+    [InlineData("<script>x</script><i style=\"float:right\"></i>one<br>two", "<div>*one</div><div>two</div>")]
+    public void The_First_Line_Is_Indented(string page, string expected)
+    {
+        AssertAlike(Page("*", expected, "<i style=\"display:inline-block;width:20px\"></i>"), Page("<div style=\"text-indent:20px\">*</div>", page, ""));
+        AssertAlike(Page("<div style=\"padding-left:30px\">*</div>", expected, "<i style=\"display:inline-block;margin-left:-15px\"></i>"), Page("<div style=\"padding-left:30px;text-indent:-15px\">*</div>", page, ""));
+    }
+
     private static string Page(string box, string content, string thing) =>
         $"<div style=\"position:relative;width:150px;height:115px;font:14px/20px sans-serif\">{box.Replace("*", content.Replace("*", thing))}</div>";
 }
