@@ -54,9 +54,6 @@ internal static class ImageBlock
 
         if (isInGrid)
         {
-            if (IsPercentage(image.MaxWidth))
-                LetShrink(block, image);
-
             AlignDownArea(container, block, image);
             AlignAcrossArea(container, block, image);
         }
@@ -81,28 +78,13 @@ internal static class ImageBlock
     }
 
     /// <summary>
-    /// CSS Sizing §5.2.2: a column of a grid need not be as wide as an image whose <c>max-width</c> is a percentage. A photo with
-    /// <c>max-width: 100%</c> made it as wide as the photo is, and wider than the grid.
-    /// </summary>
-    private static void LetShrink(CssBox block, CssBox image)
-    {
-        bool hasLeastWidth = !IsNone(image.MinWidth) && image.MinWidth != CssConstants.Auto && !IsPercentage(image.MinWidth);
-
-        // Layout goes by the content of an item that does not say itself how wide it is at least.
-        block.MinWidth = hasLeastWidth ? image.MinWidth : "0";
-        block.IsMinWidthSpecified = true;
-    }
-
-    /// <summary>
     /// CSS2.1 §10.3.4: a block-level replaced element has its side margins by the rules for blocks, so an auto one centres
     /// it or pushes it to one side (WPT <c>c43-rpl-bbx-001</c>). The block has those margins and the width they are
-    /// solved with, and the image fills it. It would be nothing in a block that goes by its content, and keeps such a limit.
+    /// solved with, and the image fills it.
     /// </summary>
     private static void HandOverWidth(CssBox block, CssBox image)
     {
-        (block.Width, block.MinWidth) = (image.Width, image.MinWidth);
-        if (!GoesByContent(image.MaxWidth))
-            block.MaxWidth = image.MaxWidth;
+        (block.Width, block.MinWidth, block.MaxWidth) = (image.Width, image.MinWidth, image.MaxWidth);
         (block.MarginLeft, block.MarginRight) = (image.MarginLeft, image.MarginRight);
         image.Width = "100%";
         image.MarginLeft = image.MarginRight = "0";
@@ -205,8 +187,7 @@ internal static class ImageBlock
         {
             PlaceAtSide(block, side);
 
-            // A grid without columns is not always laid out in areas. A block that fills one has the image at its start then.
-            if (refersToArea || grid.GridTemplateColumns is not (null or "" or CssConstants.None))
+            if (refersToArea)
             {
                 block.JustifySelf = Stretch;
             }
@@ -226,8 +207,8 @@ internal static class ImageBlock
             block.JustifySelf = image.JustifySelf;
             HoldToArea(grid, block, image);
 
-            // Auto margins count as none for a block that is as wide as the image.
-            if (!HasSideMargin(image))
+            // The block can be wider than the image there. Auto margins count as none if it is not.
+            if (IsLaidOutInAnother(grid))
                 CenterIn(block, image);
         }
     }
@@ -290,11 +271,15 @@ internal static class ImageBlock
         bool goesByContent = GoesByContent(image.Width) || GoesByContent(image.MaxWidth);
         bool fillsBlock = !goesByContent && (image.BoxSizing == "border-box" || !HasSideEdge(image));
 
-        if (HasPercentagePadding(image) || (refersToColumn && !fillsBlock))
+        // A limit is a part of the block up to Broiler.Layout 0.1.0-preview.28, and of the column after that. It is the same if the
+        // block is as wide as the column.
+        bool hasPartialLimit = !IsPercentage(image.Width) && (IsPart(image.MinWidth) || IsPart(image.MaxWidth));
+
+        if (HasPercentagePadding(image) || hasPartialLimit || (refersToColumn && !fillsBlock))
         {
             bool startsRight = column.Direction == CssConstants.Rtl, isReversed = column.FlexWrap == "wrap-reverse";
             var side = SideOf(alignment, startsRight, startsRight != isReversed, image);
-            block.AlignSelf = Stretch;
+            (block.AlignSelf, block.Width) = (Stretch, "100%");
 
             if (side == Side.Center)
                 CenterIn(block, image);
@@ -322,6 +307,8 @@ internal static class ImageBlock
         (block.MarginTop, block.MarginRight, block.MarginBottom, block.MarginLeft) =
             (image.MarginTop, image.MarginRight, image.MarginBottom, image.MarginLeft);
         image.MarginTop = image.MarginRight = image.MarginBottom = image.MarginLeft = "0";
+
+        static bool IsPart(string? limit) => IsPercentage(limit) && limit != "100%";
     }
 
     /// <summary>
@@ -414,12 +401,15 @@ internal static class ImageBlock
 
     private static bool HasAutoWidth(CssBox image) => string.IsNullOrEmpty(image.Width) || image.Width == CssConstants.Auto;
 
-    private static bool HasNaturalWidth(CssBox image) => HasAutoWidth(image) || GoesByContent(image.Width);
+    /// <summary>
+    /// Whether an image is as wide as it is by itself, or no wider than that. Layout places it by its own auto margins then. In a
+    /// block that has its width instead, it would be nothing.
+    /// </summary>
+    private static bool HasNaturalWidth(CssBox image) =>
+        HasAutoWidth(image) || GoesByContent(image.Width) || GoesByContent(image.MaxWidth);
 
     private static bool HasAutoSideMargin(CssBox image) =>
         image.MarginLeft == CssConstants.Auto || image.MarginRight == CssConstants.Auto;
-
-    private static bool HasSideMargin(CssBox image) => !IsNone(image.MarginLeft) || !IsNone(image.MarginRight);
 
     private static bool HasSideEdge(CssBox image) =>
         !IsNone(image.PaddingLeft) || !IsNone(image.PaddingRight)

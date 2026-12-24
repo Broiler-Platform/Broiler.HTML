@@ -183,6 +183,7 @@ public sealed class ImageItemTests
     [Theory]
     [InlineData("width:400px", "display:block;width:max-content;margin:0 auto", "50 0 300 200")]
     [InlineData("width:400px", "display:block;width:50%;max-width:max-content;margin:0 auto", "100 0 200 133.3")]
+    [InlineData("width:400px", "display:block;width:50%;max-width:max-content;margin-left:auto", "200 0 200 133.3")]
     [InlineData(Column, "width:max-content;margin:0 auto", "50 0 300 200")]
     [InlineData(Column, "width:max-content;max-width:100%;align-self:center", "50 0 300 200")]
     [InlineData(Column, "width:50%;max-width:max-content;align-self:center", "100 0 200 133.3")]
@@ -190,6 +191,18 @@ public sealed class ImageItemTests
     [InlineData("display:grid;grid-template-columns:400px;width:400px", "width:50%;max-width:max-content;justify-self:center", "100 0 200 133.3")]
     public void It_Is_There_With_The_Width_Of_Its_Content(string container, string style, string image) =>
         Assert.Equal(image, Places($"<div style=\"{container}\">{Image(Picture(300, 200), style)}<div id=\"box\"></div></div>").Image);
+
+    /// <summary>In the middle of an area that is less wide than an image of 300 by 200 pixels, that reaches out of it on both sides.</summary>
+    [Theory]
+    [InlineData("", "justify-self:center")]
+    [InlineData("justify-items:center", "")]
+    public void It_Can_Be_Wider_Than_Its_Area(string grid, string style)
+    {
+        Assert.SkipUnless(Places($"<div style=\"{Grid};justify-items:center\"><div id=\"image\" style=\"width:300px\"></div><div id=\"box\"></div></div>").Image.StartsWith("-100 "),
+            "This Broiler.Layout puts any box that is wider than its area at the start of that.");
+
+        AssertPlaces($"{Grid};{grid}", Picture(300, 200), style, "-100 0 300 200", "200 0 300 200");
+    }
 
     /// <summary>A column of a grid gets as wide as an image that is wider than the grid, and the image does not begin before the grid.</summary>
     [Theory]
@@ -216,6 +229,15 @@ public sealed class ImageItemTests
 
         Assert.Equal((image, box), Places(Page(columns, Image(Picture(600, 400), style))));
     }
+
+    /// <summary>The limits of a photo of 600 by 400 pixels are parts of the column, which is 400px wide.</summary>
+    [Theory]
+    [InlineData("align-self:center;max-width:100%", "0 0 400 266.7")]
+    [InlineData("align-self:center;max-width:50%", "100 0 200 133.3")]
+    [InlineData("align-self:flex-end;max-width:50%;margin:0 10px", "190 0 200 133.3")]
+    [InlineData("align-self:flex-end;min-width:25%;max-width:75%", "100 0 300 200")]
+    public void It_Is_Held_To_Parts_Of_A_Column(string style, string image) =>
+        Assert.Equal(image, Places($"<div style=\"{Column}\">{Image(Picture(600, 400), style)}<div id=\"box\"></div></div>").Image);
 
     /// <summary>The image, and a box 90px tall that is before or after it in the document.</summary>
     [Theory]
