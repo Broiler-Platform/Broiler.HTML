@@ -10,7 +10,7 @@ namespace Broiler.HTML.Tests;
 /// <c>grid-template-columns</c>, wraps where the window ends, and the image has all of it.
 /// </summary>
 /// <remarks>
-/// The column was as wide as the longest line, so 158 of the 181 words of such a page were beyond the edge of an image
+/// The column was as wide as the longest line, so 164 of the 181 words of such a page were beyond the edge of an image
 /// 800px wide. Broiler.Layout sizes the columns, and it does so by the room there is since it lays the items of a grid out
 /// in their areas. The one in use when this was written, 0.1.0-preview.28, does not, so these tests wait for the next one.
 /// </remarks>
