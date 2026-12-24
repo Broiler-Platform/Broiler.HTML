@@ -20,6 +20,9 @@ internal sealed class Blanks
     /// <summary>The texts that have nothing left in them.</summary>
     private readonly HashSet<CssBox> _empty = [];
 
+    /// <summary>The texts that have lost a blank at their end, which gets a box of its own behind them.</summary>
+    private readonly HashSet<CssBox> _cut = [];
+
     /// <summary>The last text, as long as it ends with a blank. That goes if nothing else comes on the line.</summary>
     private CssBox? _open;
 
@@ -33,8 +36,20 @@ internal sealed class Blanks
     {
         var blanks = new Blanks();
         blanks.GoInside(root);
-        foreach (var parent in blanks._empty.Select(static text => text.ParentBox!).ToHashSet())
-            parent.Boxes.RemoveAll(blanks._empty.Contains);
+        foreach (var parent in blanks._empty.Concat(blanks._cut).Select(static text => text.ParentBox!).ToHashSet())
+        {
+            var children = parent.Boxes.ToArray();
+            parent.Boxes.Clear();
+            foreach (var child in children)
+            {
+                if (blanks._empty.Contains(child))
+                    continue;
+
+                parent.Boxes.Add(child);
+                if (blanks._cut.Contains(child))
+                    CssBoxHelper.CreateBox(parent, child.BaseUrl).Text = " ".AsMemory();
+            }
+        }
     }
 
     /// <summary>Goes through a box that has lines of its own, and comes back to the line that it is in.</summary>
@@ -75,6 +90,8 @@ internal sealed class Blanks
             else if (child.Words.Count > 0 || LayoutTreeBuilder.IsAtomicInlineLevel(child))
             {
                 GoInside(child);
+                if (child.Words.Count == 0)
+                    CutBlankOff();
                 GoOn();
             }
             else
@@ -117,6 +134,20 @@ internal sealed class Blanks
 
     /// <summary>Something else is on the line, so that the blank before it shows.</summary>
     private void GoOn() => (_open, _isBehindBlank) = (null, false);
+
+    /// <summary>
+    /// Gives the last blank a box of its own. Where a line shall be as wide as what is on it, layout leaves the blank behind the last word out. That
+    /// is right at the end of the line, but not in front of an icon, which has no words.
+    /// </summary>
+    private void CutBlankOff()
+    {
+        if (_open is not { Words.Count: > 0 } text)
+            return;
+
+        text.Text = WithoutLastBlank(text);
+        text.ParseToWords();
+        _cut.Add(text);
+    }
 
     private void End()
     {

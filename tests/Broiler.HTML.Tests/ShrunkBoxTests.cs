@@ -6,11 +6,12 @@ namespace Broiler.HTML.Tests;
 /// A box that is only as wide as what is in it has room for the whole line (CSS 2.1 §10.3.5, §10.3.7).
 /// </summary>
 /// <remarks>
-/// Layout measures each child of such a box by itself. So a floated menu <c>Home &lt;a>Products&lt;/a></c> had one line for each of its links.
+/// Layout measures each child of such a box by itself. So a floated menu <c>Home &lt;a>Products&lt;/a></c> had one line for each of its links. The blank in
+/// front of an icon was not counted either: every button with an icon behind its text had two lines.
 /// </remarks>
 public sealed class ShrunkBoxTests
 {
-    private const string Float = "<i style=\"float:left;width:12px;height:12px;background:#c33\"></i>";
+    private const string Icon = "<i style=\"display:inline-block;width:12px;height:12px;background:#c33\"></i>", Float = "<i style=\"float:left;width:12px;height:12px;background:#c33\"></i>";
 
     private const string Picture = "<img src=\"data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2212%22 height=%2212%22%3E%3Crect width=%2212%22 height=%2212%22 fill=%22teal%22/%3E%3C/svg%3E\">";
 
@@ -64,6 +65,29 @@ public sealed class ShrunkBoxTests
             return;
 
         AssertAlike(Page(Boxes[box], Contents[content]), Page(Boxes[box], content));
+    }
+
+    /// <summary>There is room for the blank in front of what has no words, as there is if text and icon may not part.</summary>
+    [Theory]
+    [InlineData(Icon)]
+    [InlineData(Picture)]
+    [InlineData("<svg width=\"12\" height=\"12\" style=\"background:#c33\"></svg>")]
+    [InlineData("<canvas width=\"12\" height=\"12\" style=\"background:#c33\"></canvas>")]
+    [InlineData("<span><svg width=\"12\" height=\"12\" style=\"background:#c33\"></svg></span>")]
+    [InlineData("<i style=\"display:inline-flex;width:12px;height:12px;background:#c33\"></i>")]
+    [InlineData("<i style=\"display:inline-block;border-top:4px solid;border-left:4px solid transparent;border-right:4px solid transparent\"></i>")]
+    public void An_Icon_Is_Beside_The_Text(string icon)
+    {
+        foreach (string box in Boxes.Values)
+        {
+            foreach (string content in (string[])["Save *", "<b>Save</b> *", "* Save", "* Save *", "Save * *", "<span>Save </span>*", "Save as *"])
+            {
+                string page = Page(box, content.Replace("*", icon));
+
+                AssertAlike(Page(box, $"<span style=\"white-space:nowrap\">{content.Replace("*", icon)}</span>"), page);
+                AssertAlike(Page(box, content.Replace(" *", "&nbsp;*").Replace("* ", "*&nbsp;").Replace(" </span>", "&nbsp;</span>").Replace("*", icon)), page);
+            }
+        }
     }
 
     /// <summary>A narrow box still has as many lines as its text needs.</summary>
