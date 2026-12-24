@@ -204,6 +204,7 @@ public sealed class OverflowTests
 
         using var container = TestContent.Container();
         container.MaxSize = new SizeF(Width, Height);
+        Broiler.Layout.DocumentModeContext.CurrentQuirksMode = false; // whoever hands over a document says its mode
         container.SetDocumentWithStyleSet(document);
         container.PerformLayout();
         using var painted = new BBitmap(Width, Height);
