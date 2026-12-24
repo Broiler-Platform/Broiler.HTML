@@ -118,7 +118,9 @@ internal static class CssDefaults
         small, sub, sup { font-size: .83em }
         sub             { vertical-align: sub }
         sup             { vertical-align: super }
-        table           { border-spacing: 2px; }
+        /* HTML §15.3.8 (Tables): the width of a <table> is that of its border box, unlike that of another box
+           with display: table. */
+        table           { box-sizing: border-box; border-spacing: 2px; }
         thead, tbody,
         tfoot, tr       { vertical-align: middle }
         td, th          { vertical-align: inherit; padding: 1px }
