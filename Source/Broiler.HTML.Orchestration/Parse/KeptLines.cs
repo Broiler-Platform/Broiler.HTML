@@ -30,8 +30,7 @@ internal static class KeptLines
         bool holdsItems = LayoutTreeBuilder.HoldsItems(box);
         foreach (var child in box.Boxes)
         {
-            // What is in a field is not laid out like the rest of the page.
-            if (!LayoutTreeBuilder.IsNeverShown(child) && child.HtmlTag?.Name is not ("input" or "select" or "textarea"))
+            if (!LayoutTreeBuilder.IsNeverShown(child))
                 Break(child, IsMeasured(child, isMeasured || holdsItems));
         }
 

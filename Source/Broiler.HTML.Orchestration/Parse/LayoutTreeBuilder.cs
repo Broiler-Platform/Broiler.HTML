@@ -490,7 +490,7 @@ internal sealed class LayoutTreeBuilder
             ApplyPseudoElementBoxes(box, engine, baseUrl, hasBeforeRules, hasAfterRules);
 
         if (engine != null && _htmlContainer != null && box.SourceElement is { } element)
-            FieldPlaceholder.Append(box, element, _htmlContainer.FormState, engine, baseUrl);
+            FieldContent.Arrange(box, element, _htmlContainer.FormState, engine, baseUrl);
     }
 
     /// <summary>
@@ -1026,18 +1026,6 @@ internal sealed class LayoutTreeBuilder
                         box.Height = TranslateLength(value);
                     else if (tag.Name.Equals(HtmlConstants.Font, StringComparison.OrdinalIgnoreCase))
                         box.FontSize = TranslateFontSize(value) ?? box.FontSize;
-                    else if (tag.Name.Equals(HtmlConstants.Input, StringComparison.OrdinalIgnoreCase))
-                    {
-                        // HTML5 §4.10.5.3.7: The size attribute on <input>
-                        // specifies the visible width in average-character
-                        // units.  Approximate using ~8px per character
-                        // (roughly 1ex at 13.3333px Arial, matching
-                        // Chromium's default rendering of size=20 → ~173px).
-                        const double AvgCharWidthPx = 8.05;
-                        const double InputPaddingBorderPx = 12; // padding + border on both sides
-                        if (int.TryParse(value, out int chars) && chars > 0)
-                            box.Width = $"{chars * AvgCharWidthPx + InputPaddingBorderPx}px";
-                    }
                     break;
                 case HtmlConstants.Valign:
                     box.VerticalAlign = value.Trim().ToLowerInvariant();
@@ -2003,6 +1991,9 @@ internal sealed class LayoutTreeBuilder
         }
     }
 
+    /// <summary>The height of a <c>&lt;br&gt;</c> that makes an empty line. Layout makes a line's height of it.</summary>
+    internal const string EmptyLineHeight = ".95em";
+
     /// <summary>
     /// Makes line breaks blocks, which part the lines around them. One that has nothing before it on its line makes an empty line,
     /// and layout gives it the height of one by the mark that it gets here. What is positioned is taken off the lines.
@@ -2021,7 +2012,7 @@ internal sealed class LayoutTreeBuilder
             {
                 childBox.Display = CssConstants.Block;
                 if (isLineEmpty)
-                    childBox.Height = ".95em"; // TODO:a check the height to min-height when it is supported
+                    childBox.Height = EmptyLineHeight; // TODO:a check the height to min-height when it is supported
                 isLineEmpty = true;
                 continue;
             }

@@ -318,9 +318,10 @@ internal sealed class DomUtils
         return sb.ToString();
     }
 
-    private static int GetSelectedPlainText(StringBuilder sb, CssBox box)
+    private static int GetSelectedPlainText(StringBuilder sb, CssBox box, bool isInField = false)
     {
         int lastWordIndex = 0;
+        bool isField = IsFormField(box);
         foreach (var boxWord in box.Words)
         {
             // append the text of selected word (handle partial selected words), unless it is not painted
@@ -340,7 +341,7 @@ internal sealed class DomUtils
         {
             foreach (var childBox in box.Boxes)
             {
-                var innerLastWordIdx = GetSelectedPlainText(sb, childBox);
+                var innerLastWordIdx = GetSelectedPlainText(sb, childBox, isInField || isField);
                 lastWordIndex = Math.Max(lastWordIndex, innerLastWordIdx);
             }
         }
@@ -357,8 +358,13 @@ internal sealed class DomUtils
             sb.AppendLine(new string('-', 80));
         }
 
+        // The blocks in a form field are none of the page. Its text is in the line that the field is in.
+        if (isInField)
+            return lastWordIndex;
+
         // new line for css block
-        if (box.Display == CssConstants.Block || box.Display == CssConstants.ListItem || box.Display == CssConstants.TableRow)
+        if (box.Display == CssConstants.Block || box.Display == CssConstants.ListItem || box.Display == CssConstants.TableRow
+            || (isField && box.Display == "flex"))
         {
             if (!(box.IsBrElement && sb.Length > 1 && sb[^1] == '\n'))
                 sb.AppendLine();
@@ -486,6 +492,11 @@ internal sealed class DomUtils
 
         return false;
     }
+
+    /// <summary>
+    /// Whether <paramref name="box"/> is an <c>input</c>, a <c>select</c> or a <c>textarea</c>. The renderer arranges what is in them.
+    /// </summary>
+    private static bool IsFormField(CssBox box) => box.HtmlTag?.Name.ToLowerInvariant() is "input" or "select" or "textarea";
 
     private static void WriteHtml(StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen, Dictionary<CssBox, bool>? selectedBoxes, CssBox? selectionRoot)
     {
