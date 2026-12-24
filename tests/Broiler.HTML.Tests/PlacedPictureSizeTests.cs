@@ -60,6 +60,7 @@ public sealed class PlacedPictureSizeTests
         ["inset:0;margin:auto;width:20px;height:10px"] = static box => new(box.X + box.Width / 2 - 10, box.Y + box.Height / 2 - 5, 20, 10),
         ["inset:0;margin:auto 0 0 auto;width:40px"] = static box => new(box.Right - 40, box.Bottom - 20, 40, 20),
         ["left:0;right:20px;top:0;margin:auto;width:40px"] = static box => new(box.X + box.Width / 2 - 30, box.Y, 40, 20),
+        ["inset:0;margin:auto;justify-self:center;align-self:end"] = static box => new(box.X + box.Width / 2 - 30, box.Y + box.Height / 2 - 15, 60, 30),
     };
 
     public static MatrixTheoryData<string, string> InAnyBox => new(Frames.Keys, Styles.Keys);

@@ -66,6 +66,12 @@ internal static class PlacedPictures
         picture.Width = Settled(picture.Width, picture.PercentageSizeBasisWidth());
         picture.Height = Settled(picture.Height, down);
         picture.MaxHeight = Settled(picture.MaxHeight, down);
+
+        // Such margins take all the room, and leave none to be aligned in (CSS Box Alignment 3 §4.2).
+        if (HasMarginsAcross(picture))
+            picture.JustifySelf = CssConstants.Normal;
+        if (HasMarginsDown(picture))
+            picture.AlignSelf = CssConstants.Normal;
         picture.PerformLayout(environment);
         (picture.Width, picture.Height, picture.MaxHeight, environment.ActualSize) = (width, height, most, page);
 
