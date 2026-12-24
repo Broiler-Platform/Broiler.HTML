@@ -371,7 +371,7 @@ internal sealed class LayoutTreeBuilder
             // that support these media types never display the fallback content
             // between the tags; they render the poster frame or first frame
             // instead.  Since this renderer cannot decode media streams, render
-            // them as inline-block boxes with the default intrinsic dimensions
+            // them as empty boxes with the default intrinsic dimensions
             // (300×150 for video, 300×54 for audio with controls).
             bool isVideo = box.HtmlTag.Name.Equals("video", StringComparison.OrdinalIgnoreCase);
             bool isAudio = !isVideo && box.HtmlTag.Name.Equals("audio", StringComparison.OrdinalIgnoreCase);
@@ -387,7 +387,16 @@ internal sealed class LayoutTreeBuilder
             }
             else if (isVideo || isAudio)
             {
-                box.Display = CssConstants.InlineBlock;
+                box.Display = MediaDisplay(box.Display);
+
+                // Being replaced, a block goes beside a float or below it, and not behind it
+                // (CSS2.1 §9.5). Layout does that with a box that hides what reaches out of it,
+                // and nothing does here. An item has no floats beside it.
+                if (box.Display == CssConstants.Block
+                    && box.ParentBox is not { Display: "flex" or "inline-flex" or "grid" or "inline-grid" })
+                {
+                    box.Overflow = CssConstants.Hidden;
+                }
 
                 // Honour explicit width/height HTML attributes; fall back to the
                 // default intrinsic size per the HTML spec.
@@ -499,6 +508,23 @@ internal sealed class LayoutTreeBuilder
         if (engine != null && _htmlContainer != null && box.SourceElement is { } element)
             FieldContent.Arrange(box, element, _htmlContainer.FormState, engine, baseUrl);
     }
+
+    /// <summary>
+    /// The <c>display</c> that a <c>&lt;video&gt;</c> or an <c>&lt;audio&gt;</c> is laid out with, for its computed one. As it is
+    /// a replaced element, that only says how it takes part in what is around it, as a block, on a line or not at all, and
+    /// nothing of its inside: <c>table</c> is a block, too.
+    /// </summary>
+    /// <remarks>
+    /// Each was an inline-block, whatever its author said. A video with <c>display: none</c> or <c>hidden</c> was there, one with
+    /// <c>display: block; margin: 0 auto</c> was not centred, and there was room for text below it. <c>contents</c> stays as it
+    /// is, which comes to <c>none</c> with the other box fix-ups.
+    /// </remarks>
+    private static string MediaDisplay(string display) => display switch
+    {
+        CssConstants.None or "contents" => display,
+        _ when display.Contains(CssConstants.Inline, StringComparison.OrdinalIgnoreCase) => CssConstants.InlineBlock,
+        _ => CssConstants.Block,
+    };
 
     /// <summary>
     /// CSS2.1 §9.7: Relationships between 'display', 'position', and 'float'. When 'float' is
@@ -1469,7 +1495,7 @@ internal sealed class LayoutTreeBuilder
 
     /// <summary>
     /// HTML §4.8.9: a <c>&lt;video&gt;</c> is a replaced element. Broiler cannot decode video streams, so —
-    /// like a supporting UA with no poster/frame to show — it paints as an inline-block replaced box at its
+    /// like a supporting UA with no poster/frame to show — it paints as an empty replaced box at its
     /// used size (the CSS-default intrinsic 300×150, or an author CSS size / the <c>width</c>/<c>height</c>
     /// presentation attributes), and its inline fallback content between the tags does not lay
     /// out or paint. Runs post-cascade so a cascade-time hide of a block fallback child cannot be re-shown
@@ -1485,7 +1511,15 @@ internal sealed class LayoutTreeBuilder
         if (box.HtmlTag != null
             && box.HtmlTag.Name.Equals("video", StringComparison.OrdinalIgnoreCase))
         {
-            box.Display = CssConstants.InlineBlock;
+            // It has its display from the cascade (MediaDisplay). An item of a flex container is a block since then, and goes
+            // back to an inline-block: as a block with nothing in it, a video would shrink in a column that is too low for it,
+            // where browsers leave it its height. In all else, Broiler.Layout after 0.1.0-preview.28 lays it out as a block.
+            if (box.Display == CssConstants.Block && box.ParentBox is { Display: "flex" or "inline-flex" }
+                && box.Position is not (CssConstants.Absolute or CssConstants.Fixed))
+            {
+                box.Display = CssConstants.InlineBlock;
+            }
+
             // Author CSS sizing wins; otherwise the width/height presentation attributes, then the CSS
             // replaced-element intrinsic default 300×150.
             if (box.Width == CssConstants.Auto)
