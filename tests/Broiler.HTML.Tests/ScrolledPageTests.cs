@@ -221,6 +221,61 @@ public sealed class ScrolledPageTests
         { Tall(80) + Anchor() + Popover("position-area:bottom span-right;height:100px;position-try-fallbacks:flip-block") + Tall(900), "0: 20 80 40 20 #393, 20 100 60 100 #c33; 50: 20 30 40 20 #393, 20 50 60 100 #c33" },
     };
 
+    private const string Part = "#fc0", BothSides = "top:anchor(bottom);left:anchor(left);right:anchor(right);width:auto;height:auto";
+
+    /// <summary>A part of a menu that is half as wide as that.</summary>
+    private const string Half = "<div style=\"width:50%;height:10px;background:#fc0\"></div>";
+
+    private static string Pieces(int count) =>
+        string.Join("<wbr>", Enumerable.Repeat($"<b style=\"display:inline-block;width:40px;height:10px;background:{Part};vertical-align:top\"></b>", count));
+
+    /// <summary>Menus that are as large as their button, or as the room next to it, and what is in them.</summary>
+    public static TheoryData<string, string> Sizes => new()
+    {
+        {
+            Tall(60) + Anchor() + Popover(BothSides, content: Half + Tall(10)) + Tall(900),
+            "0: 20 60 40 20 #393, 20 80 40 20 #c33, 20 80 20 10 #fc0; 50: 20 10 40 20 #393, 20 30 40 20 #c33, 20 30 20 10 #fc0"
+        },
+        {
+            Tall(60) + Anchor() + Popover("position-area:bottom span-right;width:anchor-size(width);height:auto", content: Half + Tall(10)) + Tall(900),
+            "0: 20 60 40 20 #393, 20 80 40 20 #c33, 20 80 20 10 #fc0; 50: 20 10 40 20 #393, 20 30 40 20 #c33, 20 30 20 10 #fc0"
+        },
+        {
+            Tall(60) + Anchor() + Popover("position-area:right span-bottom;width:auto;height:auto;font-size:0;line-height:0", content: Pieces(5)) + Tall(900),
+            "0: 20 60 40 20 #393, 60 60 140 20 #c33, 60 60 120 10 #fc0, 60 70 80 10 #fc0; 50: 20 10 40 20 #393, 60 10 140 20 #c33, 60 10 120 10 #fc0, 60 20 80 10 #fc0"
+        },
+
+        // In another place it has the same size, or the one that the rule for that gives it.
+        {
+            Tall(80) + Anchor() + Popover(BothSides + ";position-try-fallbacks:flip-block", content: Half + Tall(20)) + Tall(900),
+            "0: 20 80 40 20 #393, 20 50 40 30 #c33, 20 50 20 10 #fc0; 60: 20 20 40 20 #393, 20 40 40 30 #c33, 20 40 20 10 #fc0"
+        },
+        {
+            "<style>@position-try --wide { position-area: top span-right; width: 80px; height: 20px }</style>" +
+            Tall(80) + Anchor() + Popover("position-area:bottom span-right;position-try-fallbacks:--wide", content: Half) + Tall(900),
+            "0: 20 80 40 20 #393, 20 60 80 20 #c33, 20 60 40 10 #fc0"
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(Sizes))]
+    public void A_Menu_Is_As_Large_As_Its_Button_Has_It(string page, string states) => AssertShows(page, states);
+
+    /// <summary>
+    /// One that goes down to an edge of the window is as tall as there is room where the page is scrolled to, which the bridge
+    /// says. And the page goes as far as one on it does.
+    /// </summary>
+    [Fact]
+    public void A_Menu_Has_The_Room_Of_The_Window_Or_Makes_The_Page_Longer()
+    {
+        using var scrolled = Lay(Tall(80) + Anchor() + Popover("top:anchor(bottom);bottom:10px;left:anchor(left);height:auto", content: Half) + Tall(900), "data-broiler-page-scroll=\"0 50\"");
+        AssertShows(scrolled, "50: 20 30 40 20 #393, 20 50 60 60 #c33, 20 50 30 10 #fc0");
+
+        using var longer = Lay(Tall(90) + Anchor() + $"<div style=\"position:absolute;position-anchor:--a;{BothSides};background:{Menu}\">{Half}{Tall(20)}</div>");
+        Assert.Equal(140, longer.ActualSize.Height);
+        AssertShows(longer, "20: 20 70 40 20 #393, 20 90 40 30 #c33, 20 90 20 10 #fc0");
+    }
+
     [Theory]
     [MemberData(nameof(Headers))]
     public void A_Header_Sticks_To_The_Window(string page, string states) => AssertShows(page, states);
@@ -323,12 +378,13 @@ public sealed class ScrolledPageTests
         TestContent.AssertSame(one.Image, four.Image);
     }
 
-    internal static HtmlContainer Lay(string page)
+    /// <param name="root">What the page's root element says.</param>
+    internal static HtmlContainer Lay(string page, string root = "")
     {
         var container = TestContent.Container();
         container.MaxSize = new SizeF(Width, Height);
         container.PlacesAnchoredBoxes = true;
-        Assert.Empty(TestContent.Render(container, $"<!DOCTYPE html><body style=\"margin:0\">{page}</body>", "https://example.test/"));
+        Assert.Empty(TestContent.Render(container, $"<!DOCTYPE html><html {root}><body style=\"margin:0\">{page}</body></html>", "https://example.test/"));
         return container;
     }
 
