@@ -37,7 +37,7 @@ internal static class PlacedPictures
                 if (child.Position is not (CssConstants.Absolute or CssConstants.Fixed) || !IsPicture(child))
                     Visit(child, isScrolled);
                 else if (!isGrid && !(moves && EndlessWindow.IsAnchored(child)))
-                    LayOutAgain(child, environment, isScrolled);
+                    LayOutAgain(child, environment, isScrolled || child.GridAreaContainingBlock is not null);
             }
         }
     }
@@ -56,8 +56,8 @@ internal static class PlacedPictures
     private static bool HasMarginsDown(CssBox picture) => picture.IsSpecifiedMarginTopAuto && IsGiven(picture.Top) && IsGiven(picture.Bottom);
 
     /// <summary>Lays a picture out again if it goes by what it is placed in, now that this has its size.</summary>
-    /// <param name="isScrolled">Whether the picture is in a box that is scrolled. What it is placed in may not have moved with it.</param>
-    public static void LayOutAgain(CssBox picture, ILayoutEnvironment environment, bool isScrolled = false)
+    /// <param name="isMoved">Whether the picture may have been moved since the last time without what it is placed in, as in a box that is scrolled.</param>
+    public static void LayOutAgain(CssBox picture, ILayoutEnvironment environment, bool isMoved = false)
     {
         if (!GoesByFrame(picture))
             return;
@@ -73,11 +73,11 @@ internal static class PlacedPictures
 
         // Where the page does not say where it is, it is in the text, and that may have been moved since.
         bool isAcross = IsGiven(picture.Left) || IsGiven(picture.Right), isDown = IsGiven(picture.Top) || IsGiven(picture.Bottom);
-        if (isScrolled || !isAcross)
+        if (isMoved || !isAcross)
             picture.OffsetLeft(isAcross && !IsGiven(picture.Left) ? before.Right - picture.Bounds.Right : before.X - picture.Bounds.X);
-        if (isScrolled || !isDown)
+        if (isMoved || !isDown)
             picture.OffsetTop(isDown && !IsGiven(picture.Top) ? before.Bottom - picture.Bounds.Bottom : before.Y - picture.Bounds.Y);
-        if (!isScrolled)
+        if (!isMoved)
             GiveMargins(picture);
 
         string Settled(string length, double whole) =>

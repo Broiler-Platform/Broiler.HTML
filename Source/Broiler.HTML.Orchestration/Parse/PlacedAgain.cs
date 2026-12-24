@@ -13,12 +13,14 @@ namespace Broiler.HTML.Orchestration.Parse;
 internal sealed class PlacedAgain : CssBox
 {
     private readonly List<CssBox> _placed;
+    private readonly InlineFrame? _frame;
 
-    private PlacedAgain(CssBox parent, Uri baseUrl, List<CssBox> placed) : base(parent, null, baseUrl)
+    /// <param name="frame">The inline element that the boxes are placed in, if it is one.</param>
+    public PlacedAgain(CssBox parent, Uri baseUrl, List<CssBox> placed, InlineFrame? frame = null) : base(parent, null, baseUrl)
     {
         InheritStyle();
         (Display, Position) = (CssConstants.Block, CssConstants.Absolute);
-        _placed = placed;
+        (_placed, _frame) = (placed, frame);
     }
 
     /// <summary>
@@ -52,11 +54,15 @@ internal sealed class PlacedAgain : CssBox
     protected override void PerformLayoutImp(ILayoutEnvironment g)
     {
         // The first time, an inline block is not on its line yet, and has no height.
-        if (ParentBox is { Size.Height: 0 })
+        if (_frame is null && ParentBox is { Size.Height: 0 })
             return;
 
+        var frame = _frame?.Place();
         foreach (var box in _placed)
         {
+            if (frame is not null)
+                box.GridAreaContainingBlock = frame;
+
             // Where the page does not say where a box is, it is in the text, and stays there, as that may have been moved.
             var place = box.Location;
             box.PerformLayout(g);

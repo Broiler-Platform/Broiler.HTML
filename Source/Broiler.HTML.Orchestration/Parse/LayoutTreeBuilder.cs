@@ -190,8 +190,11 @@ internal sealed class LayoutTreeBuilder
             KeptLines.Break(root);
             Blanks.Collapse(root);
             bool isLineEmpty = true;
-            CorrectLines(root, baseUrl, ref isLineEmpty);
-            InlineBreaker.BreakAll(root, baseUrl);
+            var frames = new Dictionary<CssBox, InlineFrame>();
+            CorrectLines(root, baseUrl, frames, ref isLineEmpty);
+            InlineBreaker.BreakAll(root, baseUrl, frames);
+            foreach (var frame in frames.Values)
+                frame.Complete(baseUrl);
         }
 
         return root;
@@ -2020,8 +2023,9 @@ internal sealed class LayoutTreeBuilder
     /// Makes line breaks blocks, which part the lines around them. One that has nothing before it on its line makes an empty line,
     /// and layout gives it the height of one by the mark that it gets here. What is positioned is taken off the lines.
     /// </summary>
+    /// <param name="frames">Gets the inline elements that something is placed in.</param>
     /// <param name="isLineEmpty">Whether nothing stands on the line that the box begins on, and then on the one it ends on.</param>
-    private static void CorrectLines(CssBox box, Uri baseUrl, ref bool isLineEmpty)
+    private static void CorrectLines(CssBox box, Uri baseUrl, Dictionary<CssBox, InlineFrame> frames, ref bool isLineEmpty)
     {
         bool hasLines = box.Display == CssConstants.Inline || (!HoldsItems(box) && box.Boxes.Exists(static child => child.IsInline));
         Dictionary<CssBox, (bool IsInline, bool IsLineEmpty)>? positioned = null;
@@ -2049,16 +2053,18 @@ internal sealed class LayoutTreeBuilder
                 bool isInline = childBox.IsInline, isOwnLineEmpty = true;
                 if (isPositioned && (childBox.Display == CssConstants.Inline || childBox is CssBoxImage))
                     childBox.Display = CssConstants.Block;
-                CorrectLines(childBox, baseUrl, ref isOwnLineEmpty);
+                CorrectLines(childBox, baseUrl, frames, ref isOwnLineEmpty);
                 if (!isOutOfFlow)
                     isLineEmpty = !isLetter || KeptLines.EndsLine(childBox);
 
+                if (isPositioned)
+                    InlineFrame.Find(childBox, frames);
                 if (isPositioned && hasLines)
                     (positioned ??= [])[childBox] = (isInline, isLineEmpty);
             }
             else
             {
-                CorrectLines(childBox, baseUrl, ref isLineEmpty);
+                CorrectLines(childBox, baseUrl, frames, ref isLineEmpty);
             }
         }
 

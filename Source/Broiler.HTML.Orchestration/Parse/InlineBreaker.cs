@@ -32,12 +32,22 @@ internal sealed class InlineBreaker
 {
     private readonly CssBox _box;
     private readonly Uri _baseUrl;
+    private readonly Dictionary<CssBox, InlineFrame> _frames;
 
     /// <summary>The inline elements around what is being placed, from the outside in.</summary>
     private readonly List<BrokenInline> _around = [];
 
     /// <summary>The line that is being filled, or null after a block or a <c>&lt;br&gt;</c>.</summary>
     private CssBox? _line;
+
+    /// <summary>Whether there has been no line since the last block.</summary>
+    private bool _isBehindBlock;
+
+    /// <summary>
+    /// Whether what comes next is the first beside a block of the box itself, and not of an inline element there. The lines beside such a block have a box of
+    /// their own in CSS as well (§9.2.1.1), which begins with it.
+    /// </summary>
+    private bool _isBesideBlock;
 
     /// <summary>Whether there has been a line or a block already. Only the first line of all is indented (CSS 2.1 §16.1).</summary>
     private bool _hasBegun;
@@ -54,24 +64,32 @@ internal sealed class InlineBreaker
     /// </summary>
     private readonly List<CssBox> _placed = [];
 
-    private InlineBreaker(CssBox box, Uri baseUrl) => (_box, _baseUrl) = (box, baseUrl);
+    /// <summary>The inline elements that something is placed in, and that ended with the last block. If a line comes next, they end at its beginning.</summary>
+    private readonly List<(CssBox Box, InlineFrame Frame)> _ended = [];
+
+    private InlineBreaker(CssBox box, Uri baseUrl, Dictionary<CssBox, InlineFrame> frames)
+    {
+        (_box, _baseUrl, _frames) = (box, baseUrl, frames);
+        _isBesideBlock = box.Boxes.Exists(static child => !child.IsInline && !child.IsBrElement && IsInFlow(child));
+    }
 
     /// <summary>
     /// Goes through a box and all that is in it, as what stands on a line may have lines of its own: an inline block, for example, or a float.
     /// </summary>
-    public static void BreakAll(CssBox box, Uri baseUrl)
+    /// <param name="frames">The inline elements that something is placed in.</param>
+    public static void BreakAll(CssBox box, Uri baseUrl, Dictionary<CssBox, InlineFrame> frames)
     {
         try
         {
             foreach (var child in box.Boxes)
             {
                 if (!LayoutTreeBuilder.IsNeverShown(child))
-                    BreakAll(child, baseUrl);
+                    BreakAll(child, baseUrl, frames);
             }
 
             bool hasLines = box.Display != CssConstants.Inline && !LayoutTreeBuilder.HoldsItems(box);
             if (hasLines && (IsMixed(box) || IsMeasuredInParts(box) || HasFloatBehindText(box)))
-                Break(box, baseUrl);
+                Break(box, baseUrl, frames);
 
             // Both are as high as the floats in them (§10.6.7), but layout only sees those that are their children. This is below all of them.
             bool isInlineBlock = box.Display == CssConstants.InlineBlock, isInColumn = box.ParentBox is { Display: "flex" or "inline-flex", FlexDirection: "column" or "column-reverse" };
@@ -86,26 +104,29 @@ internal sealed class InlineBreaker
         }
     }
 
-    private static void Break(CssBox box, Uri baseUrl)
+    private static void Break(CssBox box, Uri baseUrl, Dictionary<CssBox, InlineFrame> frames)
     {
         // With nothing beside the block, the elements' own boxes can be the ones around it.
-        if (HasNothingButABlock(box))
+        if (HasNothingButABlock(box, frames))
         {
             for (var inline = box.Boxes[0]; inline.IsInline; inline = inline.Boxes[0])
                 Blockify(inline);
             return;
         }
 
-        var breaker = new InlineBreaker(box, baseUrl);
+        var breaker = new InlineBreaker(box, baseUrl, frames);
         breaker.PlaceAll(box);
         breaker.PlaceWaiting(box);
         box.Boxes.InsertRange(0, breaker._placed);
     }
 
-    /// <summary>Whether a block is all there is in a box, even if inline boxes lie around it, which have nothing else in them.</summary>
-    private static bool HasNothingButABlock(CssBox box)
+    /// <summary>
+    /// Whether a block is all there is in a box, even if inline boxes lie around it, which have nothing else in them. If something is placed in one of
+    /// those, that needs its line in front of the block.
+    /// </summary>
+    private static bool HasNothingButABlock(CssBox box, Dictionary<CssBox, InlineFrame> frames)
     {
-        while (box.Boxes is [var only])
+        while (box.Boxes is [var only] && !frames.ContainsKey(only))
         {
             if (!only.IsInline)
                 return true;
@@ -245,9 +266,13 @@ internal sealed class InlineBreaker
         }
         else if (isInFlow && IsBroken(box))
         {
-            _around.Add(new BrokenInline(box));
+            var frame = _frames.GetValueOrDefault(box);
+            _around.Add(new BrokenInline(box, frame));
+            frame?.BreakIn(_box, _isBesideBlock);
             PlaceAll(box);
             _around.RemoveAt(_around.Count - 1);
+            if (frame is not null && _isBehindBlock)
+                _ended.Add((box, frame));
         }
         else if (isInFlow || IsOutOfFlow(box))
         {
@@ -298,6 +323,7 @@ internal sealed class InlineBreaker
         EndLine();
         lineBreak.ParentBox = _box;
         _hasBegun = true;
+        _isBesideBlock = false;
     }
 
     private void PlaceWaiting(CssBox parent)
@@ -316,6 +342,7 @@ internal sealed class InlineBreaker
     /// <summary>A block goes behind the last line, into a copy of each of the elements around it.</summary>
     private void PlaceBlock(CssBox block)
     {
+        _ended.Clear();
         var parent = _box;
         if (HasCopiesAround(block))
         {
@@ -323,11 +350,17 @@ internal sealed class InlineBreaker
             {
                 parent = CopyOf(inline.Box, parent, isWhole: false, isNamed: !inline.IsBody);
                 Blockify(parent);
+                inline.Frame?.Add(parent);
             }
+        }
+        else
+        {
+            _around.ForEach(inline => inline.Frame?.Add(block));
         }
 
         block.ParentBox = parent;
-        _hasBegun = true;
+        _hasBegun = _isBehindBlock = true;
+        _isBesideBlock = _around.Count == 0;
 
         // It is out of the positioned box that contains it, and this is how layout finds that.
         if (_around.FindLast(static inline => inline.IsPositioned) is { } container)
@@ -341,10 +374,14 @@ internal sealed class InlineBreaker
         if (_line is null)
         {
             _line = CssBoxHelper.CreateBlock(_box, _baseUrl);
+            _isBehindBlock = false;
             if (_hasBegun)
                 _line.TextIndent = "0";
             _hasBegun = true;
             PlaceWaiting(_line);
+            foreach (var (box, frame) in _ended)
+                frame.Add(CopyOf(box, _line, isWhole: false, isNamed: false));
+            _ended.Clear();
         }
 
         var parent = _line;
@@ -353,6 +390,7 @@ internal sealed class InlineBreaker
             if (inline.InLine is null)
             {
                 inline.InLine = CopyOf(inline.Box, parent, isWhole: true, isNamed || inline.IsBody);
+                inline.Frame?.Add(inline.InLine);
                 if (inline.HadLine)
                     CutOff(inline.InLine, left: !inline.IsRightToLeft);
                 if (inline.IsPositioned)
@@ -428,8 +466,11 @@ internal sealed class InlineBreaker
     }
 
     /// <summary>An inline element while it is being broken.</summary>
-    private sealed class BrokenInline(CssBox box)
+    private sealed class BrokenInline(CssBox box, InlineFrame? frame)
     {
+        /// <summary>Is told of the boxes that the element gets, if something is placed in it.</summary>
+        public InlineFrame? Frame => frame;
+
         /// <summary>
         /// The box it had. It is not among the boxes of its parent any more, but still has that parent: layout places by
         /// both what is positioned in the element.
