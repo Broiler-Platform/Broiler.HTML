@@ -1385,22 +1385,24 @@ internal sealed class LayoutTreeBuilder
                 // its name really must be ignored.
                 block.Page = childBox.Page;
 
-                // CSS2.1 §10.3.4: a block-level replaced element resolves its
-                // horizontal margins with the non-replaced-block rules, so
-                // `margin-left/right:auto` can center it or push it to one side.
-                // The image is painted as an inline replaced word inside this
-                // anonymous block wrapper, and auto side-margins on an *inline*
-                // replaced box compute to 0 — so without help the image is stuck
-                // flush-left (WPT c43-rpl-bbx-001: `width:50%; margin-left:auto`
-                // must be flush right). When the replaced element has a definite
-                // width and an auto side-margin, hand the block-level width and
-                // horizontal margins to the WRAPPER (which runs the block
-                // auto-margin resolution) and let the inline image fill it.
+                // CSS2.1 §10.3.4: a block-level replaced element resolves its horizontal margins with the
+                // non-replaced-block rules, so `margin-left/right:auto` can center it or push it to one
+                // side. Layout does that by the image's own width and margins (BlockLevelImageLeft in
+                // CssLayoutEngine), and places a floated or positioned image by them, too, so the image
+                // keeps them. The WRAPPER gets them wrong: it is in the flow, and is centered in place of a
+                // floated image; `width:100%` makes a positioned image as wide as the box it is positioned
+                // in, and not as the wrapper; and an `em` is one of the font around the image.
+                //
+                // Not so the item of a column flex container or a grid. These take the wrapper for their
+                // item, and size and place that. So an image with a definite width and an auto side margin
+                // still hands both to it there, and fills it.
+                bool isItem = box.Display is "flex" or "inline-flex" or "grid" or "inline-grid"
+                    && childBox.Position is not (CssConstants.Absolute or CssConstants.Fixed);
                 bool hasAutoSideMargin = childBox.MarginLeft == CssConstants.Auto
                                       || childBox.MarginRight == CssConstants.Auto;
                 bool hasDefiniteWidth = !string.IsNullOrEmpty(childBox.Width)
                                       && childBox.Width != CssConstants.Auto;
-                if (hasAutoSideMargin && hasDefiniteWidth)
+                if (isItem && hasAutoSideMargin && hasDefiniteWidth)
                 {
                     block.Width = childBox.Width;
                     block.MarginLeft = childBox.MarginLeft;

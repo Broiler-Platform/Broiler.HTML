@@ -155,6 +155,7 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
         _growing.Clear();
         _backdrops.Clear();
         _sharing.Clear();
+        _waiting.Clear();
         _placed.Clear();
         _filling.Clear();
         _hasBoxesAtEnd = false;

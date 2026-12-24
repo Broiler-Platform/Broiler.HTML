@@ -385,6 +385,129 @@ public sealed class EndlessWindowTests
         Assert.Equal(inEndless, panes.Select(id => Box(container, id)));
     }
 
+    /// <summary>
+    /// If several rows would share the height of the window, each is as tall as what is in it. Without a height, browsers have all of
+    /// them as tall as the tallest, and the page would go on for several times as long as its content.
+    /// </summary>
+    [Theory]
+    [InlineData(".a{height:100vh}")]
+    [InlineData(".a{height:calc(50vh - 10px)}")]
+    [InlineData("html,body,.o,.a{height:100%}")]
+    [InlineData(".o{height:100vh}.a{height:50%}")]
+    [InlineData(".o{height:100vh;display:flex}.a{flex:1}")]
+    [InlineData(".o{height:100vh;display:flex;flex-direction:column}.a{flex:1;min-height:0}")]
+    [InlineData(".o{height:100vh;display:flex;flex-direction:column}.a{flex:1;overflow:auto}")]
+    [InlineData(".o{height:100vh;display:grid;grid-template-rows:minmax(0,1fr)}")]
+    [InlineData(".o{height:100vh;display:grid;grid-template-rows:1fr}.a{overflow:hidden}")]
+    [InlineData(".a{position:fixed;inset:0}")]
+    [InlineData(".o{height:100vh;position:relative}.a{position:absolute;inset:0}")]
+    [InlineData(".o{position:fixed;inset:0;display:flex}.a{flex:1}")]
+    public void Rows_That_Share_The_Window_Are_As_Tall_As_What_Is_In_Each(string css)
+    {
+        foreach (string rows in (string[])[.. RowsThatShare, "grid-template-rows:1fr minmax(calc(5px + 5px),1fr) 1fr"])
+        {
+            string html = GridOf(rows, css);
+            using var container = LaidOut(html, new SizeF(800, 0));
+            Assert.Equal((750, 20, 700, 30), HeightsIn(container));
+
+            using var known = LaidOut(html, new SizeF(800, 600));
+            container.MaxSize = new SizeF(800, 600);
+            container.PerformLayout();
+            Assert.Equal(HeightsIn(known), HeightsIn(container));
+
+            container.MaxSize = new SizeF(800, 0);
+            container.PerformLayout();
+            Assert.Equal((750, 20, 700, 30), HeightsIn(container));
+        }
+    }
+
+    /// <summary>A grid that goes by its content in any window has all such rows as tall as the tallest here, too.</summary>
+    [Theory]
+    [InlineData(".a{min-height:100vh}")]
+    [InlineData(".o{height:100vh}")]
+    [InlineData(".o{min-height:100vh;display:flex}.a{flex:1}")]
+    [InlineData(".o{height:100vh;display:flex;align-items:flex-start}.a{flex:1}")]
+    [InlineData(".o{height:100vh;display:flex;flex-wrap:wrap}.a{width:100%}")]
+    [InlineData(".o{height:100vh;display:flex;flex-direction:column}.a{flex:1}")]
+    [InlineData(".o{height:100vh;display:grid;grid-template-rows:1fr}")]
+    public void Rows_That_Go_By_Their_Content_Are_As_Tall_As_The_Tallest(string css)
+    {
+        foreach (string rows in RowsThatShare)
+        {
+            using var container = LaidOut(GridOf(rows, css), new SizeF(800, 0));
+            using var known = LaidOut(GridOf(rows, css), new SizeF(800, 600));
+
+            Assert.Equal((2100, 700, 700, 700), HeightsIn(known));
+            Assert.Equal((2100, 700, 700, 700), HeightsIn(container));
+        }
+    }
+
+    /// <summary>
+    /// If such a grid gets a height in the end, as it lies over a longer page, the rows share what is left of that, and those above and
+    /// below them stay as they are. None is lower than what is in it, though it would scroll in a window.
+    /// </summary>
+    [Theory]
+    [InlineData(".a{position:fixed;inset:0}", 2000)]
+    [InlineData(".a{position:fixed;inset:0}", 1000)]
+    [InlineData(".o{position:fixed;inset:0}.a{height:100%}", 2000)]
+    [InlineData(".o{position:fixed;inset:0}.a{height:100%}", 1000)]
+    public void Rows_Share_The_Height_That_Their_Grid_Gets(string css, float page)
+    {
+        foreach (string rows in (string[])["auto repeat(2,minmax(0,1fr)) auto", "auto 1fr 1fr auto", "auto minmax(auto,1fr) minmax(min-content,1fr) auto"])
+        {
+            string html = Page($".a{{display:grid;grid-template-rows:{rows}}}{css}.a>div{{overflow:auto}}",
+                $"<div style=\"height:{page}px\"></div><div class=o><div class=a>{PaneOf("h", 20)}{PaneOf("x", 40)}{PaneOf("y", 700)}{PaneOf("f", 30)}</div></div>");
+            using var container = LaidOut(html, new SizeF(800, 0));
+            float shared = page - 50, most = Math.Max(shared / 2, 700);
+
+            Assert.Equal(page, container.ActualSize.Height);
+            Assert.Equal((0, 20), (Box(container, "h").Top, Box(container, "h").Height));
+            Assert.Equal((shared - most, most), (Box(container, "x").Height, Box(container, "y").Height));
+            Assert.Equal((page - 30, 30), (Box(container, "f").Top, Box(container, "f").Height));
+        }
+    }
+
+    /// <summary>
+    /// This grid lies over a text, which is no more than it does in a usual window if it is as tall as there. Its rows share that
+    /// height, and do not make it any taller.
+    /// </summary>
+    [Fact]
+    public void Rows_Share_The_Usual_Height_If_The_Window_Gets_That()
+    {
+        using var container = LaidOut(
+            Page(".a{position:absolute;inset:0;display:grid;grid-auto-rows:minmax(0,1fr)}", $"Text<div id=a class=a>{PaneOf("x", 40)}{PaneOf("y", 480)}</div>"),
+            new SizeF(800, 0));
+
+        Assert.Equal((600, 120, 480), (Box(container, "a").Height, Box(container, "x").Height, Box(container, "y").Height));
+    }
+
+    /// <summary>A grid over a box that is as tall as in a usual window shares the height of that, as the page says.</summary>
+    [Fact]
+    public void Rows_Share_The_Height_Of_A_Box_That_The_Window_Leaves_Alone()
+    {
+        using var container = LaidOut(
+            Page(".o{height:100vh;display:flex}.k{flex:1;position:relative}.a{position:absolute;inset:0;display:grid;grid-template-rows:repeat(2,minmax(0,1fr))}",
+                $"<div class=o><div class=k><div style=\"height:900px\"></div><div class=a>{PaneOf("x", 20)}{PaneOf("y", 60)}</div></div></div>"),
+            new SizeF(800, 0));
+
+        Assert.Equal((450, 450), (Box(container, "x").Height, Box(container, "y").Height));
+    }
+
+    private static readonly string[] RowsThatShare =
+    [
+        "grid-template-rows:repeat(3,minmax(0,1fr))", "grid-auto-rows:minmax(0,1fr)", "grid-template-rows:repeat(3,1fr)", "grid-auto-rows:1fr",
+        "grid-template-rows:minmax(0,1fr) 1fr minmax(auto,1fr)", "grid-template-rows:minmax(min-content,1fr) minmax(0px,1.0fr) 1fr",
+    ];
+
+    /// <summary>A grid with three rows, of 20, 700 and 30 pixels by what is in them.</summary>
+    private static string GridOf(string rows, string css) =>
+        Page($".a{{display:grid;{rows}}}{css}", $"<div class=o><div id=a class=a>{PaneOf("x", 20)}{PaneOf("y", 700)}{PaneOf("z", 30)}</div></div>");
+
+    private static string PaneOf(string id, int height) => $"<div id={id}><div style=\"height:{height}px\"></div></div>";
+
+    private static (float Grid, float First, float Second, float Third) HeightsIn(HtmlContainer container) =>
+        (Box(container, "a").Height, Box(container, "x").Height, Box(container, "y").Height, Box(container, "z").Height);
+
     /// <summary>How wide an image is does not depend on whether the window has a height.</summary>
     [Theory]
     [InlineData(".p{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}", "<div class=a><img class=p src=\"PICTURE\"><div>Hero</div></div>")]
@@ -433,6 +556,9 @@ public sealed class EndlessWindowTests
     [InlineData(".w{height:100vh;display:flex;flex-direction:column}", 1)]
     [InlineData(".w{height:500px;display:grid;grid-template-rows:minmax(0,1fr)}.f{min-height:10vh}", 1)]
     [InlineData(".w{height:100vh;display:grid;grid-template-rows:minmax(0,1fr)}", 2)]
+    [InlineData(".w{height:100vh;display:grid;grid-template-rows:1fr 1fr}", 2)]
+    [InlineData(".w{height:100vh;display:grid;grid-template-rows:auto 1fr auto}", 1)]
+    [InlineData(".w{min-height:100vh;display:grid;grid-template-rows:1fr 1fr}", 1)]
     [InlineData(".f{position:fixed;bottom:0}", 3)]
     public void Other_Pages_Are_Laid_Out_Once(string css, int layouts)
     {
