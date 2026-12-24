@@ -53,6 +53,23 @@ internal sealed class GridPlaces
     }
 
     /// <summary>
+    /// Finds the lines that a box is between that is not in the flow (§9). One that the grid does not have is null, as one that the style does not
+    /// name.
+    /// </summary>
+    /// <param name="before">How many tracks there are before those that the grid lists.</param>
+    /// <param name="count">How many tracks there are in all.</param>
+    public static (int? Start, int? End) LinesOf(string? text, TrackList tracks, int before, int count)
+    {
+        var (start, end) = SidesOf(text);
+        int? from = start.IsLine ? LineOf(start, "-start", tracks) : null, to = end.IsLine ? LineOf(end, "-end", tracks) : null;
+        if (from > to)
+            (from, to) = (to, from);
+        return (Known(from), from == to ? null : Known(to));
+
+        int? Known(int? line) => line + before is >= 0 and var known && known <= count ? known : null;
+    }
+
+    /// <summary>
     /// What an item asks for. A line is a row, and a place is a column in it. It is the other way around in a grid that is filled
     /// column by column. One that is null is up to the grid.
     /// </summary>

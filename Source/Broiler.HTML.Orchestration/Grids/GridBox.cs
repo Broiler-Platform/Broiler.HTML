@@ -35,16 +35,22 @@ internal sealed partial class GridBox : CssBox
     private readonly List<CssBox> _children;
     private readonly List<GridItem> _items = [];
 
+    /// <summary>The boxes in the grid that are not in the flow, with their own alignment.</summary>
+    private readonly List<(CssBox Box, string JustifySelf, string AlignSelf)> _placed = [];
+
     private readonly string _display, _alignContent, _templateColumns, _templateRows, _autoColumns, _autoRows;
 
-    /// <summary>How often rows are repeated to fill the grid, if some are.</summary>
-    private int? _times;
+    /// <summary>The tracks that the style lists, and how many there are before them.</summary>
+    private (TrackList Columns, int ColumnsBefore, TrackList Rows, int RowsBefore) _listed;
 
     /// <summary>Whether the grid stands on a line, as a letter does.</summary>
     private readonly bool _isOnLine;
 
     /// <summary>Whether the words in here say how wide the grid is by itself.</summary>
     private bool _saysWidth;
+
+    /// <summary>How far down the grid was when the boxes were placed in it that are not in the flow.</summary>
+    private double _placedAt;
 
     /// <summary>How wide the grid is if everything in it breaks wherever it can, and if nothing has to.</summary>
     public OwnWidth? Own { get; private set; }
@@ -66,15 +72,13 @@ internal sealed partial class GridBox : CssBox
         ParentBox = grid;
         foreach (var child in _children)
         {
-            // What is not in the flow has nothing to do with the tracks.
-            if (child.Display == CssConstants.None || child.Position is CssConstants.Absolute or CssConstants.Fixed)
+            if (child.Display == CssConstants.None)
                 child.ParentBox = grid;
+            else if (child.Position is CssConstants.Absolute or CssConstants.Fixed)
+                _placed.Add((child, child.JustifySelf, child.AlignSelf));
             else
                 _items.Add(new GridItem(child, grid));
         }
-
-        // It is behind those that stay, so that their place is at the top.
-        ParentBox = grid;
 
         // In a line, a grid stands on the text of its first row, and not of its last one as a block does. So it stays one there, with one cell.
         _isOnLine = _display == "inline-grid" && grid.Float == CssConstants.None && grid.Position is not (CssConstants.Absolute or CssConstants.Fixed);
@@ -99,6 +103,8 @@ internal sealed partial class GridBox : CssBox
         Boxes.Clear();
         foreach (var child in _children)
             child.ParentBox = _grid;
+        foreach (var (box, justifySelf, alignSelf) in _placed)
+            (box.JustifySelf, box.AlignSelf) = (justifySelf, alignSelf);
         (_grid.Display, _grid.AlignContent) = (_display, _alignContent);
         (_grid.GridTemplateColumns, _grid.GridTemplateRows, _grid.GridAutoColumns, _grid.GridAutoRows) = (_templateColumns, _templateRows, _autoColumns, _autoRows);
     }
@@ -171,7 +177,7 @@ internal sealed partial class GridBox : CssBox
         if (down.Size is null && (GridItem.IsPart(_grid.RowGap, _templateRows) || GridItem.IsPart(_autoRows)))
         {
             // Now there is something to have a part of. That does not make the grid taller, and the items keep their places.
-            down = SpaceOf(tall, down.Least, down.Most, _grid.RowGap) with { Times = _times };
+            down = SpaceOf(tall, down.Least, down.Most, _grid.RowGap) with { Times = _listed.Rows.Times };
             (_, rows) = Arrange(across, down);
             heights = HeightsFor(rows, down);
         }
@@ -186,13 +192,18 @@ internal sealed partial class GridBox : CssBox
         }
 
         Location = new PointF((float)_grid.ClientLeft, (float)_grid.ClientTop);
+        _placedAt = Location.Y;
         Size = new SizeF((float)width, (float)Math.Max(tall, 0));
         Height = CssConstants.Auto;
+        foreach (var (box, justifySelf, alignSelf) in _placed)
+            Place(box, justifySelf, alignSelf, columnEdges, rowEdges, g);
 
         // All of them are in here now, as the grid may be moved.
         Boxes.Clear();
         foreach (var item in _items)
             Boxes.Add(item.Box);
+        foreach (var (box, _, _) in _placed)
+            Boxes.Add(box);
         if (_isOnLine)
             StandOnLine();
 
@@ -212,7 +223,7 @@ internal sealed partial class GridBox : CssBox
         var (columns, rows) = (TrackList.Read(_templateColumns, across), TrackList.Read(_templateRows, down));
         GridAreas.Name(_grid, columns, rows);
         var (columnsBefore, rowsBefore) = GridPlaces.Find(_items, columns, rows, _grid.GridAutoFlow);
-        _times = rows.Times;
+        _listed = (columns, columnsBefore, rows, rowsBefore);
         return (
             AllOf(columns, columnsBefore, TrackList.Read(_autoColumns, across), static item => item.Columns, static (item, span) => item.Columns = span),
             AllOf(rows, rowsBefore, TrackList.Read(_autoRows, down), static item => item.Rows, static (item, span) => item.Rows = span));

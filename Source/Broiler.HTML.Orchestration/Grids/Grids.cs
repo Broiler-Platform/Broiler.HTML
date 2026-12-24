@@ -17,6 +17,8 @@ internal static class Grids
         try
         {
             root.PerformLayout(environment);
+            foreach (var grid in grids)
+                grid.Centre();
         }
         finally
         {

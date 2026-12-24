@@ -79,4 +79,34 @@ public sealed class GridPlaceTests
     [InlineData("grid-template-columns:auto 1fr;grid-template-rows:40px", "{aspect-ratio:2;align-self:stretch} + 30x10", "0 0 80 40 red, 80 0 120 40 lime, 0 40 200 4 black")]
     [InlineData("grid-template-columns:auto 1fr;grid-auto-rows:20px", "50x10 {aspect-ratio:1;height:20px} + 10x10 + 50x10 {aspect-ratio:1;height:20px;min-width:0}", "0 0 50 20 red, 50 0 150 20 lime, 0 20 20 20 blue, 0 40 200 4 black")]
     public void Items_Keep_Their_Shape(string grid, string items, string boxes) => AssertShows(Of(grid, items), boxes);
+
+    /// <summary>An item that is not in the flow is where it would be as the only one, or in the area that it names if the grid is positioned.</summary>
+    [Theory]
+    [InlineData(Fields + ";position:relative", "{position:absolute;top:5px;right:5px;width:20px;height:10px} + {} + {}", "0 0 50 30 lime, 50 0 50 30 blue, 0 60 200 4 black, 175 5 20 10 red")]
+    [InlineData(Fields + ";position:relative;width:120px;padding:10px", "{position:absolute;inset:0} + 10x10", "10 10 50 30 lime, 0 80 200 4 black, 0 0 140 80 red")]
+    [InlineData(Fields + ";position:relative;width:100px", "{position:absolute;grid-area:2/2;inset:5px} + 10x10 + 10x10", "0 0 50 30 lime, 50 0 50 30 blue, 0 60 200 4 black, 55 35 40 20 red")]
+    [InlineData(Fields + ";position:relative;width:120px;padding:10px", "{position:absolute;grid-column:2;top:0;left:0;width:20px;height:50%} + 10x10", "10 10 50 30 lime, 0 80 200 4 black, 60 0 20 40 red")]
+    [InlineData(Fields + ";position:relative;place-items:center", "10x10 + {position:absolute;width:20px;height:10px}", "20 10 10 10 red, 0 60 200 4 black, 90 25 20 10 lime")]
+    [InlineData(Fields + ";place-items:end", "{position:absolute;width:20px;height:10px} + 10x10", "40 20 10 10 lime, 0 60 200 4 black, 180 50 20 10 red")]
+    [InlineData(Fields, "10x10 + {position:absolute;width:20px;height:10px} + 10x10 + 10x10", "0 0 50 30 red, 50 0 50 30 blue, 0 30 50 30 gold, 0 60 200 4 black, 0 0 20 10 lime")]
+    [InlineData(Fields + ";position:relative", "10x10 + {position:absolute;width:20px;height:10px;place-self:center}", "0 0 50 30 red, 0 60 200 4 black, 90 25 20 10 lime")]
+    [InlineData(Fields + ";position:relative;direction:rtl", "10x10 + {position:absolute;width:20px;height:10px} + {position:absolute;grid-column:1;width:10px;height:10px;top:20px}", "150 0 50 30 red, 0 60 200 4 black, 180 0 20 10 lime, 190 20 10 10 blue")]
+    public void Placed_Items_Take_No_Cell(string grid, string items, string boxes) => AssertShows(Of(grid, items), boxes);
+
+    /// <summary>Whatever puts a grid elsewhere takes along what is placed in it.</summary>
+    [Theory]
+    [InlineData("<div>*</div>", "left:30px;top:20px")]
+    [InlineData("<div style=\"position:relative;left:10px;top:20px\">*</div>", "left:20px")]
+    [InlineData("<div style=\"display:flex;width:130px;height:80px;align-items:end;justify-content:end\">*</div>", "")]
+    [InlineData("<div style=\"display:grid;width:130px;height:80px;place-content:end\">*</div>", "")]
+    [InlineData("<table style=\"border-spacing:0;height:80px\"><tr><td style=\"padding:0 0 0 30px;vertical-align:bottom\">*</table>", "")]
+    [InlineData("<div style=\"font-size:0;padding-left:30px\">*<i style=\"display:inline-block;vertical-align:top;height:80px\"></i></div>", "display:inline-grid;vertical-align:bottom")]
+    public void Placed_Items_Move_With_The_Grid(string around, string style)
+    {
+        string first = Box("20x10", "red", "position:absolute;right:0;top:0"), last = Box("0x10", "blue", "position:absolute;grid-area:2/2;left:5px;bottom:0;width:20px");
+
+        AssertShows(
+            around.Replace("*", Grid($"{Fields};position:relative;width:100px;{style}", first, Box("10x10", "gold"), last)),
+            "30 20 10 10 gold, 110 20 20 10 red, 85 70 20 10 blue");
+    }
 }

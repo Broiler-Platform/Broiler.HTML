@@ -151,10 +151,9 @@ internal sealed partial class GridBox
         var box = item.Box;
         var margins = item.Margins;
         double beside = area.Width - margins.Across - box.Size.Width, below = (area.Height ?? 0) - margins.Down - box.Size.Height;
-        double fromStart = item.Justify.OffsetIn(beside, IsReversed, box.Direction == "rtl");
         double left = item.IsAlignedByMargins.Across
             ? ByMargins(box.IsSpecifiedMarginLeftAuto, box.IsSpecifiedMarginRightAuto, beside, IsReversed)
-            : IsReversed ? beside - fromStart : fromStart;
+            : FromLeft(item.Justify, beside, box);
         double down = item.IsAlignedByMargins.Down
             ? ByMargins(box.IsSpecifiedMarginTopAuto, box.IsSpecifiedMarginBottomAuto, below, isReversed: false)
             : item.Lowered + item.Align.OffsetIn(below);
@@ -175,5 +174,78 @@ internal sealed partial class GridBox
         // Margins that are auto take what is left. An item that is too large stays at the start.
         static double ByMargins(bool isBefore, bool isAfter, double free, bool isReversed) =>
             free <= 0 ? (isReversed ? free : 0) : !isBefore ? 0 : isAfter ? free / 2 : free;
+    }
+
+    private double FromLeft(GridAlignment alignment, double free, CssBox box)
+    {
+        double fromStart = alignment.OffsetIn(free, IsReversed, box.Direction == "rtl");
+        return IsReversed ? free - fromStart : fromStart;
+    }
+
+    /// <summary>
+    /// Puts boxes in the middle of their area that are there by their margins, and have no height of their own. Layout does so when it is through
+    /// with all others, and then the grid may have been moved.
+    /// </summary>
+    public void Centre()
+    {
+        foreach (var (box, _, _) in _placed)
+        {
+            if (box.GridAreaContainingBlock is not { } area || !box.IsSpecifiedMarginTopAuto || !box.IsSpecifiedMarginBottomAuto
+                || GridItem.IsAuto(box.Top) || GridItem.IsAuto(box.Bottom) || !(GridItem.IsAuto(box.Height) || GridItem.IsOfContent(box.Height)))
+            {
+                continue;
+            }
+
+            double top = LengthOf(box.Top, area.Height), between = Math.Max(0, area.Height - top - LengthOf(box.Bottom, area.Height));
+            box.OffsetTop(area.Top + Location.Y - _placedAt + top + ((between - box.Size.Height) / 2) - box.Location.Y);
+        }
+    }
+
+    /// <summary>
+    /// Places a box that is not in the flow: in its area, if the grid is what it is placed in, or else where it would be as the only item (§9).
+    /// </summary>
+    private void Place(CssBox box, string justifySelf, string alignSelf, (double Start, double End)[] across, (double Start, double End)[] down, ILayoutEnvironment g)
+    {
+        var (left, top, right, bottom) = (0d, 0d, (double)Size.Width, (double)Size.Height);
+        bool isInGrid = _grid.Position != "static" && box.Position == CssConstants.Absolute;
+        if (isInGrid)
+        {
+            // Without a line it goes up to the border.
+            var (before, after) = (_grid.ActualPaddingLeft, _grid.ActualPaddingRight);
+            var (from, to) = GridPlaces.LinesOf(box.GridColumn, _listed.Columns, _listed.ColumnsBefore, across.Length);
+            (left, right) = Between(from, to, across, IsReversed ? -after : -before, Size.Width + (IsReversed ? before : after));
+            if (IsReversed)
+                (left, right) = (Size.Width - right, Size.Width - left);
+            (from, to) = GridPlaces.LinesOf(box.GridRow, _listed.Rows, _listed.RowsBefore, down.Length);
+            (top, bottom) = Between(from, to, down, -_grid.ActualPaddingTop, Size.Height + _grid.ActualPaddingBottom);
+        }
+
+        var area = new RectangleF((float)(_grid.ClientLeft + left), (float)(_grid.ClientTop + top), (float)(right - left), (float)(bottom - top));
+        box.GridAreaContainingBlock = isInGrid ? area : null;
+        box.InlineStaticPosition = area.Location;
+
+        // Layout knows how a box is aligned between two distances that are given, but not in a grid if there are none.
+        bool isFreeAcross = GridItem.IsAuto(box.Left) && GridItem.IsAuto(box.Right), isFreeDown = GridItem.IsAuto(box.Top) && GridItem.IsAuto(box.Bottom);
+        if (isFreeAcross)
+            box.JustifySelf = CssConstants.Normal;
+        if (isFreeDown)
+            box.AlignSelf = CssConstants.Normal;
+        Boxes.Clear();
+        Boxes.Add(box);
+        box.PerformLayout(g);
+
+        double beside = area.Width - box.Size.Width - box.ActualMarginLeft - box.ActualMarginRight, below = area.Height - box.Size.Height - box.ActualMarginTop - box.ActualMarginBottom;
+        var place = new PointF(
+            (float)(area.Left + FromLeft(GridAlignment.Of(justifySelf, _grid.JustifyItems), beside, box)),
+            (float)(area.Top + GridAlignment.Of(alignSelf, _grid.AlignItems).OffsetIn(below)));
+        box.InlineStaticPosition = place;
+        if (isFreeAcross)
+            box.OffsetLeft(place.X + box.ActualMarginLeft - box.Location.X);
+        if (isFreeDown)
+            box.OffsetTop(place.Y + box.ActualMarginTop - box.Location.Y);
+
+        static (double, double) Between(int? from, int? to, (double Start, double End)[] edges, double start, double end) => (
+            from is { } first ? first < edges.Length ? edges[first].Start : edges[^1].End : start,
+            to is { } last ? last > 0 ? edges[last - 1].End : edges[0].Start : end);
     }
 }
