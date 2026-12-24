@@ -1116,6 +1116,21 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
 
     private static void RenderDrawLine(BGraphics g, DrawLineItem item)
     {
+        float dx = item.End.X - item.Start.X, dy = item.End.Y - item.Start.Y;
+        if (dx != 0f && dy != 0f && item.DashStyle is not ("dotted" or "dashed"))
+        {
+            // A slanted line, as in a tick, has straight ends and smooth sides, as in a window. The surface draws one with
+            // round ends, and its sides in steps.
+            float half = item.Width / 2f / MathF.Sqrt((dx * dx) + (dy * dy)), x = -dy * half, y = dx * half;
+            using var antialias = Broiler.Layout.Engine.BorderAntialiasing.Pin();
+            g.DrawPolygon(g.GetSolidBrush(item.Color),
+            [
+                new(item.Start.X + x, item.Start.Y + y), new(item.End.X + x, item.End.Y + y),
+                new(item.End.X - x, item.End.Y - y), new(item.Start.X - x, item.Start.Y - y),
+            ]);
+            return;
+        }
+
         var pen = g.GetPen(item.Color);
         pen.Width = item.Width;
         pen.DashStyle = item.DashStyle switch
