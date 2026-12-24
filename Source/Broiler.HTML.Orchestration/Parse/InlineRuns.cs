@@ -16,11 +16,31 @@ namespace Broiler.HTML.Orchestration.Parse;
 /// float went down with it, and the box was a line too tall.
 /// </para>
 /// <para>
+/// Nor is a positioned box (§9.6.1). It is on none of the lines, but where it is among them says where it is on the page.
+/// </para>
+/// <para>
 /// A hidden box, as that of a script, makes no box at all (§9.2.4), and ends no run either.
 /// </para>
 /// </remarks>
 internal static class InlineRuns
 {
+    /// <summary>
+    /// Whether a run keeps the positioned blocks among its text, as layout keeps them off the lines. Broiler.Layout up to
+    /// 0.1.0-preview.28 ends the line at one, and does not find the place that it would have in the flow unless it is a block between
+    /// two runs. A positioned image is a word on the line there.
+    /// </summary>
+    /// <remarks>With a later version this is always so, and can go.</remarks>
+    public static bool KeepPositionedBlocks { get; } = KeepsPositionedBlocksOffLines();
+
+    private static bool KeepsPositionedBlocksOffLines()
+    {
+        var anywhere = new Uri("about:blank");
+        var box = new CssBox(null, null, anywhere) { Display = CssConstants.Block };
+        _ = new CssBox(box, null, anywhere) { Display = CssConstants.Inline };
+        _ = new CssBox(box, null, anywhere) { Display = CssConstants.Block, Position = CssConstants.Absolute };
+        return LayoutBoxUtils.LaysOutOnLines(box);
+    }
+
     /// <summary>Puts each run in a box into a block.</summary>
     public static void Wrap(CssBox box, Uri baseUrl)
     {
@@ -30,13 +50,14 @@ internal static class InlineRuns
         var children = box.Boxes.ToArray();
         var corrected = new List<CssBox>(children.Length);
         CssBox? run = null;
-        bool isAfterText = false;
+        bool isAfterText = false, holdsText = false;
         foreach (var child in children)
         {
-            // A float at the start of a line stays before the block with the text of that line.
+            // A float at the start of a line stays before the block with the text of that line. So does a positioned block that has
+            // none of the text before it.
             bool isInRun = IsOutOfTheLines(child)
                 ? run != null && (child.Display == CssConstants.None || isAfterText && !LosesHeight(child, box, run))
-                : child.IsInline;
+                : child.IsInline || run != null && holdsText && KeepPositionedBlocks && CssBoxHelper.IsOutOfFlowPositioned(child);
             if (!isInRun)
             {
                 corrected.Add(child);
@@ -48,11 +69,12 @@ internal static class InlineRuns
             {
                 corrected.Add(run = CssBoxHelper.CreateBlock(box, baseUrl));
                 box.Boxes.Clear();
-                isAfterText = false;
+                isAfterText = holdsText = false;
             }
 
             child.ParentBox = run;
             isAfterText = EndsInLine(child) ?? isAfterText;
+            holdsText |= !IsOutOfTheLines(child) && !CssBoxHelper.IsOutOfFlowPositioned(child);
         }
 
         box.Boxes.Clear();
@@ -179,6 +201,36 @@ internal static class InlineRuns
     public static bool PartsWords(CssBox box, int index) => FindsWord(box, index, step: -1) && FindsWord(box, index, step: 1);
 
     /// <summary>
+    /// Whether the white space at <paramref name="index"/> is between two inline-level boxes, or between one and an end of the inline
+    /// box it is in, or alone in that, with nothing else but positioned blocks beside it. These are on no line, and it is there without
+    /// them: after a space, the line breaks after it, and leaves the padding of the inline box that it begins behind.
+    /// </summary>
+    /// <remarks>
+    /// Not where it does not wrap. Layout takes the white space for something on the line there, and what comes after it would stay
+    /// on that line, however long it is.
+    /// </remarks>
+    public static bool IsBesideInlines(CssBox box, int index)
+    {
+        if (!KeepPositionedBlocks || box.Boxes[index].WhiteSpace == CssConstants.NoWrap)
+            return false;
+
+        CssBox before = NextInText(box, index, step: -1) ?? box, after = NextInText(box, index, step: 1) ?? box;
+        return before.IsInline && after.IsInline;
+    }
+
+    /// <summary>What comes after <paramref name="index"/> in one direction, past the positioned blocks, or null for the end of the box.</summary>
+    private static CssBox? NextInText(CssBox box, int index, int step)
+    {
+        for (int i = index + step; i >= 0 && i < box.Boxes.Count; i += step)
+        {
+            if (box.Boxes[i] is not ({ IsInline: false, Display: not CssConstants.None } next) || !CssBoxHelper.IsOutOfFlowPositioned(next))
+                return box.Boxes[i];
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Whether the text goes on with a word from <paramref name="index"/> in one direction, also outside of the inline boxes that
     /// end there. If it is white space, that does for both (CSS Text 3 §4.1.1), and at the end of a line there is none.
     /// </summary>
@@ -215,11 +267,11 @@ internal static class InlineRuns
             return !char.IsWhiteSpace(character) || character == '\u00a0' || box.WhiteSpace is CssConstants.Pre or CssConstants.PreWrap;
         }
 
-        if (!box.IsInline)
-            return false;
-
         if (CssBoxHelper.IsOutOfFlowPositioned(box))
             return null;
+
+        if (!box.IsInline)
+            return false;
 
         if (box.Words.Count > 0 || CssBoxHelper.IsAtomicInlineLevel(box.Display))
             return true;

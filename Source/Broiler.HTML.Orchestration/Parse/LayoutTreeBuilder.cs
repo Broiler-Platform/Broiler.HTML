@@ -1332,6 +1332,9 @@ internal sealed class LayoutTreeBuilder
                 // is it a whitespace between two words, with a float beside it
                 keepBox = keepBox || InlineRuns.PartsWords(box, i);
 
+                // or is it one of the above, but for a positioned block beside it
+                keepBox = keepBox || InlineRuns.IsBesideInlines(box, i);
+
                 if (keepBox)
                 {
                     // valid text box, parse it to words
@@ -1365,7 +1368,11 @@ internal sealed class LayoutTreeBuilder
             //
             // Nor is a float in text. The wrapper would be a block that parts the text, and the
             // float would be on the next line.
+            //
+            // Nor is a positioned image. It is out of the flow (CSS2.1 §9.6.1), and the wrapper would
+            // not be: it parted the text as well.
             if (childBox is CssBoxImage && childBox.Display == CssConstants.Block && !InlineRuns.IsFloatInText(childBox)
+                && !(InlineRuns.KeepPositionedBlocks && CssBoxHelper.IsOutOfFlowPositioned(childBox))
                 && !Broiler.Layout.Engine.FlexGridItemBlockification.IsRowFlexItem(childBox))
             {
                 // Asked before the reparent, while the image is still the flex container's own
@@ -2156,19 +2163,14 @@ internal sealed class LayoutTreeBuilder
                 // inline form never got their anonymous blocks: the form's subtree -- both
                 // radio-button lines -- laid out at zero size and painted nothing.
                 //
-                // Absolutely positioned children are deliberately NOT descended into: both
+                // So does a positioned block, which counts as inline-compatible among text (§9.6.1).
+                //
+                // Absolutely positioned inline children are deliberately NOT descended into: both
                 // InlineBreaker.HoldsBlocks and ContainsVariantBoxes treat them as transparent to
                 // the inline context (their static position is resolved during inline layout),
                 // and correcting inside one changes the inline bounding box the anchor pass
                 // reads as its containing block.
-                var floats = new List<CssBox>();
-                foreach (var childBox in box.Boxes)
-                {
-                    if (childBox.Float != CssConstants.None)
-                        floats.Add(childBox);
-                }
-
-                foreach (var childBox in floats)
+                foreach (var childBox in BlocksOutOfFlow(box))
                     CorrectBlockInsideInline(childBox, baseUrl);
             }
         }
@@ -2212,55 +2214,30 @@ internal sealed class LayoutTreeBuilder
             // same correction as any other block, so descend into it. Acid1's <ul> holds nothing
             // but floated <li>s, which is why the <form> two levels down never had its inline
             // run wrapped -- and, without that wrapper, never reached the block-inside-inline
-            // split either, so both radio-button lines laid out at zero size. Absolutely
-            // positioned children stay untouched, for the reason given in
-            // CorrectBlockInsideInline's matching branch.
-            var floats = new List<CssBox>();
-            foreach (var childBox in box.Boxes)
-            {
-                if (childBox.Float != CssConstants.None)
-                    floats.Add(childBox);
-            }
-
-            foreach (var childBox in floats)
+            // split either, so both radio-button lines laid out at zero size. So does a positioned
+            // block among text. Absolutely positioned inline children stay untouched, for the
+            // reason given in CorrectBlockInsideInline's matching branch.
+            foreach (var childBox in BlocksOutOfFlow(box))
                 CorrectInlineBoxesParent(childBox, baseUrl);
         }
     }
 
-    internal static bool ContainsVariantBoxes(CssBox box)
-    {
-        bool hasBlock = false;
-        bool hasInline = false;
+    /// <summary>The floats and the positioned blocks in <paramref name="box"/>. What is in them has nothing to do with the text around them.</summary>
+    private static List<CssBox> BlocksOutOfFlow(CssBox box) =>
+        box.Boxes.FindAll(static child => child.Float != CssConstants.None
+            || child is { IsInline: false, Display: not CssConstants.None } && CssBoxHelper.IsOutOfFlowPositioned(child));
 
-        for (int i = 0; i < box.Boxes.Count && (!hasBlock || !hasInline); i++)
-        {
-            // CSS2.1 §9.2.4: A 'display:none' box generates no box at all, so it
-            // is transparent to the mixed-content test.  An invisible <style>,
-            // <script>, or display:none <span> between inline-level siblings is
-            // neither inline nor block ('none') and must not be counted as a
-            // block — otherwise a run of inline-blocks separated by such hidden
-            // boxes looks "mixed" and gets torn into stacked anonymous blocks
-            // (mirrors the skip already in LayoutBoxUtils.ContainsInlinesOnly).
-            if (box.Boxes[i].Display == CssConstants.None)
-                continue;
-
-            // CSS2.1 §9.5: Floats are out-of-flow — they do not create a
-            // mixed inline/block situation that requires anonymous block
-            // wrapping.
-            if (box.Boxes[i].Float != CssConstants.None)
-                continue;
-            // CSS2.1 §9.2.4: A 'display:none' box generates no box, so it does
-            // not create a mixed inline/block situation and must not trigger
-            // anonymous-block wrapping of surrounding inline siblings.
-            if (box.Boxes[i].Display == CssConstants.None)
-                continue;
-            var isBlock = !box.Boxes[i].IsInline;
-            hasBlock = hasBlock || isBlock;
-            hasInline = hasInline || !isBlock;
-        }
-
-        return hasBlock && hasInline;
-    }
+    /// <summary>
+    /// Whether <paramref name="box"/> holds both blocks and inline-level boxes, so that each run of these needs an anonymous
+    /// block (CSS2.1 §9.2.1.1).
+    /// </summary>
+    /// <remarks>
+    /// Which boxes are blocks for that is up to layout, and asked there. A hidden box is none (§9.2.4), nor is a float (§9.5).
+    /// A positioned box among text (§9.6.1) is one only to Broiler.Layout up to 0.1.0-preview.28.
+    /// </remarks>
+    internal static bool ContainsVariantBoxes(CssBox box) =>
+        !LayoutBoxUtils.LaysOutOnLines(box)
+        && box.Boxes.Exists(static child => child.IsInline && child.Display != CssConstants.None && child.Float == CssConstants.None);
 
     /// <summary>
     /// SVG 2 §8.2 ("Establishing a new viewport"): sizes an outer
