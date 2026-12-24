@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Broiler.CSS;
-using Broiler.Layout;
+using Broiler.HTML.Dom;
 using Broiler.Layout.Engine;
 
 namespace Broiler.HTML.Orchestration.Grids;
@@ -12,7 +12,7 @@ internal static class Grids
     private const string Stretch = "stretch";
 
     /// <summary>Lays out a page, with a <see cref="GridBox"/> in every grid for as long as that takes.</summary>
-    public static void LayOut(CssBox root, ILayoutEnvironment environment)
+    public static void LayOut(CssBox root, HtmlLayoutEnvironment environment)
     {
         // Those around another one are before that.
         var grids = new List<GridBox>();
@@ -30,6 +30,7 @@ internal static class Grids
         }
         finally
         {
+            environment.IsWithoutPages = false;
             foreach (var grid in grids)
                 grid.Close();
             foreach (var box in stretched)

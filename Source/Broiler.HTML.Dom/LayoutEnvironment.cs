@@ -33,6 +33,9 @@ internal sealed class HtmlLayoutEnvironment(IHtmlContainerInt container) : ILayo
     private const double DefaultObjectWidth = 300;
     private const double DefaultObjectHeight = 150;
 
+    /// <summary>For layout, a page this high does not end.</summary>
+    private const float ContinuousPageHeight = 90000, Endless = 99999;
+
     /// <summary>The height of a picture with a shape and no size as long as nobody knows how much room it has. With none at all it would lose its shape.</summary>
     private const double WithoutRoom = 0.001;
 
@@ -90,7 +93,15 @@ internal sealed class HtmlLayoutEnvironment(IHtmlContainerInt container) : ILayo
 
     public bool AvoidGeometryAntialias => container.AvoidGeometryAntialias;
 
-    public SizeF PageSize => container.PageSize;
+    public SizeF PageSize => IsWithoutPages ? new(Endless, Endless) : container.PageSize;
+
+    /// <summary>
+    /// Whether something is laid out whose place on the page is not known yet, so that nobody can say where a printed page ends in it.
+    /// </summary>
+    public bool IsWithoutPages { get; set; }
+
+    /// <summary>Whether the document is laid out on pages that end.</summary>
+    public bool HasPages => PageSize.Height is > 0 and < ContinuousPageHeight;
 
     public int MarginTop => container.MarginTop;
 

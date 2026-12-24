@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Linq;
 using Broiler.CSS;
+using Broiler.HTML.Dom;
 using Broiler.Layout;
 using Broiler.Layout.Engine;
 
@@ -166,6 +167,10 @@ internal sealed partial class GridBox : CssBox
     /// <param name="down">The space for the rows.</param>
     private void LayOut(TrackSpace down, ILayoutEnvironment g)
     {
+        // At first, nobody knows where on a page something is.
+        var environment = (HtmlLayoutEnvironment)g;
+        bool hasPages = environment.HasPages;
+        environment.IsWithoutPages |= hasPages;
         double width = Math.Max(0, _grid.AvailableWidth);
         var across = SpaceOf(width, 0, double.PositiveInfinity, _grid.ColumnGap);
         var (columns, rows) = Arrange(across, down);
@@ -199,6 +204,14 @@ internal sealed partial class GridBox : CssBox
         }
 
         var rowEdges = EdgesOf(heights, down.Gap, tall, GridAlignment.Read(_alignContent), isReversed: false);
+        if (hasPages)
+        {
+            environment.IsWithoutPages = false;
+            double more = BreakPages(rowEdges, AreaOf, g);
+            if (down.Size is null)
+                tall += more;
+        }
+
         foreach (var item in _items)
         {
             var (top, bottom) = (rowEdges[item.Rows.Start].Start, rowEdges[item.Rows.End - 1].End);
