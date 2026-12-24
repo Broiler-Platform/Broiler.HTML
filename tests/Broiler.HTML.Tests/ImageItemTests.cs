@@ -75,6 +75,14 @@ public sealed class ImageItemTests
     [InlineData("grid-template-rows:90px;justify-items:center", "max-width:50%;margin-left:auto", "50 0 50 33.3", "350 0 50 33.3")]
     [InlineData("grid-template-rows:90px", "max-width:100%;justify-self:center;align-self:center", "0 11.7 100 66.7", "300 11.7 100 66.7")]
     [InlineData("grid-template-rows:90px", "width:50%;justify-self:end;margin:0 10px 0 20px", "40 0 50 33.3", "320 0 50 33.3")]
+    // Wider than the area, it reaches out of it on both sides, unless it is to be safe from that.
+    [InlineData("grid-template-rows:90px;justify-items:center", "width:calc(100% + 32px);margin:0 -16px", "-16 0 132 88", "284 0 132 88")]
+    [InlineData("grid-template-rows:90px", "width:120%;justify-self:center;margin-right:10px", "-15 0 120 80", "285 0 120 80")]
+    [InlineData("grid-template-rows:90px", "width:120%;justify-self:safe center", "0 0 120 80", "280 0 120 80")]
+    [InlineData("grid-template-rows:90px;justify-items:safe center", "width:120%", "0 0 120 80", "280 0 120 80")]
+    [InlineData("grid-template-rows:90px", "width:80%;max-width:50px;justify-self:center", "25 0 50 33.3", "325 0 50 33.3")]
+    [InlineData("grid-template-rows:90px", "width:20%;min-width:50px;justify-self:center", "25 0 50 33.3", "325 0 50 33.3")]
+    [InlineData("grid-template-rows:90px", "width:50%;padding:0 10px;justify-self:center", "15 0 70 33.3", "315 0 70 33.3")]
     // Of the height of the grid itself, which is that of its only row.
     [InlineData("height:200px;align-items:center", "max-height:30%", "0 70 90 60", "310 70 90 60")]
     [InlineData("height:200px;align-items:center", "height:20px;min-height:30%", "0 70 90 60", "310 70 90 60")]

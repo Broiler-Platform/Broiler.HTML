@@ -200,7 +200,7 @@ internal static class ImageBlock
         else if (refersToArea)
         {
             block.JustifySelf = Stretch;
-            CenterIn(block, image);
+            CenterIn(block, image, IsSafe(image.JustifySelf, grid.JustifyItems));
         }
         else if (!IsAuto(image.JustifySelf) || IsHeldToArea(image))
         {
@@ -209,7 +209,7 @@ internal static class ImageBlock
 
             // The block can be wider than the image there. Auto margins count as none if it is not.
             if (IsLaidOutInAnother(grid))
-                CenterIn(block, image);
+                CenterIn(block, image, isSafe: true);
         }
     }
 
@@ -282,7 +282,7 @@ internal static class ImageBlock
             (block.AlignSelf, block.Width) = (Stretch, "100%");
 
             if (side == Side.Center)
-                CenterIn(block, image);
+                CenterIn(block, image, IsSafe(image.AlignSelf, column.AlignItems));
             else
                 PlaceAtSide(block, side);
 
@@ -315,7 +315,11 @@ internal static class ImageBlock
     /// Centres an image in a block as wide as the area: by auto margins, and by moving the block, without changing its
     /// width, by half of what the image's own margins differ.
     /// </summary>
-    private static void CenterIn(CssBox block, CssBox image)
+    /// <remarks>
+    /// Auto margins are never negative, which is a safe alignment. By another, an image that says to be wider than the area
+    /// reaches out of it on both sides, such as one with <c>width: calc(100% + 32px)</c> and margins of -16px.
+    /// </remarks>
+    private static void CenterIn(CssBox block, CssBox image, bool isSafe)
     {
         if (image.MarginLeft != image.MarginRight)
         {
@@ -324,7 +328,10 @@ internal static class ImageBlock
             block.MarginRight = $"calc(({right} - {left}) / 2)";
         }
 
-        image.MarginLeft = image.MarginRight = CssConstants.Auto;
+        bool saysItsWidth = IsPercentage(image.Width) && (image.MaxWidth is null or "" or CssConstants.None)
+            && (IsNone(image.MinWidth) || image.MinWidth == CssConstants.Auto)
+            && (image.BoxSizing == "border-box" || !HasSideEdge(image));
+        image.MarginLeft = image.MarginRight = isSafe || !saysItsWidth ? CssConstants.Auto : $"calc((100% - {image.Width}) / 2)";
 
         static string Length(string margin) => margin == "0" ? "0px" : margin;
     }
@@ -372,6 +379,10 @@ internal static class ImageBlock
         Keyword(IsAuto(ownAlignment) ? itemAlignment : ownAlignment);
 
     private static bool IsAuto(string? alignment) => Keyword(alignment) is "" or CssConstants.Auto;
+
+    /// <summary>Whether an alignment puts what is larger than the room it has at the start of that.</summary>
+    private static bool IsSafe(string? ownAlignment, string? itemAlignment) =>
+        (IsAuto(ownAlignment) ? itemAlignment : ownAlignment)?.TrimStart().StartsWith("safe ", StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>An alignment without <c>safe</c> or <c>unsafe</c>.</summary>
     private static string Keyword(string? alignment)
