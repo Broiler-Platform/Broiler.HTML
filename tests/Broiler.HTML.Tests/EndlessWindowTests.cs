@@ -421,6 +421,31 @@ public sealed class EndlessWindowTests
         }
     }
 
+    /// <summary>
+    /// A menu beside all the rows of a grid makes the only one that shares the height taller, as in a window of the height of the menu.
+    /// The header above it and the footer below it stay as tall as what is in them.
+    /// </summary>
+    [Theory]
+    [InlineData(".a{height:100vh}")]
+    [InlineData(".a{min-height:100vh}")]
+    [InlineData("html,body,.o,.a{height:100%}")]
+    [InlineData(".o{height:100vh;display:flex}.a{flex:1}")]
+    [InlineData(".o{height:100vh;display:flex;flex-direction:column}.a{flex:1;min-height:0}")]
+    [InlineData(".a{position:fixed;inset:0}")]
+    public void A_Single_Row_Gets_What_Is_Left_Beside_A_Menu(string css)
+    {
+        foreach (string row in (string[])["minmax(0,1fr)", "1fr", "minmax(100px,1fr)", "minmax(min-content,1fr)"])
+        {
+            string html = Page($".a{{display:grid;grid-template:auto {row} auto/200px 1fr}}#n{{grid-row:1/4}}{css}",
+                $"<div class=o><div id=a class=a>{PaneOf("n", 700)}{PaneOf("x", 20)}{PaneOf("y", 40)}{PaneOf("z", 30)}</div></div>");
+            using var container = LaidOut(html, new SizeF(800, 0));
+            using var known = LaidOut(html, new SizeF(800, 700));
+
+            Assert.Equal((700, 20, 650, 30), HeightsIn(known));
+            Assert.Equal((700, 20, 650, 30), HeightsIn(container));
+        }
+    }
+
     /// <summary>A grid that goes by its content in any window has all such rows as tall as the tallest here, too.</summary>
     [Theory]
     [InlineData(".a{min-height:100vh}")]
