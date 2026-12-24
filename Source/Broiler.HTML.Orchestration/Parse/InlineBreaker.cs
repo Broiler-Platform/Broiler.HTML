@@ -38,6 +38,9 @@ internal sealed class InlineBreaker
     /// <summary>The line that is being filled, or null after a block.</summary>
     private CssBox? _line;
 
+    /// <summary>Whether the line ends with a line break that <c>white-space</c> keeps. A float behind it is not beside that line.</summary>
+    private bool _isLineOver;
+
     /// <summary>The hidden boxes after the last block. They are in the next line, if there is one before the next block.</summary>
     private readonly List<CssBox> _waiting = [];
 
@@ -197,12 +200,15 @@ internal sealed class InlineBreaker
         else if (isInFlow || IsOutOfFlow(box))
         {
             box.ParentBox = InLine();
+            _isLineOver = isInFlow && EndsLine(box);
         }
         else
         {
             PlaceFloat(box);
         }
     }
+
+    private static bool EndsLine(CssBox box) => box.Boxes.Count > 0 ? EndsLine(box.Boxes[^1]) : KeptLines.EndsLine(box);
 
     /// <summary>Whether layout knows a height of the box that a part can be taken of. That of a cell is the height of its row.</summary>
     private bool HasHeight => _box.Height != CssConstants.Auto || _box.Display == CssConstants.TableCell
@@ -214,6 +220,8 @@ internal sealed class InlineBreaker
     /// </summary>
     private void PlaceFloat(CssBox box)
     {
+        if (_isLineOver)
+            EndLine();
         if (!box.Height.Contains('%') || !HasHeight)
         {
             box.ParentBox = InLine();
@@ -317,7 +325,7 @@ internal sealed class InlineBreaker
         foreach (var inline in begun)
             inline.InLine!.OutlineStyle = CssConstants.None;
 
-        _line = null;
+        (_line, _isLineOver) = (null, false);
         foreach (var inline in _around)
         {
             (inline.Last, inline.InLine) = (inline.InLine, null);

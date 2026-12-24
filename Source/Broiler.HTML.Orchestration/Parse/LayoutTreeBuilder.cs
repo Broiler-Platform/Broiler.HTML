@@ -185,6 +185,7 @@ internal sealed class LayoutTreeBuilder
             // block-level box it is.
             Broiler.Layout.Engine.AnonymousTableBoxes.Generate(root, baseUrl);
 
+            KeptLines.Break(root);
             Blanks.Collapse(root);
             bool isLineEmpty = true;
             CorrectLines(root, baseUrl, ref isLineEmpty);
@@ -2037,7 +2038,7 @@ internal sealed class LayoutTreeBuilder
                     childBox.Display = CssConstants.Block;
                 CorrectLines(childBox, baseUrl, ref isOwnLineEmpty);
                 if (!isOutOfFlow)
-                    isLineEmpty = !isLetter;
+                    isLineEmpty = !isLetter || KeptLines.EndsLine(childBox);
 
                 if (isPositioned && hasLines)
                     (positioned ??= [])[childBox] = (isInline, isLineEmpty);
