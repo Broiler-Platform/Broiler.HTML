@@ -63,9 +63,8 @@ internal sealed partial class EndlessWindow
 
             isAny = true;
             _place = place;
-            bool isOnlyOne = HasOneSharingRow(grid);
-            Change(grid, GridTemplateRows, RowsThatCount(grid, grid.GridTemplateRows, isOnlyOne));
-            Change(grid, GridAutoRows, RowsThatCount(grid, grid.GridAutoRows, isOnlyOne));
+            Change(grid, GridTemplateRows, RowsThatCount(grid, grid.GridTemplateRows));
+            Change(grid, GridAutoRows, RowsThatCount(grid, grid.GridAutoRows));
             HoldWidths(grid);
             _place = null;
         }
@@ -159,18 +158,8 @@ internal sealed partial class EndlessWindow
             && (Given(box.AlignSelf) ?? around.AlignItems) is null or "" or CssConstants.Normal or "stretch";
     }
 
-    /// <summary>
-    /// The rows of a grid, with those as tall as what is in them that would share a height. A single one keeps its share: it takes
-    /// what the others leave of a least height that the page gives. Several would all be as tall as the tallest of them.
-    /// </summary>
-    private static string RowsThatCount(CssBox grid, string rows, bool isOnlyOne) => SharingRows().Replace(rows ?? string.Empty, match =>
-        LengthOf(grid, match.Groups["least"].Value) > 0 ? $"minmax({match.Groups["least"].Value}, auto)"
-            : isOnlyOne ? match.Groups["share"].Value : CssConstants.Auto);
-
-    /// <summary>Whether a grid has no more than one row that shares its height. A row that is repeated or added counts for several.</summary>
-    private static bool HasOneSharingRow(CssBox grid) =>
-        grid.GridTemplateRows is { } rows && SharingRows().Count(rows) == 1 && !rows.Contains("repeat(", StringComparison.OrdinalIgnoreCase)
-        && !SharingRows().IsMatch(grid.GridAutoRows ?? string.Empty);
+    private static string RowsThatCount(CssBox grid, string rows) => SharingRows().Replace(rows ?? string.Empty, match =>
+        LengthOf(grid, match.Groups["least"].Value) > 0 ? $"minmax({match.Groups["least"].Value}, auto)" : match.Groups["share"].Value);
 
     /// <summary>Whether layout makes the boxes in a box as tall as that, or as the tallest of them.</summary>
     private static bool Stretches(CssBox box) =>

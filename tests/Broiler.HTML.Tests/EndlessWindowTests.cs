@@ -385,25 +385,6 @@ public sealed class EndlessWindowTests
         Assert.Equal(inEndless, panes.Select(id => Box(container, id)));
     }
 
-    /// <summary>
-    /// Several rows that would share the height are each as tall as what is in them, and not all as tall as the tallest. A single one
-    /// takes what a least height of the page leaves, so that the others stay as low as they are.
-    /// </summary>
-    [Theory]
-    [InlineData("grid-template-rows:repeat(3,minmax(0,1fr))", 140)]
-    [InlineData("grid-template-rows:minmax(0,1fr) minmax(0,1fr) auto", 140)]
-    [InlineData("grid-template-rows:minmax(0,1fr);grid-auto-rows:minmax(0,1fr)", 140)]
-    [InlineData("grid-auto-rows:minmax(0,1fr)", 140)]
-    [InlineData("grid-template-rows:auto minmax(0,1fr) auto", 140)]
-    [InlineData("grid-template-rows:auto minmax(0,1fr) auto;min-height:500px", 500)]
-    public void Rows_Go_By_What_Is_In_Them(string css, float height)
-    {
-        using var container = LaidOut(Page($".a{{height:100vh;display:grid;{css}}}", "<div class=a id=a><div id=h><div style=\"height:20px\">Head</div></div>"
-            + "<div><div style=\"height:100px\">Text</div></div><div><div style=\"height:20px\">Foot</div></div></div>"), new SizeF(800, 0));
-
-        Assert.Equal((height, 20), (Box(container, "a").Height, Box(container, "h").Height));
-    }
-
     /// <summary>How wide an image is does not depend on whether the window has a height.</summary>
     [Theory]
     [InlineData(".p{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}", "<div class=a><img class=p src=\"PICTURE\"><div>Hero</div></div>")]
