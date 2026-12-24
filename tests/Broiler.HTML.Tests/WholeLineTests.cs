@@ -121,6 +121,20 @@ public sealed class WholeLineTests
         AssertAlike(Page("*", expected + "<br>eight", picture), Page("*", page + "<br>eight", picture));
     }
 
+    /// <summary>A box with a height of its own does not put a float at its bottom that has no room beside the text.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("<script>x</script>")]
+    [InlineData("<div style=\"position:absolute\"></div>")]
+    public void Without_Room_A_Float_Is_Right_Below_Its_Line(string between)
+    {
+        string page = $"<div style=\"width:100px;height:90px;font-size:0;*\">{Letter("60x20", "#c33")}{between}{Box("50x15", "#36c", "float:right")}</div>";
+
+        AssertShows(page, "0 0 60 20 #c33, 50 20 50 15 #36c");
+        AssertShows(page.Replace("*", "position:absolute"), "0 0 60 20 #c33, 50 20 50 15 #36c");
+        AssertShows(page.Replace("height:90px", ""), "0 0 60 20 #c33, 50 20 50 15 #36c");
+    }
+
     /// <summary>What is as high as a part of the box keeps that height. In a box for its line, which has no height of its own, it had none either.</summary>
     [Theory]
     [InlineData("*<i style=\"float:right;{0}\"></i>*", "0 0 20 10 #c33, 20 0 20 10 #c33, 80 0 20 30 #36c")]

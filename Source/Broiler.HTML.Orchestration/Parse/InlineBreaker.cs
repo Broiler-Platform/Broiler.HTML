@@ -67,7 +67,7 @@ internal sealed class InlineBreaker
             }
 
             bool hasLines = box.Display != CssConstants.Inline && !LayoutTreeBuilder.HoldsItems(box);
-            if (hasLines && (IsMixed(box) || IsMeasuredInParts(box)))
+            if (hasLines && (IsMixed(box) || IsMeasuredInParts(box) || HasFloatBehindText(box)))
                 Break(box, baseUrl);
 
             // An inline block is as high as the floats in it (§10.6.7), but layout only sees those that are its children. This is below all of them.
@@ -138,6 +138,24 @@ internal sealed class InlineBreaker
             : box.Width.Contains("-content", StringComparison.OrdinalIgnoreCase);
         return isShrunk && box.Boxes.Exists(static child => child.IsInline && !LayoutTreeBuilder.IsAtomicInlineLevel(child))
             && box.Boxes.Count(static child => child.Display != CssConstants.None && !IsOutOfFlow(child)) > 1;
+    }
+
+    /// <summary>
+    /// Whether layout would put a float at the very bottom of a box. That is where the last line ends to it if the box has a height of its own, and
+    /// a float without room beside the text is below its line. In a box of its own the line ends where it should. But a float that is as
+    /// high as a part of the box would have to leave the line then (<see cref="PlaceFloat"/>).
+    /// </summary>
+    private static bool HasFloatBehindText(CssBox box)
+    {
+        if (box.Height is null or "" or CssConstants.Auto)
+            return false;
+
+        int text = box.Boxes.FindIndex(static child => child.IsInline && IsInFlow(child));
+        return text >= 0 && box.Boxes.FindIndex(text, IsFloatOnLine) >= 0;
+
+        static bool IsFloatOnLine(CssBox child) => child.Float != CssConstants.None
+            ? !child.Height.Contains('%')
+            : child.Display == CssConstants.Inline && child.Boxes.Exists(IsFloatOnLine);
     }
 
     private static bool BeginsVerticalText(CssBox box) =>
