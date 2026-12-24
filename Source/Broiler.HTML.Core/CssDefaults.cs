@@ -140,7 +140,9 @@ internal static class CssDefaults
         br:before       { content: """" }
         :before, :after { white-space: pre-line }
         center          { text-align: center }
-        :link, :visited { text-decoration: underline }
+        /* An <a> is a link only with an href. Without one it is the target of a link, or nothing yet,
+           and text like any other. */
+        :link, :visited { color: #0055BB; text-decoration: underline }
         :focus-visible  { outline: thin dotted invert }
 
         /* Begin bidirectionality settings (do not change) */
@@ -160,7 +162,6 @@ internal static class CssDefaults
         }
 
         /* Not in the specification but necessary */
-        a               { color: #0055BB; text-decoration:underline }
         /* NOTE: no blanket `table`/`td`/`th` { border-color } UA rule. Such a
            rule is a *longhand* that the post-cascade `border`-shorthand expansion
            cannot override, so an author `table{border:1px solid green}` (or
