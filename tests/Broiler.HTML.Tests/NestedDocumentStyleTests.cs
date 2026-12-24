@@ -57,6 +57,19 @@ public sealed class NestedDocumentStyleTests
         Assert.Equal(BColor.FromArgb(255, 0, 0, 0), Paragraph(tree, "inner-marker").Style.ActualColor);
     }
 
+    /// <summary>Nor its alignment: a <c>&lt;center&gt;</c> around the frame places that, and nothing in it.</summary>
+    [Theory]
+    [InlineData("<style>body { text-align: center }</style>")]
+    [InlineData("<style>body { text-align: -webkit-center }</style>")]
+    [InlineData("<style>iframe { text-align: right }</style>")]
+    public void The_Parents_Alignment_Is_Not_For_A_Content_Document(string style)
+    {
+        var tree = LayoutWithContentDocument("<p>outer-marker</p>" + style, string.Empty);
+
+        Assert.Equal(style.Contains("body", StringComparison.Ordinal), Paragraph(tree, "outer-marker").Style.TextAlign is "center" or "-webkit-center");
+        Assert.True(Paragraph(tree, "inner-marker").Style.TextAlign is "" or "start");
+    }
+
     /// <summary>A legacy in-tree sub-document (rooted at <c>#subdoc-root</c>) is scoped the same way.</summary>
     [Fact]
     public void An_In_Tree_Sub_Documents_Sheet_Stays_In_The_Sub_Document()

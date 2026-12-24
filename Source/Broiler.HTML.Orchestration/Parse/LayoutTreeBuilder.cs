@@ -337,9 +337,9 @@ internal sealed class LayoutTreeBuilder
     {
         box.InheritStyle();
 
-        // A frame shows another page, and the colour of this one's text is not for it.
+        // A frame shows another page, and the colour and the alignment of this one's text are not for it.
         if (box.IsNestedBrowsingContextRoot)
-            box.Color = "black";
+            (box.Color, box.TextAlign) = ("black", string.Empty);
 
         if (box.HtmlTag != null)
         {
@@ -353,6 +353,8 @@ internal sealed class LayoutTreeBuilder
                 _presentationalHints.TryGetValue(box, out var hintKeys);
                 SharedRendererCascade.ProjectCascadedStyle(box, engine, _authorEngine, hintKeys);
             }
+
+            AlignBlock(box, box.HtmlTag);
 
             // Phase 2: Populate BoxKind and DOM-attribute properties on the box
             // so layout code can use these instead of accessing HtmlTag directly.
@@ -1044,6 +1046,14 @@ internal sealed class LayoutTreeBuilder
     }
 
     /// <summary>
+    /// The alignments that a block hands on to the blocks in it, too, if they are narrower than it is. Any other
+    /// <c>text-align</c> is for text alone, and overrides them.
+    /// </summary>
+    private const string BlocksLeft = "-webkit-left", BlocksCenter = "-webkit-center", BlocksRight = "-webkit-right";
+
+    private static bool AlignsBlocks(CssBox box) => box.TextAlign is BlocksLeft or BlocksCenter or BlocksRight;
+
+    /// <summary>
     /// Maps an <c>align</c> attribute the way the HTML Standard's rendering section does, as a
     /// presentational hint.
     /// </summary>
@@ -1052,9 +1062,16 @@ internal sealed class LayoutTreeBuilder
     /// <b>What it means depends on the element.</b> On a <c>&lt;table&gt;</c> it places the table
     /// (§15.3.8: <c>left</c> and <c>right</c> float it, <c>center</c> gives it auto inline margins);
     /// it did not move the table at all here, and <c>center</c> centred the text of every cell
-    /// instead. On an image or another embedded element <c>left</c> and <c>right</c> float it
-    /// (§15.4.3). Anywhere else a horizontal value is <c>text-align</c> and any other value the
-    /// legacy vertical alignment.
+    /// instead. An <c>&lt;hr&gt;</c> has auto inline margins, and it sets one of them to 0 (§15.3.11).
+    /// On an image or another embedded element <c>left</c> and <c>right</c> float it, and
+    /// <c>center</c> is a vertical alignment (§15.4.3). Anywhere else a horizontal value is
+    /// <c>text-align</c>, with <c>middle</c> for <c>center</c>, and any other value the legacy vertical alignment.
+    /// </para>
+    /// <para>
+    /// <b>In a <c>&lt;div&gt;</c>, a <c>&lt;p&gt;</c> and the parts of a table it aligns the blocks in it as well</b>
+    /// (§15.3.3, §15.3.8), as <c>&lt;center&gt;</c> does. Browsers have values of their own for that, which layout
+    /// knows, see <see cref="AlignBlock"/> for the rest. Only the text moved here, and the tables of old pages stood
+    /// on the left.
     /// </para>
     /// <para>
     /// <b>The values are ASCII case-insensitive</b>, and legacy markup writes them in capitals —
@@ -1071,7 +1088,6 @@ internal sealed class LayoutTreeBuilder
     private void TranslateAlign(HtmlTag tag, CssBox box, string value)
     {
         string align = value.Trim().ToLowerInvariant();
-        bool horizontal = align is HtmlConstants.Left or HtmlConstants.Center or HtmlConstants.Right or HtmlConstants.Justify;
 
         if (tag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase))
         {
@@ -1089,23 +1105,84 @@ internal sealed class LayoutTreeBuilder
             return;
         }
 
-        if ((align is HtmlConstants.Left or HtmlConstants.Right) && IsFloatedByAlign(tag.Name))
+        if (tag.Name.Equals(HtmlConstants.Hr, StringComparison.OrdinalIgnoreCase))
+        {
+            box.MarginLeft = align is HtmlConstants.Left ? "0" : CssConstants.Auto;
+            box.MarginRight = align is HtmlConstants.Right ? "0" : CssConstants.Auto;
+            RecordPresentationalHint(box, "margin-left", "margin-right");
+            return;
+        }
+
+        bool isEmbedded = IsFloatedByAlign(tag.Name);
+        if (isEmbedded && align is HtmlConstants.Left or HtmlConstants.Right)
         {
             box.Float = align;
             RecordPresentationalHint(box, "float");
             return;
         }
 
-        if (horizontal)
+        bool alignsBlocks = tag.Name.ToLowerInvariant() is "div" or "p" or "tr" or "td" or "th" or "tbody" or "thead" or "tfoot";
+        string? textAlign = isEmbedded ? null : align switch
         {
-            box.TextAlign = align;
+            HtmlConstants.Left => alignsBlocks ? BlocksLeft : align,
+            HtmlConstants.Right => alignsBlocks ? BlocksRight : align,
+            HtmlConstants.Center or "middle" => alignsBlocks ? BlocksCenter : HtmlConstants.Center,
+            HtmlConstants.Justify => align,
+            _ => null,
+        };
+
+        if (textAlign is not null)
+        {
+            box.TextAlign = textAlign;
             RecordPresentationalHint(box, "text-align");
         }
         else
         {
-            box.VerticalAlign = align;
+            box.VerticalAlign = align is HtmlConstants.Center ? "middle" : align;
             RecordPresentationalHint(box, "vertical-align");
         }
+    }
+
+    /// <summary>
+    /// Aligns the blocks that layout leaves where they are in a block with one of the alignments for blocks, or aligns
+    /// otherwise than browsers do.
+    /// </summary>
+    private static void AlignBlock(CssBox box, HtmlTag tag)
+    {
+        bool Is(string name) => tag.Name.Equals(name, StringComparison.OrdinalIgnoreCase);
+
+        // One that fills its container has no room to move in, and keeps the margins that it has.
+        bool isLine = Is(HtmlConstants.Hr);
+        bool fills = box.MaxWidth is "none" && (box.Width is "100%" || isLine && box.Width is "" or CssConstants.Auto);
+
+        if (!fills && box.ParentBox is { } parent && box.Float == CssConstants.None
+            && box.Position is not (CssConstants.Absolute or CssConstants.Fixed))
+        {
+            // Layout does not align a table, a line or a block-level image, but it shares the room beside them out to
+            // auto margins.
+            if ((isLine || box.Display == CssConstants.Table || box is CssBoxImage && box.Display == CssConstants.Block)
+                && box.MarginLeft != CssConstants.Auto && box.MarginRight != CssConstants.Auto
+                && parent.Display is not ("flex" or "inline-flex" or "grid" or "inline-grid"))
+            {
+                if (parent.TextAlign is BlocksCenter or BlocksRight)
+                    box.MarginLeft = CssConstants.Auto;
+                if (parent.TextAlign is BlocksCenter or BlocksLeft)
+                    box.MarginRight = CssConstants.Auto;
+            }
+
+            // The legend of a fieldset goes by its own text-align, and by no alignment for blocks.
+            if (Is("legend") && parent.HtmlTag?.Name.Equals("fieldset", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                if (box.TextAlign is HtmlConstants.Left or HtmlConstants.Center or HtmlConstants.Right)
+                    box.JustifySelf = box.TextAlign;
+                else if (AlignsBlocks(parent))
+                    box.JustifySelf = "start";
+            }
+        }
+
+        // Such an alignment places a table, and is not for what is in it.
+        if (Is(HtmlConstants.Table) && AlignsBlocks(box))
+            box.TextAlign = string.Empty;
     }
 
     /// <summary>
