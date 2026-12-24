@@ -74,6 +74,7 @@ public sealed class GridPlaceTests
     [InlineData("grid-template-columns:repeat(4,1fr);gap:4px;width:172px", "{aspect-ratio:1} + {aspect-ratio:1} + {aspect-ratio:1} + {aspect-ratio:1} + {aspect-ratio:1}", "0 0 40 40 red, 44 0 40 40 lime, 88 0 40 40 blue, 132 0 40 40 gold, 0 44 40 40 aqua, 0 84 200 4 black")]
     [InlineData("grid-template-columns:80px 1fr;height:40px", "{aspect-ratio:1} + {aspect-ratio:1;align-self:stretch}", "0 40 200 4 black, 0 0 80 80 red, 80 0 120 120 lime")]
     [InlineData("grid-template-columns:auto 1fr;grid-template-rows:40px", "{aspect-ratio:2;height:40px} + 30x10", "0 0 80 40 red, 80 0 120 40 lime, 0 40 200 4 black")]
+    [InlineData("grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;aspect-ratio:2", "{} + {} + {} + {}", "0 0 100 50 red, 100 0 100 50 lime, 0 50 100 50 blue, 100 50 100 50 gold, 0 100 200 4 black")]
     [InlineData("grid-template-columns:60px 1fr", "{aspect-ratio:1;width:40px} + 30x50", "0 0 40 40 red, 60 0 140 50 lime, 0 50 200 4 black")]
     [InlineData("grid-template-columns:60px 1fr", "{aspect-ratio:1;width:40px;align-self:stretch} + 30x60", "0 0 40 60 red, 60 0 140 60 lime, 0 60 200 4 black")]
     [InlineData("grid-template-columns:auto 1fr;grid-template-rows:40px", "{aspect-ratio:2;align-self:stretch} + 30x10", "0 0 80 40 red, 80 0 120 40 lime, 0 40 200 4 black")]

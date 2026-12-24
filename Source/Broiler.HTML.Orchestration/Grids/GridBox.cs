@@ -46,6 +46,8 @@ internal sealed partial class GridBox : CssBox
     /// <summary>Whether the grid stands on a line, as a letter does.</summary>
     private readonly bool _isOnLine;
 
+    private bool _isLaidOut;
+
     /// <summary>Whether the words in here say how wide the grid is by itself.</summary>
     private bool _saysWidth;
 
@@ -145,13 +147,27 @@ internal sealed partial class GridBox : CssBox
             Words.Add(new CssRectWord(this, "", hasSpaceBefore: false, hasSpaceAfter: false) { Width = Math.Min(word, rest) });
     }
 
+    /// <summary>Lays the grid out again if it has got another height since then.</summary>
+    public void FitHeight(ILayoutEnvironment g)
+    {
+        double height = Math.Max(0, _grid.Size.Height - Frame.Down);
+        if (_isLaidOut && Math.Abs(height - Size.Height) > 0.01)
+            LayOut(SpaceOf(height, height, height, _grid.RowGap), g);
+    }
+
     protected override void PerformLayoutImp(ILayoutEnvironment g)
     {
         _saysWidth = false;
         Words.Clear();
+        LayOut(SpaceDown(), g);
+        _isLaidOut = true;
+    }
+
+    /// <param name="down">The space for the rows.</param>
+    private void LayOut(TrackSpace down, ILayoutEnvironment g)
+    {
         double width = Math.Max(0, _grid.AvailableWidth);
         var across = SpaceOf(width, 0, double.PositiveInfinity, _grid.ColumnGap);
-        var down = SpaceDown();
         var (columns, rows) = Arrange(across, down);
         TakeHeights(rows, down.Gap, g);
 

@@ -124,9 +124,21 @@ public sealed class GridContentTests
         ["a place of its own"] = (
             Styled("height:50px", Grid("position:absolute;left:10px;top:10px;grid-template-columns:1fr 1fr;background:red;gap:5px", Box("40x20", "blue"), Styled("background:lime"))),
             "10 10 85 20 red, 10 10 40 20 blue, 55 10 40 20 lime, 0 50 200 4 black"),
+        ["a flex box as high as the grid gets"] = (
+            Styled("display:flex;height:60px", Box("20x60", "gold"), Grid("flex:1;grid-template-rows:auto 1fr", Styled("height:10px;background:red"), Styled("background:lime"))),
+            "0 0 20 60 gold, 20 0 180 10 red, 20 10 180 50 lime, 0 60 200 4 black"),
+        ["a flex box as high as another box"] = (
+            Styled("display:flex", Box("20x50", "gold"), Grid("grid-template-columns:40px 40px;align-content:center", Styled("height:10px;background:red"), Styled("background:lime"))),
+            "0 0 20 50 gold, 20 20 40 10 red, 60 20 40 10 lime, 0 50 200 4 black"),
         ["a column of a flex box"] = (
             Styled("display:flex;flex-direction:column;height:80px", Box("200x10", "gold"), Grid("flex:1;grid-template-rows:1fr 1fr", Styled("background:red"), Styled("background:lime"))),
             "0 0 200 10 gold, 0 10 200 35 red, 0 45 200 35 lime, 0 80 200 4 black"),
+        ["a column that is wider than the grid at first"] = (
+            Styled("display:flex;flex-direction:column", Grid("grid-template-columns:repeat(auto-fit,minmax(40px,1fr))", Box("30x10", "red"), Box("30x10", "lime")), Box("200x10", "teal")),
+            "0 0 30 10 red, 100 0 30 10 lime, 0 10 200 10 teal, 0 20 200 4 black"),
+        ["a block in such a column"] = (
+            Styled("display:flex;flex-direction:column", Styled("", Grid("grid-template-columns:30% 70%", Styled("background:red", Letter("40x10", "blue"), " ", Letter("20x10", "gold")), Styled("background:lime"))), Box("200x10", "teal")),
+            "0 0 60 10 red, 0 0 40 10 blue, 40 0 20 10 gold, 60 0 140 10 lime, 0 10 200 10 teal, 0 20 200 4 black"),
         ["a block with a height"] = (
             Styled("height:80px", Grid("height:100%;grid-template-rows:20px 1fr", Styled("background:red"), Styled("background:lime"))), "0 0 200 20 red, 0 20 200 60 lime, 0 80 200 4 black"),
         ["the middle of a box"] = (
