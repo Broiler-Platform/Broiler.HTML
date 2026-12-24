@@ -36,7 +36,7 @@ internal sealed class InlineBreaker
     /// <summary>The inline elements around what is being placed, from the outside in.</summary>
     private readonly List<BrokenInline> _around = [];
 
-    /// <summary>The line that is being filled, or null after a block.</summary>
+    /// <summary>The line that is being filled, or null after a block or a <c>&lt;br&gt;</c>.</summary>
     private CssBox? _line;
 
     /// <summary>Whether there has been a line or a block already. Only the first line of all is indented (CSS 2.1 §16.1).</summary>
@@ -113,12 +113,18 @@ internal sealed class InlineBreaker
     }
 
     /// <summary>Whether there are both lines and blocks among the children of a box, or in the inline boxes there.</summary>
+    /// <remarks>
+    /// Layout can end the lines in an inline block at a <c>&lt;br&gt;</c> itself, as long as nothing floats beside them, and the last one is not empty. If they
+    /// were blocks, it would leave out what stands beside the inline block when it measures the width of all.
+    /// </remarks>
     private static bool IsMixed(CssBox box)
     {
         bool hasLine = false, hasBlock = false;
+        bool keepsBreaks = box.Display == CssConstants.InlineBlock && !box.Boxes.Exists(static child => child.Float != CssConstants.None)
+            && box.Boxes.FindLast(IsVisible) is not { IsBrElement: true, Height: LayoutTreeBuilder.EmptyLineHeight };
         foreach (var child in box.Boxes)
         {
-            if (child.Display == CssConstants.None)
+            if (child.Display == CssConstants.None || (keepsBreaks && child.IsBrElement))
                 continue;
 
             bool isFloat = child.Float != CssConstants.None;
@@ -127,6 +133,8 @@ internal sealed class InlineBreaker
         }
 
         return hasLine && hasBlock;
+
+        static bool IsVisible(CssBox child) => IsInFlow(child) && (child.Display != CssConstants.Inline || child.Words.Count > 0 || child.Boxes.Count > 0);
     }
 
     /// <summary>
