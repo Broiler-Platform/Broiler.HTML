@@ -27,8 +27,6 @@ internal static class PlacedPictures
         {
             isScrolled |= moves && (box.GetAttribute("data-broiler-scroll-top") ?? box.GetAttribute("data-broiler-scroll-left")) is { Length: > 0 };
 
-            // What is placed in a grid itself may go by a part of that, and is laid out again there.
-            bool isGrid = box.Display is "grid" or "inline-grid";
             foreach (var child in box.Boxes)
             {
                 if (child.Display == CssConstants.None)
@@ -36,7 +34,7 @@ internal static class PlacedPictures
 
                 if (child.Position is not (CssConstants.Absolute or CssConstants.Fixed) || !IsPicture(child))
                     Visit(child, isScrolled);
-                else if (!isGrid && !(moves && EndlessWindow.IsAnchored(child)))
+                else if (!(moves && EndlessWindow.IsAnchored(child)))
                     LayOutAgain(child, environment, isScrolled || child.GridAreaContainingBlock is not null);
             }
         }

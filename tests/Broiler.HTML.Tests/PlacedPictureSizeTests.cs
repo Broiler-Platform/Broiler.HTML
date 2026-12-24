@@ -35,6 +35,7 @@ public sealed class PlacedPictureSizeTests
         ["a flex box"] = ($"<div style=\"position:relative;display:flex;margin-top:30px\">*{Line}</div>", new(0, 30, 200, 20)),
         ["a column"] = ($"<div style=\"position:relative;display:flex;flex-direction:column;margin-top:30px\">* {Line}</div>", new(0, 30, 200, 20)),
         ["a grid"] = ($"<div style=\"position:relative;display:grid;grid-template:60px/60px 1fr;margin-top:30px\">*{Line}{Line}</div>", new(0, 30, 200, 60)),
+        ["a box around a grid"] = ($"<div style=\"position:relative;margin-top:30px\"><div style=\"display:grid;grid-template-columns:40px 1fr\">*{Line}</div>{Line}</div>", new(0, 30, 200, 40)),
         ["an item in one"] = ($"<div style=\"display:grid;grid-template-columns:40px 1fr;margin-top:30px\"><b></b><div style=\"position:relative\">*{Line}</div></div>", new(40, 30, 160, 20)),
         ["something around a link"] = ($"<div style=\"position:relative;margin-top:30px\"><a href=\"#\"><b>*</b></a>{Line}</div>", new(0, 30, 200, 20)),
         ["a grid that is moved"] = ($"<div style=\"position:relative;left:10px;top:30px;display:grid;width:160px;grid-template-rows:60px\">*{Line}</div>", new(10, 30, 160, 60)),
