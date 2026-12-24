@@ -1,0 +1,51 @@
+using System;
+using System.Drawing;
+using Broiler.CSS;
+using Broiler.Layout;
+using Broiler.Layout.Engine;
+
+namespace Broiler.HTML.Orchestration.Parse;
+
+/// <summary>
+/// Marks the place in the text of a positioned box that the page gives no other, and tells the box where that is (CSS 2.1 §10.3.7 and §10.6.4):
+/// what is inline is where the text has got to, and a block is below that line, where the lines begin.
+/// </summary>
+internal sealed class TextPlace : CssBox
+{
+    private readonly CssBox _box;
+    private readonly bool _isInline, _isLineEmpty;
+
+    /// <param name="isInline">Whether the box is one that would stand in the text.</param>
+    /// <param name="isLineEmpty">Whether there is nothing on the line before the box. Then a block is at the top of the line.</param>
+    public TextPlace(CssBox parent, Uri baseUrl, CssBox box, bool isInline, bool isLineEmpty) : base(parent, null, baseUrl)
+    {
+        InheritStyle();
+        Position = CssConstants.Absolute;
+        (_box, _isInline, _isLineEmpty) = (box, isInline, isLineEmpty);
+    }
+
+    /// <summary>Layout comes to what is positioned on its lines once they are made, in the order it is there.</summary>
+    protected override void PerformLayoutImp(ILayoutEnvironment g)
+    {
+        if (InlineStaticPosition is not { } place)
+            return;
+
+        _box.InlineStaticPosition = _isInline ? place : new PointF((float)ContainingBlock.ClientLeft, (float)(_isLineEmpty ? place.Y : BottomOfLine(place.Y)));
+
+        // From now on the box moves with the lines. What is around them may still grow, so that this would be another place the next time.
+        InlineStaticPosition = null;
+
+        // A picture is in a float, which has been laid out with the lines.
+        if (_box is CssBoxImage)
+            _box.PerformLayout(g);
+    }
+
+    private double BottomOfLine(double top)
+    {
+        var lines = ContainingBlock.LineBoxes;
+        int number = lines.FindLastIndex(line => line.FlowTop <= top);
+        return number >= 0 && number < lines.Count - 1 && lines[number].FlowBottom is { } bottom
+            ? bottom + lines[number].RestackBottom
+            : ContainingBlock.ClientBottom;
+    }
+}

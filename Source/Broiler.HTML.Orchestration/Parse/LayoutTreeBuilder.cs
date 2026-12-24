@@ -188,7 +188,7 @@ internal sealed class LayoutTreeBuilder
 
             Blanks.Collapse(root);
             bool isLineEmpty = true;
-            CorrectLineBreaksBlocks(root, ref isLineEmpty);
+            CorrectLines(root, baseUrl, ref isLineEmpty);
             CorrectInlineBoxesParent(root, baseUrl);
             CorrectBlockInsideInline(root, baseUrl);
             CorrectInlineBoxesParent(root, baseUrl);
@@ -1314,6 +1314,10 @@ internal sealed class LayoutTreeBuilder
             if (childBox is CssBoxImage && childBox.Display == CssConstants.Block
                 && !Broiler.Layout.Engine.FlexGridItemBlockification.IsRowFlexItem(childBox))
             {
+                // Out of the flow it needs no block, which would end the line that the picture is in.
+                if (childBox.Position is CssConstants.Absolute or CssConstants.Fixed)
+                    continue;
+
                 // Asked before the reparent, while the image is still the flex container's own
                 // child: the predicate reads the *element's* width, margins and alignment, which
                 // are what §9.4 step 11 turns on, and the wrapper about to be inserted has none of
@@ -1997,11 +2001,13 @@ internal sealed class LayoutTreeBuilder
 
     /// <summary>
     /// Makes line breaks blocks, which part the lines around them. One that has nothing before it on its line makes an empty line,
-    /// and layout gives it the height of one by the mark that it gets here.
+    /// and layout gives it the height of one by the mark that it gets here. What is positioned is taken off the lines.
     /// </summary>
     /// <param name="isLineEmpty">Whether nothing stands on the line that the box begins on, and then on the one it ends on.</param>
-    private static void CorrectLineBreaksBlocks(CssBox box, ref bool isLineEmpty)
+    private static void CorrectLines(CssBox box, Uri baseUrl, ref bool isLineEmpty)
     {
+        bool hasLines = box.Display == CssConstants.Inline || (!HoldsItems(box) && box.Boxes.Exists(static child => child.IsInline));
+        Dictionary<CssBox, (bool IsInline, bool IsLineEmpty)>? positioned = null;
         foreach (var childBox in box.Boxes)
         {
             if (IsNeverShown(childBox))
@@ -2017,20 +2023,63 @@ internal sealed class LayoutTreeBuilder
             }
 
             // What is out of the flow is on no line around it, and all that stands on one like a letter has lines of its own.
-            bool isOutOfFlow = childBox.Float != CssConstants.None || childBox.Position is CssConstants.Absolute or CssConstants.Fixed;
+            bool isPositioned = childBox.Position is CssConstants.Absolute or CssConstants.Fixed;
+            bool isOutOfFlow = childBox.Float != CssConstants.None || isPositioned;
             bool isLetter = childBox.Words.Count > 0 || IsAtomicInlineLevel(childBox);
             if (isOutOfFlow || isLetter || !childBox.IsInline)
             {
-                bool isOwnLineEmpty = true;
-                CorrectLineBreaksBlocks(childBox, ref isOwnLineEmpty);
+                // What is positioned is a block (§9.7), even if its place is where the text has got to.
+                bool isInline = childBox.IsInline, isOwnLineEmpty = true;
+                if (isPositioned && childBox.Display == CssConstants.Inline)
+                    childBox.Display = CssConstants.Block;
+                CorrectLines(childBox, baseUrl, ref isOwnLineEmpty);
                 if (!isOutOfFlow)
                     isLineEmpty = !isLetter;
+
+                if (isPositioned && hasLines)
+                    (positioned ??= [])[childBox] = (isInline, isLineEmpty);
             }
             else
             {
-                CorrectLineBreaksBlocks(childBox, ref isLineEmpty);
+                CorrectLines(childBox, baseUrl, ref isLineEmpty);
             }
         }
+
+        if (positioned is not null)
+            TakeOffLines(box, baseUrl, positioned);
+    }
+
+    /// <summary>
+    /// Keeps positioned boxes from having an effect on the lines that they stand in. To layout a block ends the line, unless it is in something
+    /// inline. A picture is a word on the line, which may need more room than there is. It is none in a float, and that has no size as
+    /// there is nothing else in it. All are left where they are in the order of the page, in which what is positioned is painted.
+    /// </summary>
+    /// <param name="positioned">For each, whether it would stand in the text without its position, and whether there is nothing before it on its line.</param>
+    private static void TakeOffLines(CssBox box, Uri baseUrl, Dictionary<CssBox, (bool IsInline, bool IsLineEmpty)> positioned)
+    {
+        // The children are collected in a list of their own. A box that changes its parent is searched for among those of the old one.
+        var children = box.Boxes.ToArray();
+        var placed = new List<CssBox>(children.Length);
+        box.Boxes.Clear();
+        foreach (var child in children)
+        {
+            if (!positioned.TryGetValue(child, out var place))
+            {
+                placed.Add(child);
+                continue;
+            }
+
+            if (child is { Top: CssConstants.Auto, Bottom: CssConstants.Auto } or { Left: CssConstants.Auto, Right: CssConstants.Auto })
+                _ = new TextPlace(box, baseUrl, child, place.IsInline, place.IsLineEmpty);
+            var onLine = CssBoxHelper.CreateBox(box, baseUrl);
+            if (child is CssBoxImage)
+                (onLine.Display, onLine.Float) = (CssConstants.Block, "left");
+            child.ParentBox = onLine;
+            placed.AddRange(box.Boxes);
+            box.Boxes.Clear();
+        }
+
+        box.Boxes.AddRange(placed);
     }
 
     /// <summary>

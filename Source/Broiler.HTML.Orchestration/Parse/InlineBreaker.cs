@@ -87,12 +87,6 @@ internal sealed class InlineBreaker
     private static bool IsOutOfFlow(CssBox box) => box.Position is CssConstants.Absolute or CssConstants.Fixed;
 
     /// <summary>
-    /// Whether a box out of the flow is below the line it is in, as the block it was: nothing else says where it is.
-    /// </summary>
-    private static bool IsBelowLine(CssBox box) =>
-        IsOutOfFlow(box) && !box.IsInline && box is { Display: not CssConstants.None, Top: CssConstants.Auto, Bottom: CssConstants.Auto };
-
-    /// <summary>
     /// Makes a block of an inline element's box. As far as CSS is concerned the element is inline still, which layout
     /// needs to know: a percentage does not resolve against such a box.
     /// </summary>
@@ -132,11 +126,6 @@ internal sealed class InlineBreaker
         else if (isInFlow && !box.IsInline)
         {
             EndLine(before: box);
-            PlaceBlock(box);
-        }
-        else if (IsBelowLine(box))
-        {
-            // The line goes on around it.
             PlaceBlock(box);
         }
         else if (isInFlow && IsBroken(box))

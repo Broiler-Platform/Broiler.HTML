@@ -19,7 +19,7 @@ public sealed class BlankTests
     [
         "<script>x</script>", "<style>x{}</style>", "<!-- x -->", "<span></span>", "<span><span></span></span>", "<span hidden> </span>", "<div style=\"display:none\">x</div>", "<input type=\"hidden\">",
         "<template>x</template>", "<audio></audio>", "<svg style=\"display:none\"><text>x</text></svg>", "<img style=\"display:none\">",
-        "<span style=\"position:absolute\"></span>", "<svg style=\"position:absolute\" width=\"9\" height=\"9\"></svg>",
+        "<span style=\"position:absolute\"></span>", "<div style=\"position:absolute\"></div>", "<div style=\"position:fixed\"> </div>", "<svg style=\"position:absolute\" width=\"9\" height=\"9\"></svg>",
     ];
 
     /// <summary>What stands on a line like a letter, so that there can be a blank on either side.</summary>
