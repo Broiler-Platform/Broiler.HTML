@@ -77,6 +77,8 @@ internal sealed class InlineBreaker
             bool isInlineBlock = box.Display == CssConstants.InlineBlock, isInColumn = box.ParentBox is { Display: "flex" or "inline-flex", FlexDirection: "column" or "column-reverse" };
             if ((isInlineBlock || isInColumn) && !LayoutBoxUtils.LaysOutOnLines(box) && box.Boxes.Exists(HoldsFloats))
                 CssBoxHelper.CreateBlock(box, baseUrl).Clear = "both";
+            if (isInlineBlock && !LayoutBoxUtils.LaysOutOnLines(box))
+                PlacedAgain.AddTo(box, baseUrl);
         }
         catch (Exception ex)
         {
@@ -113,7 +115,7 @@ internal sealed class InlineBreaker
         return false;
     }
 
-    /// <summary>Whether there are both lines and blocks among the children of a box, or in the inline boxes there.</summary>
+    /// <summary>Whether there are both lines and blocks among the children of a box, or in the inline boxes there. What is positioned is neither.</summary>
     /// <remarks>
     /// Layout can end the lines in an inline block at a <c>&lt;br&gt;</c> itself, as long as nothing floats beside them, and the last one is not empty. If they
     /// were blocks, it would leave out what stands beside the inline block when it measures the width of all.
@@ -125,7 +127,7 @@ internal sealed class InlineBreaker
             && box.Boxes.FindLast(IsVisible) is not { IsBrElement: true, Height: LayoutTreeBuilder.EmptyLineHeight };
         foreach (var child in box.Boxes)
         {
-            if (child.Display == CssConstants.None || (keepsBreaks && child.IsBrElement))
+            if (child.Display == CssConstants.None || IsOutOfFlow(child) || (keepsBreaks && child.IsBrElement))
                 continue;
 
             // A picture that floats is on a line to layout. What floats behind a line break that is kept comes below that line.
