@@ -169,7 +169,6 @@ internal sealed class LayoutTreeBuilder
             // as the block-level box it has become.
             Broiler.Layout.Engine.FlexGridItemBlockification.Generate(root);
 
-            CorrectTextBoxes(root);
             CorrectImgBoxes(root, baseUrl);
             CorrectObjectBoxes(root);
             CorrectFramesetBoxes(root);
@@ -187,6 +186,7 @@ internal sealed class LayoutTreeBuilder
             // block-level box it is.
             Broiler.Layout.Engine.AnonymousTableBoxes.Generate(root, baseUrl);
 
+            Blanks.Collapse(root);
             bool isLineEmpty = true;
             CorrectLineBreaksBlocks(root, ref isLineEmpty);
             CorrectInlineBoxesParent(root, baseUrl);
@@ -464,6 +464,10 @@ internal sealed class LayoutTreeBuilder
         // check if the box has an animation-name that references a known
         // @keyframes rule and apply the computed animated values.
         CssAnimationResolver.ResolveAnimations(box, styleSet.AuthorStyleSheet);
+
+        // Blanks between the rows and cells of a table and between items are never shown, even if the page keeps all others.
+        if (HoldsItems(box) || box.Display is "table" or "inline-table" or "table-row" or "table-row-group" or "table-header-group" or "table-footer-group")
+            box.Boxes.RemoveAll(static child => !child.Text.IsEmpty && child.Text.Span.IndexOfAnyExcept(" \t\r\n\f") < 0);
 
         foreach (var childBox in box.Boxes)
         {
@@ -1296,47 +1300,6 @@ internal sealed class LayoutTreeBuilder
         }
     }
 
-    private static void CorrectTextBoxes(CssBox box)
-    {
-        for (int i = box.Boxes.Count - 1; i >= 0; i--)
-        {
-            var childBox = box.Boxes[i];
-            if (!childBox.Text.IsEmpty)
-            {
-                // is the box has text
-                var keepBox = !childBox.Text.Span.IsWhiteSpace();
-
-                // is the box is pre-formatted
-                keepBox = keepBox || childBox.WhiteSpace == CssConstants.Pre || childBox.WhiteSpace == CssConstants.PreWrap;
-
-                // is the box is only one in the parent
-                keepBox = keepBox || box.Boxes.Count == 1;
-
-                // is it a whitespace between two inline boxes
-                keepBox = keepBox || (i > 0 && i < box.Boxes.Count - 1 && box.Boxes[i - 1].IsInline && box.Boxes[i + 1].IsInline);
-
-                // is first/last box where is in inline box and it's next/previous box is inline
-                keepBox = keepBox || (i == 0 && box.Boxes.Count > 1 && box.Boxes[1].IsInline && box.IsInline) || (i == box.Boxes.Count - 1 && box.Boxes.Count > 1 && box.Boxes[i - 1].IsInline && box.IsInline);
-
-                if (keepBox)
-                {
-                    // valid text box, parse it to words
-                    childBox.ParseToWords();
-                }
-                else
-                {
-                    // remove text box that has no 
-                    box.Boxes.RemoveAt(i);
-                }
-            }
-            else
-            {
-                // recursive
-                CorrectTextBoxes(childBox);
-            }
-        }
-    }
-
     private static void CorrectImgBoxes(CssBox box, Uri baseUrl)
     {
         for (int i = box.Boxes.Count - 1; i >= 0; i--)
@@ -2041,7 +2004,7 @@ internal sealed class LayoutTreeBuilder
     {
         foreach (var childBox in box.Boxes)
         {
-            if (childBox.Display == CssConstants.None)
+            if (IsNeverShown(childBox))
                 continue;
 
             if (childBox.IsBrElement)
@@ -2071,13 +2034,21 @@ internal sealed class LayoutTreeBuilder
     }
 
     /// <summary>
+    /// Whether nobody will see a box, as is the case for a script. The page in a frame is hidden as well, but only until it is laid out.
+    /// </summary>
+    internal static bool IsNeverShown(CssBox box) => box.Display == CssConstants.None && !box.IsNestedBrowsingContextRoot;
+
+    /// <summary>Whether the children of a box are the items of a flex or grid container, so that there are no lines between them.</summary>
+    internal static bool HoldsItems(CssBox box) => box.Display is "flex" or "inline-flex" or "grid" or "inline-grid";
+
+    /// <summary>
     /// Returns whether <paramref name="box"/> is an atomic inline-level box
     /// (<c>inline-block</c>, <c>inline-flex</c>, <c>inline-grid</c> or <c>inline-table</c>).  Such a
     /// box participates in the inline formatting context — it occupies the
     /// current line — so for <c>&lt;br&gt;</c> empty-line accounting it counts
     /// as inline content, not as a preceding block.
     /// </summary>
-    private static bool IsAtomicInlineLevel(CssBox box)
+    internal static bool IsAtomicInlineLevel(CssBox box)
         => box.Display is CssConstants.InlineBlock or "inline-flex" or "inline-grid" or "inline-table";
 
     /// <summary>Breaks the inline boxes with a block in them around it (CSS2.1 §9.2.1.1), wherever their lines are.</summary>
