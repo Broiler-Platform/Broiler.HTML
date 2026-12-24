@@ -11,8 +11,8 @@ namespace Broiler.HTML.Tests;
 /// <remarks>
 /// Such a picture is wrapped in an anonymous block, and had its width and its side margins handed to that. So a floated one
 /// was in the middle, where its block was, a positioned one was as wide as the box it is positioned in, and an <c>em</c> was
-/// one of the font around it. Now it keeps them, unless it is an item of a column or a grid, or its <c>max-width</c> is a
-/// percentage. The places are Chromium 159's, in a page 400px wide.
+/// one of the font around it. Now it keeps them, unless it is an item of a column or a grid. The places are Chromium 159's, in
+/// a page 400px wide.
 /// </remarks>
 public sealed class BlockImageTests
 {
@@ -69,6 +69,7 @@ public sealed class BlockImageTests
     [InlineData("margin:0 auto;width:5em", 150, 100)]
     [InlineData("margin:0 auto;width:5em;padding:10px", 140, 120)]
     [InlineData("margin:0 auto 0 1em;width:100px", 20, 100)]
+    [InlineData("margin:0 auto;width:5em;max-width:100%", 150, 100)]
     [InlineData("margin:0 auto;width:300px;max-width:5em", 150, 100)]
     [InlineData("margin:0 auto;width:10px;min-width:5em", 150, 100)]
     public void An_Em_Is_One_Of_Its_Own_Font(string image, float left, float width) => AssertPlace("", "font-size:20px;" + image, left, width);

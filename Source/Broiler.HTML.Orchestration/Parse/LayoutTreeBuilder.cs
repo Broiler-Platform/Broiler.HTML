@@ -1375,23 +1375,16 @@ internal sealed class LayoutTreeBuilder
                 // floated image; `width:100%` makes a positioned image as wide as the box it is positioned
                 // in, and not as the wrapper; and an `em` is one of the font around the image.
                 //
-                // An image in the flow with a definite width and an auto side margin still hands both to the
-                // wrapper, and fills it, in two cases:
-                // - Its parent is a column flex container or a grid. These take the wrapper for their item,
-                //   and size and place that.
-                // - Its `max-width` is a percentage. Only an image that fills its wrapper gives way to a
-                //   narrower box around it in layout (CssBox.GivesWayToItsContainer). One 600px wide with
-                //   `width:fit-content; max-width:100%` would make a table cell or a flex item 600px wide,
-                //   and one with `max-width:50%` in a float would get narrower with each layout.
-                bool isInFlow = childBox.Float == CssConstants.None
+                // Not so the item of a column flex container or a grid. These take the wrapper for their
+                // item, and size and place that. So an image with a definite width and an auto side margin
+                // still hands both to it there, and fills it.
+                bool isItem = box.Display is "flex" or "inline-flex" or "grid" or "inline-grid"
                     && childBox.Position is not (CssConstants.Absolute or CssConstants.Fixed);
-                bool isItem = box.Display is "flex" or "inline-flex" or "grid" or "inline-grid";
-                bool hasPercentageLimit = childBox.MaxWidth.Contains('%');
                 bool hasAutoSideMargin = childBox.MarginLeft == CssConstants.Auto
                                       || childBox.MarginRight == CssConstants.Auto;
                 bool hasDefiniteWidth = !string.IsNullOrEmpty(childBox.Width)
                                       && childBox.Width != CssConstants.Auto;
-                if (isInFlow && (isItem || hasPercentageLimit) && hasAutoSideMargin && hasDefiniteWidth)
+                if (isItem && hasAutoSideMargin && hasDefiniteWidth)
                 {
                     block.Width = childBox.Width;
                     block.MarginLeft = childBox.MarginLeft;
