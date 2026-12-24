@@ -2316,8 +2316,11 @@ internal sealed class LayoutTreeBuilder
     /// <para>The auto height is left for the layout engine to transfer from the
     /// used width (<c>CssBox.TryResolveAspectRatioBlockHeight</c>), because a
     /// <c>100%</c> or percentage width is not known here. The reverse transfer — an
-    /// auto width from a definite height — is done directly, and only for a pixel
-    /// height, since a percentage height needs the same layout knowledge.</para>
+    /// auto width from a height — is done directly for one in pixels. What another
+    /// comes to is not known here, either: <c>50%</c>, <c>fit-content</c>, or <c>1em</c>
+    /// within a <c>max-height</c>. So the element gets a natural size, as a
+    /// <c>&lt;canvas&gt;</c> has one, and the layout engine finds the width by that.
+    /// With <c>100%</c>, an icon with <c>height: 1em</c> was as wide as its block.</para>
     /// </summary>
     private static void ApplySvgReplacedSizing(CssBox box)
     {
@@ -2344,11 +2347,13 @@ internal sealed class LayoutTreeBuilder
 
         if (hasRatio && widthIsAuto)
         {
-            // A definite height gives the width directly; otherwise the auto width
-            // resolves to 100% of the containing block and the layout engine
-            // transfers it back into the auto height.
+            // A height in pixels gives the width directly, and any other through the
+            // layout engine; otherwise the auto width resolves to 100% of the containing
+            // block and the layout engine transfers it back into the auto height.
             if (!heightIsAuto && TryParsePixelLength(box.Height, out double heightPx))
                 box.Width = FormatPixels(heightPx * ratio);
+            else if (!heightIsAuto && !IsAsWideAsItsContainer(box) && TryGetNaturalSvgHeight(box, out double naturalHeight))
+                SetNaturalSvgSize(box, naturalHeight * ratio, naturalHeight);
             else
                 box.Width = "100%";
 
@@ -2363,6 +2368,84 @@ internal sealed class LayoutTreeBuilder
         if (heightIsAuto && !hasRatio)
             box.Height = "150px";
     }
+
+    /// <summary>
+    /// The natural height, in pixels, of an outer <c>&lt;svg&gt;</c> that has a CSS <c>height</c> and no width: that of its attribute.
+    /// Without the attribute, it has a natural ratio, but no height. Beside a CSS height that is one, such as <c>1em</c>, nothing
+    /// but the ratio counts, and the height in its <c>viewBox</c> serves for the other.
+    /// </summary>
+    /// <returns><c>false</c> if it fills its block instead, as with <c>auto</c>: without the attribute, and with a CSS height that
+    /// goes by the content, or that is a percentage of a height that is not given.</returns>
+    private static bool TryGetNaturalSvgHeight(CssBox box, out double height)
+    {
+        var attribute = SvgDimensionAttribute(box, "height");
+
+        if (!IsAutoLength(attribute) && !attribute.Contains('%'))
+        {
+            height = CssLengthParser.ParseLength(attribute, 0, box.GetEmHeight());
+        }
+        else if (CssBox.IsIntrinsicSizingHeightKeyword(box.Height) || box.HeightPercentageResolvesToAuto())
+        {
+            height = 0;
+        }
+        else if (!TryParseSvgViewBox(box, out _, out height))
+        {
+            height = 150;
+        }
+
+        return height > 0 && double.IsFinite(height);
+    }
+
+    /// <summary>
+    /// Leaves the width of an <c>&lt;svg&gt;</c> to the layout engine, which finds it by the natural size of a replaced element.
+    /// </summary>
+    private static void SetNaturalSvgSize(CssBox box, double width, double height)
+    {
+        box.IntrinsicReplacedSize = new System.Drawing.SizeF((float)width, (float)height);
+
+        // What reaches out of it is hidden, so as a flex item, it can shrink to nothing (CSS Flexbox §4.5). Broiler.Layout
+        // 0.1.0-preview.28 lets a replaced element do that only where it has a min-width, if only of 0.
+        box.IsMinWidthSpecified = true;
+
+        // `normal` does not stretch a replaced element in a grid (CSS Grid §6.2), but the layout engine takes it for `stretch`
+        // where it hides what reaches out of it.
+        if (box.ParentBox is { Display: "grid" or "inline-grid" } grid && SelfAlignment(box, grid) is null)
+            box.JustifySelf = "start";
+    }
+
+    /// <summary>
+    /// Whether the container of an <c>&lt;svg&gt;</c> without a width stretches it, and <c>100%</c> is the width that this gives it.
+    /// It is not with margins, padding or borders, nor in a container that is as wide as its content.
+    /// </summary>
+    /// <remarks>
+    /// Broiler.Layout 0.1.0-preview.28 does not stretch a replaced element across a flex column, and neither that nor a later one
+    /// holds it to its <c>max-width</c> in a grid.
+    /// </remarks>
+    private static bool IsAsWideAsItsContainer(CssBox box)
+    {
+        if (box.ParentBox is not { } container
+            || !IsNothing(box.MarginLeft) || !IsNothing(box.MarginRight) || !IsNothing(box.PaddingLeft) || !IsNothing(box.PaddingRight)
+            || box.BorderLeftStyle != CssConstants.None || box.BorderRightStyle != CssConstants.None)
+        {
+            return false;
+        }
+
+        return container.Display switch
+        {
+            "flex" => container.Float == CssConstants.None && container.Position is not (CssConstants.Absolute or CssConstants.Fixed)
+                && FlexGridItemBlockification.IsStretchedColumnFlexItem(box),
+            "grid" or "inline-grid" => SelfAlignment(box, container) == "stretch",
+            _ => false,
+        };
+
+        static bool IsNothing(string length) => string.IsNullOrEmpty(length) || TryParsePixelLength(length, out double pixels) && pixels == 0;
+    }
+
+    /// <summary>The <c>justify-self</c> of an item of <paramref name="grid"/>, or that of all its items, and <c>null</c> for <c>normal</c>.</summary>
+    private static string? SelfAlignment(CssBox item, CssBox grid) =>
+        item.JustifySelf is not (null or "" or CssConstants.Auto or "normal") ? item.JustifySelf
+        : grid.JustifyItems is not (null or "" or "legacy" or "normal") ? grid.JustifyItems
+        : null;
 
     /// <summary>
     /// True when <paramref name="box"/> sits inside another <c>&lt;svg&gt;</c> — i.e. it is a
@@ -2412,7 +2495,14 @@ internal sealed class LayoutTreeBuilder
     /// </summary>
     private static bool TryParseSvgViewBoxRatio(CssBox box, out double ratio)
     {
-        ratio = 0;
+        ratio = TryParseSvgViewBox(box, out double width, out double height) ? width / height : 0;
+        return double.IsFinite(ratio) && ratio > 0;
+    }
+
+    /// <summary>The width and the height in a <c>viewBox</c> (see <see cref="TryParseSvgViewBoxRatio"/>).</summary>
+    private static bool TryParseSvgViewBox(CssBox box, out double width, out double height)
+    {
+        width = height = 0;
 
         var raw = box.HtmlTag?.TryGetAttribute("viewBox");
         if (string.IsNullOrWhiteSpace(raw))
@@ -2431,11 +2521,8 @@ internal sealed class LayoutTreeBuilder
                 return false;
         }
 
-        if (!(numbers[2] > 0) || !(numbers[3] > 0))
-            return false;
-
-        ratio = numbers[2] / numbers[3];
-        return double.IsFinite(ratio) && ratio > 0;
+        (width, height) = (numbers[2], numbers[3]);
+        return width > 0 && height > 0;
     }
 
     private static readonly char[] ViewBoxSeparators = [' ', '\t', '\r', '\n', '\f', ','];
