@@ -9,10 +9,14 @@ namespace Broiler.HTML.Orchestration;
 
 // The rows of grids, and the boxes in a column. Split out of EndlessWindow.cs for size.
 //
-// Some rows share what is left of the height of a grid: minmax(0, 1fr). If that has no height any more, they are as tall as what
-// is in them in browsers, but layout makes them as low as they may be. It can go by what is in them, too, but then it does not
-// lay a grid out in columns if a line in one of these would be longer than the column. So a grid is laid out with low rows first,
-// which shows how wide everything in it is. That is held then, and the rows go by what is in them.
+// Some rows share what is left of the height of a grid: 1fr, or minmax(0, 1fr). If it has none, all of them are as tall as the
+// tallest, in browsers and in layout. That is right for a grid that goes by its content in any window. One that would be as tall
+// as the window does not, and the page would go on for several times as long as there is anything on it. So each row of that is as
+// tall as what is in it, until the grid gets a height to share.
+//
+// Layout up to Broiler.Layout 0.1.0-preview.28 does not lay a grid out in columns if a line in a row that goes by its content would
+// be longer than the column. So a grid is laid out with the rows of the page first, which shows how wide everything in it is. That
+// is held then.
 internal sealed partial class EndlessWindow
 {
     private static readonly Property
@@ -25,6 +29,9 @@ internal sealed partial class EndlessWindow
     /// <summary>The grids with rows that share a height, each with the placed box that it is in.</summary>
     private readonly List<(CssBox Grid, PlacedBox? Place)> _sharing = [];
 
+    /// <summary>Those of them that wait for a height to share, each with its rows as the page gives them.</summary>
+    private readonly List<(CssBox Grid, PlacedBox? Place, string Rows, string AutoRows)> _waiting = [];
+
     /// <summary>Lets the rows of a grid and the boxes in a column be as tall as their content if they go by the window.</summary>
     private void TakeTracks(CssBox box)
     {
@@ -35,11 +42,8 @@ internal sealed partial class EndlessWindow
         if (GoesByWindow(box.FlexBasis) && IsInColumn(box))
             Change(box, FlexBasis, CssConstants.Auto);
 
-        if (box.Display is "grid" or "inline-grid" && !IsVertical(box)
-            && (SharingRows().IsMatch(box.GridTemplateRows ?? string.Empty) || SharingRows().IsMatch(box.GridAutoRows ?? string.Empty)))
-        {
+        if (box.Display is "grid" or "inline-grid" && !IsVertical(box) && (HasSharingRows(box) || HasSeveralShares(box)))
             _sharing.Add((box, _place));
-        }
     }
 
     private string RowsOfContent(string rows)
@@ -55,21 +59,38 @@ internal sealed partial class EndlessWindow
     /// <returns>Whether the page has to be laid out again for that.</returns>
     private bool LetRowsCount()
     {
-        bool isAny = false;
-        foreach (var (grid, place) in _sharing)
+        // How tall a grid is may depend on the rows of another one that it is in. So all are looked at before any is changed.
+        _waiting.AddRange(_sharing.Where(one => HasNothingToShare(one.Grid))
+            .Select(static one => (one.Grid, one.Place, one.Grid.GridTemplateRows, one.Grid.GridAutoRows)));
+        ShareOut();
+        foreach (var (grid, place, _, _) in _waiting)
         {
-            if (!HasNothingToShare(grid))
-                continue;
-
-            isAny = true;
             _place = place;
-            Change(grid, GridTemplateRows, RowsThatCount(grid, grid.GridTemplateRows));
-            Change(grid, GridAutoRows, RowsThatCount(grid, grid.GridAutoRows));
             HoldWidths(grid);
             _place = null;
         }
 
-        return isAny;
+        return _waiting.Count > 0;
+    }
+
+    /// <summary>
+    /// Has the rows of the grids that wait for a height share it if their grid has got one by now, and be as tall as what is in each
+    /// of them if not. None is lower than that. A box that scrolls would be cut off otherwise.
+    /// </summary>
+    private void ShareOut()
+    {
+        foreach (var (grid, place, rows, autoRows) in _waiting.Where(static one => one.Place is not { IsLeft: true }))
+        {
+            bool hasHeight = HasHeight(grid);
+            _place = place;
+            Change(grid, GridTemplateRows, RowsNow(rows));
+            Change(grid, GridAutoRows, RowsNow(autoRows));
+            _place = null;
+
+            string RowsNow(string rows) => hasHeight
+                ? Shares().Replace(rows ?? string.Empty, "minmax(min-content, ${share})")
+                : Shares().Replace(RowsThatCount(grid, rows), CssConstants.Auto);
+        }
     }
 
     /// <summary>Gives the boxes in a grid the width that they have got, if they would be too wide for their column otherwise.</summary>
@@ -112,25 +133,62 @@ internal sealed partial class EndlessWindow
     }
 
     /// <summary>
-    /// Whether the rows of a grid have no height to share, and what is in them would be lost for that: the page would not go on so
-    /// far any more, as the grid is in a box that has lost its height, or is one.
+    /// Whether the rows of a grid have no height to share, as that would be the one of the window, or a part of it, whatever is in the
+    /// grid. One that has it for its least height only gets taller than a window that is too low for its content.
     /// </summary>
     private bool HasNothingToShare(CssBox grid)
     {
         // The window has nothing to do with a height that the page gives, or with a part of one.
-        var sized = grid;
-        while (sized.ParentBox is not null && Given(sized.Height)?.Contains('%') == true)
-            sized = ContainerOf(sized);
-        if (Given(sized.Height) is not null)
+        if (HasHeight(grid))
             return false;
 
-        for (CssBox? box = grid; box is not null; box = box.ParentBox)
+        var box = grid;
+        while (!_tall.ContainsKey(box))
         {
-            if (IsTall(box) || box.MaxHeight == NoLimit)
-                return true;
+            if (box.ParentBox is not { } around || !Fills(box, around) || IsAsTallAsContent(box, around))
+                return false;
+            box = around;
         }
 
-        return false;
+        return _tall[box].By is not { IsLeft: true };
+    }
+
+    /// <summary>Whether a box has a height, or a part of one.</summary>
+    private static bool HasHeight(CssBox box)
+    {
+        while (box.ParentBox is not null && Given(box.Height)?.Contains('%') == true)
+            box = ContainerOf(box);
+        return Given(box.Height) is not null;
+    }
+
+    /// <summary>
+    /// Whether a box that gets the height of the one around it, or a part of that, is as tall as its content at least. A box in a
+    /// column or a grid is, unless the page lets it be lower, or cuts it off.
+    /// </summary>
+    private static bool IsAsTallAsContent(CssBox box, CssBox around)
+    {
+        if (Given(box.Height) is not null)
+            return false;
+
+        bool mayBeLower = box.IsMinHeightSpecified || box.Overflow is "hidden" or "auto" or "scroll";
+        return around.Display switch
+        {
+            "flex" or "inline-flex" => IsInColumn(box) ? !mayBeLower : around.FlexWrap is "wrap" or "wrap-reverse",
+            "grid" or "inline-grid" => !mayBeLower && !HasSharingRows(around),
+            _ => true,
+        };
+    }
+
+    /// <summary>Whether a grid has rows that share its height, and may be lower than what is in them.</summary>
+    private static bool HasSharingRows(CssBox grid) =>
+        SharingRows().IsMatch(grid.GridTemplateRows ?? string.Empty) || SharingRows().IsMatch(grid.GridAutoRows ?? string.Empty);
+
+    /// <summary>Whether a grid may have several rows that share its height. How often some are repeated, only layout knows.</summary>
+    private static bool HasSeveralShares(CssBox grid)
+    {
+        string rows = grid.GridTemplateRows ?? string.Empty;
+        return Shares().IsMatch(grid.GridAutoRows ?? string.Empty)
+            || Shares().Count(rows) >= (rows.Contains("repeat(", StringComparison.OrdinalIgnoreCase) ? 1 : 2);
     }
 
     /// <summary>The box with a height from the window that another one gets, or a part of it. It is null if there is none.</summary>
@@ -172,4 +230,10 @@ internal sealed partial class EndlessWindow
     /// </summary>
     [GeneratedRegex(@"\bminmax\(\s*(?<least>[+-]?[\d.][\w.+-]*)\s*,\s*(?![0.]+fr)[\d.]+(e[+-]?\d+)?fr\s*\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SharingRows();
+
+    /// <summary>A row that gets a share of the height that is left, whatever it is at least.</summary>
+    [GeneratedRegex(@"\bminmax\(\s*([^(),]|\(([^()]|\([^()]*\))*\))+?\s*,\s*(?<share>" + Share + @")\s*\)|(?<share>" + Share + ")", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Shares();
+
+    private const string Share = @"(?<![\w.-])(?![0.]+fr)[\d.]+(e[+-]?\d+)?fr(?![\w-])";
 }
