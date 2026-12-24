@@ -717,6 +717,9 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// </remarks>
     public void RestyleDocument()
     {
+        // Another document can have been laid out on this thread since, in a mode of its own.
+        EstablishDocumentMode();
+
         if (_boundDocument is not null)
         {
             BuildBoundDocument();
@@ -730,8 +733,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// <summary>
     /// Publishes this document's mode on the calling thread, to the layout
     /// (<c>DocumentModeContext</c>) and to the cascade (<c>CssDocumentMode</c>), which both read it
-    /// from thread-static state. Called where the document is parsed or bound, and again before
-    /// every layout and paint, which may run on another thread.
+    /// from thread-static state. Called where the document is parsed, bound or styled again, and
+    /// before every layout and paint, which may run on another thread.
     /// </summary>
     private void EstablishDocumentMode()
     {
@@ -1611,7 +1614,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         if (PlacesAnchoredBoxes)
         {
             NativeAnchorPlacement.Enabled = true;
-            NativeAnchorPlacement.PositionTryRules = CollectPositionTryRules(Root);
+            NativeAnchorPlacement.PositionTryRules = CollectPositionTryRules(Root, ViewportSize);
         }
 
         try
@@ -1706,19 +1709,22 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     }
 
     /// <summary>
-    /// The document's <c>@position-try</c> rules, by name, from its <c>&lt;style&gt;</c> elements in document order
-    /// (a later rule of a name wins), as the engine's anchor placement takes them; null for none.
+    /// The document's <c>@position-try</c> rules, by name, from its <c>&lt;style&gt;</c> elements that apply in document
+    /// order (a later rule of a name wins), as the engine's anchor placement takes them; null for none.
     /// </summary>
-    private static Dictionary<string, IReadOnlyDictionary<string, string>>? CollectPositionTryRules(CssBox root)
+    private static Dictionary<string, IReadOnlyDictionary<string, string>>? CollectPositionTryRules(CssBox root, SizeF viewport)
     {
         Dictionary<string, IReadOnlyDictionary<string, string>>? rules = null;
-        Collect(root);
+        Collect(root, new ApplicableSheets(root, viewport));
         return rules;
 
-        void Collect(CssBox box)
+        void Collect(CssBox box, ApplicableSheets sheets)
         {
+            if (box.IsNestedBrowsingContextRoot)
+                sheets = new ApplicableSheets(box, viewport);
+
             if (box.HtmlTag is { } tag && tag.Name.Equals("style", StringComparison.OrdinalIgnoreCase) &&
-                tag.TryGetAttribute("disabled") == null)
+                tag.TryGetAttribute("disabled") == null && sheets.Contains(tag))
             {
                 foreach (var child in box.Boxes)
                 {
@@ -1732,7 +1738,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
             }
 
             foreach (var child in box.Boxes)
-                Collect(child);
+                Collect(child, sheets);
         }
     }
 
@@ -2135,14 +2141,16 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         if (!IsTextArea(box))
             (box.HtmlTag ?? throw new InvalidOperationException("Form input box has no HTML tag.")).SetAttribute("value", value);
 
-        box.SetGeneratedTextContent(value);
-
         // Typing sets the control's dirty value (HTML §4.10.5.4, §4.10.11), which FormState holds and
         // the projection shows, so styling the document again (RestyleDocument) keeps it. It used to be
         // written into the element's value attribute, or a textarea's text: its default value, which
         // the document's own selectors, a form reset and a script's getAttribute all read.
         if (box.SourceElement is { } element)
             FormState.SetDirtyValue(element, value);
+
+        // With the first character a placeholder goes, and after the last one it comes back.
+        if (!FieldContent.TrySetText(box, value))
+            RestyleDocument();
     }
 
     /// <summary>

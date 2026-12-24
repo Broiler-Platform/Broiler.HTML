@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Linq;
 using Broiler.CSS;
+using Broiler.HTML.Dom.Utils;
 using Broiler.HTML.Orchestration.IR;
 using Broiler.Layout.Engine;
 
@@ -203,7 +204,7 @@ internal sealed partial class EndlessWindow
 
             foreach (var child in box.Boxes)
             {
-                if (child.Display == CssConstants.None || IsTransparent(child))
+                if (child.Display == CssConstants.None || child is PlaceholderBox || IsTransparent(child))
                     continue;
 
                 if (_placed.TryGetValue(child, out var place) && place.Frame == frame)

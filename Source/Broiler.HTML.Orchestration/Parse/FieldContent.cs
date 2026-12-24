@@ -1,0 +1,462 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Broiler.CSS;
+using Broiler.CSS.Dom;
+using Broiler.Dom;
+using Broiler.Dom.Html;
+using Broiler.Graphics.Text;
+using Broiler.HTML.Dom.Utils;
+using Broiler.Layout;
+using Broiler.Layout.Engine;
+
+namespace Broiler.HTML.Orchestration.Parse;
+
+/// <summary>
+/// Arranges what is in a form field: the line in the middle of an <c>input</c> or a <c>select</c>, the lines of a
+/// <c>textarea</c>, or the options of a list. If the page gives the field no size, it has the one of that, with its padding and
+/// its border (HTML §15.5).
+/// </summary>
+/// <remarks>
+/// Browsers do that in the same way whatever the <c>display</c> of the field is. No box in it has a <c>position</c>. It would be
+/// painted over a menu that covers the field.
+/// </remarks>
+internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormState state, CssStyleEngine engine, Uri baseUrl)
+{
+    /// <summary>What an empty line has for a text, so that it is as high as another one, and stands like it.</summary>
+    private const string NoText = "\u00A0";
+
+    /// <summary>How wide browsers make a field for each of its characters, in em. As all widths in here, that is for Arial.</summary>
+    private const double CharacterWidth = 0.58125;
+
+    /// <summary>Arranges what is in <paramref name="field"/>, the box of <paramref name="element"/>, if that is a form field.</summary>
+    internal static void Arrange(
+        CssBox field, DomElement element, HtmlFormState state, CssStyleEngine engine, Uri baseUrl)
+    {
+        string name = element.LocalName.ToLowerInvariant();
+        if (name is "input" or "select" or "textarea" && field.Display is not (CssConstants.None or "contents"))
+            new FieldContent(field, element, state, engine, baseUrl).Arrange(name);
+    }
+
+    /// <summary>
+    /// Gives <paramref name="field"/> another text. That works from one text to another. An empty field has something else in it,
+    /// and the document has to be styled again.
+    /// </summary>
+    internal static bool TrySetText(CssBox field, string text)
+    {
+        if (text.Length == 0 || FindText(field) is not { } box)
+            return false;
+
+        box.SetGeneratedTextContent(text);
+        return true;
+    }
+
+    private static TextBox? FindText(CssBox box)
+    {
+        foreach (var child in box.Boxes)
+        {
+            if ((child as TextBox ?? FindText(child)) is { } text)
+                return text;
+        }
+
+        return null;
+    }
+
+    private void Arrange(string name)
+    {
+        string type = name == "input" ? HtmlFormQueries.GetInputType(element) : name;
+        switch (type)
+        {
+            case "hidden" or "checkbox" or "radio" or "range" or "color":
+            case "select" when element.HasAttribute("multiple"):
+                return;
+            case "submit" or "reset" or "button":
+                ArrangeButton();
+                break;
+            case "select":
+                ArrangeSelect();
+                break;
+            case "textarea":
+                ArrangeTextArea();
+                break;
+            default:
+                ArrangeInput(type);
+                break;
+        }
+
+        // Browsers cut off what is outside of a field, and what is in it counts for its size, whatever the page asks for.
+        if (field.Overflow == CssConstants.Visible)
+            field.Overflow = CssConstants.Hidden;
+        if (field.AppliesSizeContainment)
+            field.Contain = CssConstants.None;
+    }
+
+    private void ArrangeInput(string type)
+    {
+        double em = field.GetEmHeight();
+        double width = type switch
+        {
+            "date" => (7.67 * em) + 10,
+            "time" => (5.25 * em) + 21,
+            "datetime-local" => (12.44 * em) + 16,
+            "month" => (9.5 * em) + 9,
+            "week" => (8.8 * em) + 9,
+            "file" => 18.9 * em,
+            _ => (((type == "number" ? 20 : NumberOf("size", 20)) * CharacterWidth) + 1.35) * em,
+        };
+        ArrangeLine(CreatePlaceholder() ?? TakeText("pre"), CreateWidth(width), IsNormalLine(hasNativeLook: false));
+    }
+
+    private void ArrangeButton()
+    {
+        var text = TakeText("pre");
+        var width = new WidthBox(field, baseUrl) { Shown = text };
+        ArrangeLine(text, width, IsNormalLine(HasDefaultLook()));
+    }
+
+    /// <summary>
+    /// Has a select show the label of the option that is selected, whatever the page does with the option itself. It is as wide as
+    /// the widest one.
+    /// </summary>
+    private void ArrangeSelect()
+    {
+        if (HtmlSelectQueries.GetSize(element) is > 1 and var rows)
+        {
+            ArrangeOptions(rows);
+            return;
+        }
+
+        var text = CreateText(CssConstants.NoWrap);
+        foreach (var box in text.Boxes)
+            box.Display = CssConstants.None;
+
+        var options = HtmlSelectQueries.GetOptions(element);
+        int selected = HtmlSelectQueries.ResolveSelectedIndex(
+            element, state.GetDirtySelectedIndexOrNull(element), state.GetEffectiveOptionSelected);
+        string label = selected < 0 ? string.Empty : LabelOf(options[selected]);
+        CreateLine(text, label.Length > 0 ? label : NoText);
+        var width = field.AppliesSizeContainment ? new WidthBox(field, baseUrl)
+            : new WidthBox(field, baseUrl) { Shown = label.Length > 0 ? text : null, Labels = [.. options.Select(LabelOf)] };
+
+        // The wide padding is the place for the arrow.
+        if (ArrangeLine(text, width, IsNormalLine(hasNativeLook: true)) is { } line && field.Appearance != CssConstants.None)
+            (line.PaddingLeft, line.PaddingRight) = field.Direction == "rtl" ? ("16px", "4px") : ("4px", "16px");
+    }
+
+    private static string LabelOf(DomElement option) =>
+        option.GetAttribute("label") is { Length: > 0 } label ? label : HtmlSelectQueries.GetOptionText(option);
+
+    /// <summary>Puts the options of a list below each other.</summary>
+    private void ArrangeOptions(int rows)
+    {
+        var text = CreateText(CssConstants.NoWrap);
+        SetNormalLines(text);
+        var options = new List<CssBox>();
+        CollectOptions(text, options);
+        foreach (var option in options)
+        {
+            option.Display = CssConstants.Block;
+            option.MinHeight = "1.2em";
+            option.PaddingLeft = option.PaddingRight = "2px";
+            option.PaddingBottom = "1px";
+        }
+
+        var width = new WidthBox(field, baseUrl) { Labels = [.. options.Select(static option => LabelOf(option.SourceElement!))] };
+        if (TryArrangeVertical(text, width, rows))
+            return;
+
+        width.PaddingLeft = "4px";
+        text.Height = Pixels(rows * ((1.2 * field.GetEmHeight()) + 1));
+        field.Display = IsInline() ? CssConstants.InlineBlock : CssConstants.Block;
+    }
+
+    /// <summary>Finds the options in <paramref name="box"/> that the page does not hide. A text beside them is not shown.</summary>
+    private static void CollectOptions(CssBox box, List<CssBox> options)
+    {
+        foreach (var child in box.Boxes)
+        {
+            if (child.SourceElement is not { } source)
+                child.Display = CssConstants.None;
+            else if (child.Display == CssConstants.None)
+                continue;
+            else if (HtmlSelectQueries.IsHtmlOption(source))
+                options.Add(child);
+            else
+                CollectOptions(child, options);
+        }
+    }
+
+    private void ArrangeTextArea()
+    {
+        var text = CreatePlaceholder() ?? TakeText(field.WhiteSpace);
+        int rows = NumberOf("rows", 2);
+        if (TryArrangeVertical(text, CreateWidth((NumberOf("cols", 20) * CharacterWidth * field.GetEmHeight()) + 15), rows))
+            return;
+
+        field.Display = IsInline() ? CssConstants.InlineBlock : CssConstants.Block;
+        if (text is TextBox)
+        {
+            // The text may have more lines, and layout does not know the height of a line for a minimum. So that is a box beside.
+            var lines = CssBoxHelper.CreateBox(field, baseUrl, before: text);
+            lines.Display = CssConstants.Block;
+            lines.Float = CssConstants.Left;
+            lines.Width = "0";
+            lines.Height = $"{rows}lh";
+            return;
+        }
+
+        CreateEmptyLines(field, rows);
+        if (text is not null)
+        {
+            // It goes on below these lines, up to the edge of the field. If its box was as high as it is, the page would be longer.
+            var place = CreatePlace(field, text);
+            place.Display = CssConstants.Block;
+            place.Height = $"{rows}lh";
+            place.MarginTop = $"-{rows}lh";
+            text.Height = "0";
+        }
+    }
+
+    /// <summary>
+    /// Puts a line with <paramref name="text"/> in the middle of the field, and has the field stand with it on the line that it is
+    /// in itself. What does not fit is cut off before the padding.
+    /// </summary>
+    /// <returns>The box that is as wide as the line, if there is one.</returns>
+    private CssBox? ArrangeLine(CssBox? text, WidthBox width, bool isNormal)
+    {
+        if (TryArrangeVertical(text, width, lines: 1))
+            return text;
+
+        field.Display = IsInline() ? "inline-flex" : "flex";
+        field.FlexDirection = "row";
+        field.AlignItems = "center";
+
+        // The item gives way if the field is less wide. Layout has to know that this is no default.
+        var item = CssBoxHelper.CreateBox(field, baseUrl);
+        item.Display = CssConstants.Block;
+        item.FlexGrow = "1";
+        CssUtils.SetPropertyValue(item, "min-width", "0");
+        if (isNormal)
+            item.LineHeight = CssConstants.Normal;
+
+        width.ParentBox = item;
+        if (text is TextBox)
+        {
+            text.ParentBox = item;
+            if (isNormal)
+                SetNormalLines(text);
+        }
+        else
+        {
+            CreateEmptyLines(item, rows: 1);
+            if (text is not null)
+            {
+                // It is in the middle of that line, whatever its own font is. Layout does not centre in a box with a height in lh.
+                var place = CreatePlace(item, text);
+                place.Display = "flex";
+                place.AlignItems = "center";
+                place.Height = "1em";
+                place.MarginTop = "calc(-0.5lh - 0.5em)";
+                place.MarginBottom = "calc(0.5lh - 0.5em)";
+                text.Width = "100%";
+            }
+        }
+
+        if (text is not null)
+            text.Overflow = CssConstants.Hidden;
+        return item;
+    }
+
+    /// <summary>
+    /// Gives a field whose text runs down its size. Layout turns it when it is through with it, and what has a place of its own in
+    /// there does not go along.
+    /// </summary>
+    private bool TryArrangeVertical(CssBox? text, WidthBox width, int lines)
+    {
+        if (!CssWritingMode.IsVertical(field.WritingMode))
+            return false;
+
+        field.Boxes.Remove(width);
+        if (text is null)
+            CreateLine(field, NoText);
+        else
+            text.Display = CssConstants.Inline;
+
+        // The width of such a field is along its text, and its height across it, as layout has it.
+        if (width.Given is { } given && field.Width == CssConstants.Auto)
+            field.InlineSize = given;
+        if (lines > 1 && field.Height == CssConstants.Auto)
+            field.BlockSize = Pixels(lines * 1.2 * field.GetEmHeight());
+        return true;
+    }
+
+    private bool IsInline() => field.Display.StartsWith("inline", StringComparison.OrdinalIgnoreCase);
+
+    private CssBox? CreatePlaceholder() => FieldPlaceholder.Create(field, element, state, engine, baseUrl);
+
+    private CssBox? TakeText(string whiteSpace) => field.Boxes.Count > 0 ? CreateText(whiteSpace) : null;
+
+    /// <summary>Puts all that is in the field into a box for its text.</summary>
+    private TextBox CreateText(string whiteSpace)
+    {
+        CssBox[] content = [.. field.Boxes];
+        var text = new TextBox(field, baseUrl);
+        text.InheritStyle();
+        text.Display = CssConstants.Block;
+        foreach (var box in content)
+            box.ParentBox = text;
+
+        ForAll(text, box => box.WhiteSpace = whiteSpace);
+        FillWidth(text);
+        return text;
+    }
+
+    /// <summary>Gives <paramref name="box"/> so many lines without a text.</summary>
+    private void CreateEmptyLines(CssBox box, int rows)
+    {
+        var lines = CreateLine(box, NoText);
+        lines.Display = CssConstants.Block;
+        lines.Height = $"{rows}lh";
+        FillWidth(lines);
+    }
+
+    private PlaceholderBox CreateLine(CssBox box, string text)
+    {
+        var line = new PlaceholderBox(box, baseUrl);
+        line.InheritStyle();
+        line.WhiteSpace = "pre";
+        CssBoxHelper.CreateBox(line, baseUrl).Text = text.AsMemory();
+        return line;
+    }
+
+    /// <summary>
+    /// Creates a box after the empty lines in <paramref name="box"/> that puts <paramref name="placeholder"/> over them. The field
+    /// is as large with a placeholder as without, and stands on its line in the same way. So this is a float without a width.
+    /// </summary>
+    private CssBox CreatePlace(CssBox box, CssBox placeholder)
+    {
+        var place = CssBoxHelper.CreateBox(box, baseUrl);
+        place.Float = CssConstants.Left;
+        CssUtils.SetPropertyValue(place, "width", "0");
+        CssUtils.SetPropertyValue(place, "min-width", "100%");
+        placeholder.ParentBox = place;
+        return place;
+    }
+
+    /// <summary>Has <paramref name="block"/> fill the width of the box that it is in, but not make that wider.</summary>
+    private static void FillWidth(CssBox block)
+    {
+        CssUtils.SetPropertyValue(block, "width", "1px");
+        CssUtils.SetPropertyValue(block, "min-width", "100%");
+
+        // Layout adds the width of a block that does not wrap to the width of the one before it.
+        if (block.WhiteSpace == CssConstants.NoWrap)
+            block.WhiteSpace = CssConstants.Normal;
+    }
+
+    private WidthBox CreateWidth(double pixels) => new(field, baseUrl) { Given = Pixels(Math.Round(pixels)) };
+
+    private static void SetNormalLines(CssBox text) => ForAll(text, static box => box.LineHeight = CssConstants.Normal);
+
+    /// <summary>
+    /// Whether the line of the field is as high as its font makes it. No line in a field is lower than that, and one with the look
+    /// of the browser has no other height.
+    /// </summary>
+    private bool IsNormalLine(bool hasNativeLook)
+    {
+        if (field.LineHeight == CssConstants.Normal || (hasNativeLook && field.Appearance != CssConstants.None))
+            return true;
+
+        double em = field.GetEmHeight();
+        double height = double.TryParse(field.LineHeight, NumberStyles.Float, CultureInfo.InvariantCulture, out double number)
+            ? number * em : CssLengthParser.ParseLength(field.LineHeight, em, em);
+        return height < 1.15 * em;
+    }
+
+    /// <summary>Whether a button has the border and the background of the default style sheet.</summary>
+    private bool HasDefaultLook() =>
+        field.BorderTopStyle == "solid" && field.BorderTopWidth == "1px" && IsGrey(field.BorderTopColor, 0x76) &&
+        field.BackgroundImage is null or "" or CssConstants.None && IsGrey(field.BackgroundColor, 0xf0);
+
+    private static bool IsGrey(string color, byte value) =>
+        CssValueParser.TryParseColor(color, out var parsed) && parsed is { Alpha: 255 } &&
+        parsed.Red == value && parsed.Green == value && parsed.Blue == value;
+
+    private int NumberOf(string attribute, int fallback) =>
+        HtmlElementQueries.ReadNumericAttribute(element, attribute, 0) is var number and >= 1 and < 10000 ? (int)number : fallback;
+
+    private static string Pixels(double number) => string.Create(CultureInfo.InvariantCulture, $"{number:0.####}px");
+
+    private static void ForAll(CssBox box, Action<CssBox> action)
+    {
+        action(box);
+        foreach (var child in box.Boxes)
+            ForAll(child, action);
+    }
+
+    /// <summary>The box that the text of a field is in.</summary>
+    private sealed class TextBox(CssBox field, Uri baseUrl) : CssBox(field, null, baseUrl);
+
+    /// <summary>A box without a height that is as wide as a field is by itself.</summary>
+    /// <remarks>
+    /// Browsers never make a button or a select less wide than its text, unless the page gives it a width. Layout would put it into
+    /// the rest of a line as long as its longest word fits there, also if the text does not wrap.
+    /// </remarks>
+    private sealed class WidthBox : CssBox
+    {
+        private ILayoutFont? _font;
+        private double _widestLabel;
+
+        public WidthBox(CssBox field, Uri baseUrl)
+            : base(field, null, baseUrl)
+        {
+            InheritStyle();
+            Display = CssConstants.Block;
+            Height = "0";
+        }
+
+        /// <summary>The width, or null if it is the one of the text that the field shows, or could show.</summary>
+        public string? Given { get; init; }
+
+        public CssBox? Shown { get; init; }
+
+        public IReadOnlyList<string> Labels { get; init; } = [];
+
+        internal override void MeasureWordsSize(ILayoutEnvironment g)
+        {
+            base.MeasureWordsSize(g);
+            if (_font != ActualFont)
+            {
+                _font = ActualFont;
+                _widestLabel = Labels.Count > 0 ? Labels.Max(label => g.MeasureText(_font, label).Width) : 0;
+            }
+
+            Width = Given ?? Pixels(Math.Max(WidthOf(Shown, g), _widestLabel));
+        }
+
+        private static double WidthOf(CssBox? text, ILayoutEnvironment g)
+        {
+            double widest = 0, end = 0;
+            if (text is not null)
+                Measure(text);
+            return widest;
+
+            void Measure(CssBox box)
+            {
+                if (box.Display == CssConstants.None)
+                    return;
+
+                box.MeasureWordsSize(g);
+                foreach (var word in box.Words)
+                {
+                    end = word.IsLineBreak ? 0 : end + word.Width;
+                    widest = Math.Max(widest, end);
+                }
+
+                foreach (var child in box.Boxes)
+                    Measure(child);
+            }
+        }
+    }
+}

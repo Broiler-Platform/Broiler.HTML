@@ -1,0 +1,89 @@
+using System;
+using Broiler.CSS;
+using Broiler.CSS.Dom;
+using Broiler.Dom;
+using Broiler.Dom.Html;
+using Broiler.HTML.Dom.Utils;
+using Broiler.Layout.Engine;
+
+namespace Broiler.HTML.Orchestration.Parse;
+
+/// <summary>
+/// The text that a field shows while it is empty: its <c>placeholder</c> (HTML §4.10.5.3.10 and §4.10.11), in the style of
+/// <c>::placeholder</c> (CSS Pseudo-Elements 4).
+/// </summary>
+internal static class FieldPlaceholder
+{
+    private const string PseudoElement = "::placeholder";
+
+    /// <summary>
+    /// The placeholder of <paramref name="field"/>, with the line breaks that it is shown with, or null if the element shows
+    /// none: it is no field with a text, has a value, or has no placeholder.
+    /// </summary>
+    /// <remarks>
+    /// It is null as well with a style engine that does not know the pseudo-element, as that of Broiler.CSS 0.1.0-preview.18.
+    /// Pages with a label in the place of the placeholder make that transparent, as Bootstrap does for its floating labels.
+    /// The two would be drawn over each other.
+    /// </remarks>
+    private static string? TextOf(DomElement field, HtmlFormState state)
+    {
+        bool isTextArea = IsTextArea(field);
+        if (!isTextArea && !(field.LocalName.Equals("input", StringComparison.OrdinalIgnoreCase) &&
+                HtmlFormQueries.GetInputType(field) is "text" or "search" or "url" or "tel" or "email" or "password" or "number"))
+            return null;
+
+        // The line feed right after the tag of a text area is not in its value. The parser keeps it (docs/roadmap.md).
+        if (field.GetAttribute("placeholder") is not { Length: > 0 } text ||
+            state.GetEffectiveValue(field) is not ("" or "\n") ||
+            CssStyleEngine.NormalizePseudoElement(PseudoElement) is null)
+            return null;
+
+        text = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        return isTextArea ? text : text.Replace("\n", string.Empty);
+    }
+
+    /// <summary>
+    /// Creates a box with the placeholder of <paramref name="element"/> in <paramref name="field"/>, as the only one there, or
+    /// returns null if the element shows none. Where it is in the field is up to <see cref="FieldContent"/>.
+    /// </summary>
+    internal static PlaceholderBox? Create(
+        CssBox field, DomElement element, HtmlFormState state, CssStyleEngine engine, Uri baseUrl)
+    {
+        if (TextOf(element, state) is not { } placeholder)
+            return null;
+
+        // What is there is the line feed of an empty text area.
+        field.Boxes.Clear();
+        var text = new PlaceholderBox(field, baseUrl);
+        text.InheritStyle();
+
+        // The line height of an input only counts for its size.
+        bool isTextArea = IsTextArea(element);
+        if (!isTextArea)
+            text.LineHeight = CssConstants.Normal;
+
+        text.Display = CssConstants.Block;
+        foreach (var (property, value) in engine.GetCascadedStyle(element, PseudoElement))
+        {
+            if (IsUpToThePage(property) || (isTextArea && property.Equals("line-height", StringComparison.OrdinalIgnoreCase)))
+                CssUtils.SetPropertyValue(text, property, value);
+        }
+
+        var words = CssBoxHelper.CreateBox(text, baseUrl);
+        words.Display = CssConstants.Inline;
+        words.Text = placeholder.AsMemory();
+        return text;
+    }
+
+    private static bool IsTextArea(DomElement field) => field.LocalName.Equals("textarea", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether <paramref name="property"/> is one of the text, which a page can choose for a placeholder. Where that is and how
+    /// large its box is follows from the field, as in Chromium.
+    /// </summary>
+    private static bool IsUpToThePage(string property) =>
+        property.StartsWith("font", StringComparison.OrdinalIgnoreCase) ||
+        property.StartsWith("text-", StringComparison.OrdinalIgnoreCase) ||
+        property.ToLowerInvariant() is "background-color" or "color" or "letter-spacing" or "opacity" or "visibility"
+            or "white-space" or "word-spacing";
+}

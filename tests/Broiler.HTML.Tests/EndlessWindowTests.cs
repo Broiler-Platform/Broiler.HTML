@@ -192,7 +192,7 @@ public sealed class EndlessWindowTests
     [InlineData("<div id=a style=\"height:100vh;display:grid;grid-template:repeat(2,minmax(0,1fr))/1fr 1fr\">FULL FULL FULL FULL</div>", 400)]
     public void Pictures_And_Spaces_Are_As_In_A_Usual_Window(string body, float height)
     {
-        const string Picture = "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22900%22 height=%22450%22/%3E";
+        const string Picture = "data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%22900%22%20height=%22450%22/%3E";
         body = body.Replace("BACK", "<div style=\"flex:1;background:url(PICTURE)\"></div>").Replace("FULL", "<img style=\"width:100%;height:100%\" src=\"PICTURE\">");
         using var container = LaidOut(Page(string.Empty, body.Replace("PICTURE", Picture)), new SizeF(800, 0));
 

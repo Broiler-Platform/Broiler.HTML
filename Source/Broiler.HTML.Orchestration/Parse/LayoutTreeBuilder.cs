@@ -107,12 +107,12 @@ internal sealed class LayoutTreeBuilder
 
         _documentIndependentStyleSet = styleSet;
         _htmlContainer = htmlContainer;
+        var viewport = htmlContainer.ViewportSize;
         using (Broiler.Layout.Diagnostics.RenderStageTrace.Measure(Broiler.Layout.Diagnostics.RenderStageTrace.SubStages.CssParse))
-            CascadeParseStyles(root, ref styleSet);
+            CascadeParseStyles(root, new ApplicableSheets(root, viewport), ref styleSet);
 
         // Resolve every stylesheet, inline declaration, generated pseudo-element,
         // animation, and ::selection rule through the shared model and style engine.
-        var viewport = htmlContainer.ViewportSize;
         var canonicalDocument = SharedRendererCascade.FindCanonicalDocument(root);
         // :target of the fragment the host navigated to, and :visited of the links it has been to, when
         // the host says (RendererSelectorState); the markup's stamps otherwise.
@@ -184,12 +184,16 @@ internal sealed class LayoutTreeBuilder
             // block-level box it is.
             Broiler.Layout.Engine.AnonymousTableBoxes.Generate(root, baseUrl);
 
-            bool followingBlock = true;
-            CorrectLineBreaksBlocks(root, ref followingBlock);
+            bool isLineEmpty = true;
+            CorrectLineBreaksBlocks(root, ref isLineEmpty);
+            InlineRuns.WrapBesideImages(root, baseUrl);
             CorrectInlineBoxesParent(root, baseUrl);
             CorrectBlockInsideInline(root, baseUrl);
             CorrectInlineBoxesParent(root, baseUrl);
         }
+
+        // Last, as the cascade makes boxes for pictures as well.
+        PictureLayoutEnvironment.GiveToPictures(root, htmlContainer);
 
         return root;
     }
@@ -212,11 +216,12 @@ internal sealed class LayoutTreeBuilder
         var container = _htmlContainer
             ?? throw new InvalidOperationException("A nested document is styled only while a tree is prepared.");
 
+        var viewport = container.ViewportSize;
+        var sheets = new ApplicableSheets(nestedRoot, viewport);
         foreach (var child in nestedRoot.Boxes)
-            CascadeParseStyles(child, ref styleSet);
+            CascadeParseStyles(child, sheets, ref styleSet);
 
         var baseUrl = nestedRoot.BaseUrl;
-        var viewport = container.ViewportSize;
         var document = FindNestedCanonicalDocument(nestedRoot);
         var selectorState = RendererSelectorState.For(container, document: null, baseUrl);
         var engine = SharedRendererCascade.BuildEngine(document, styleSet, (int)viewport.Width, (int)viewport.Height, selectorState, BodyColors.StyleSheetOf(nestedRoot));
@@ -257,7 +262,7 @@ internal sealed class LayoutTreeBuilder
         return nestedRoot.SourceElement?.OwnerDocument;
     }
 
-    private void CascadeParseStyles(CssBox box, ref HtmlStyleSet styleSet)
+    private void CascadeParseStyles(CssBox box, ApplicableSheets sheets, ref HtmlStyleSet styleSet)
     {
         // A nested browsing context's sub-document is another document, and its <style> and
         // <link rel=stylesheet> style that document only (CSSOM §6.1, "document or shadow root
@@ -295,16 +300,21 @@ internal sealed class LayoutTreeBuilder
                 box.HtmlTag.Name.Equals("link", StringComparison.OrdinalIgnoreCase) &&
                 ContainsStylesheetRel(box.GetAttribute("rel", string.Empty)))
             {
+                // It is loaded in any case, as in browsers: what does not apply now may do so on paper, or in a wider window.
                 _stylesheetLoader.LoadStylesheet(box.GetAttribute("href", string.Empty), (Dictionary<string, string>)box.HtmlTag.Attributes, out string? stylesheet, out Broiler.CSS.CssStyleSheet? stylesheetModel);
-                if (stylesheet != null)
-                    styleSet = styleSet.AppendAuthorStyleSheet(new Broiler.CSS.CssParser().ParseStyleSheet(stylesheet));
-                else if (stylesheetModel != null)
-                    styleSet = styleSet.AppendAuthorStyleSheet(stylesheetModel);
+                if (sheets.Contains(box.HtmlTag))
+                {
+                    if (stylesheet != null)
+                        styleSet = styleSet.AppendAuthorStyleSheet(new Broiler.CSS.CssParser().ParseStyleSheet(stylesheet));
+                    else if (stylesheetModel != null)
+                        styleSet = styleSet.AppendAuthorStyleSheet(stylesheetModel);
+                }
             }
 
             // Check for the <style> tag
             if (!sheetDisabled &&
-                box.HtmlTag.Name.Equals("style", StringComparison.OrdinalIgnoreCase) && box.Boxes.Count > 0)
+                box.HtmlTag.Name.Equals("style", StringComparison.OrdinalIgnoreCase) && box.Boxes.Count > 0 &&
+                sheets.Contains(box.HtmlTag))
             {
                 foreach (var child in box.Boxes)
                     styleSet = styleSet.AppendAuthorStyleSheet(
@@ -313,7 +323,7 @@ internal sealed class LayoutTreeBuilder
         }
 
         foreach (var childBox in box.Boxes)
-            CascadeParseStyles(childBox, ref styleSet);
+            CascadeParseStyles(childBox, sheets, ref styleSet);
     }
 
 
@@ -485,6 +495,9 @@ internal sealed class LayoutTreeBuilder
         // during iteration.
         if (box.HtmlTag != null && (hasBeforeRules || hasAfterRules || box.IsBrElement))
             ApplyPseudoElementBoxes(box, engine, baseUrl, hasBeforeRules, hasAfterRules);
+
+        if (engine != null && _htmlContainer != null && box.SourceElement is { } element)
+            FieldContent.Arrange(box, element, _htmlContainer.FormState, engine, baseUrl);
     }
 
     /// <summary>
@@ -1014,18 +1027,6 @@ internal sealed class LayoutTreeBuilder
                         box.Height = TranslateLength(value);
                     else if (tag.Name.Equals(HtmlConstants.Font, StringComparison.OrdinalIgnoreCase))
                         box.FontSize = TranslateFontSize(value) ?? box.FontSize;
-                    else if (tag.Name.Equals(HtmlConstants.Input, StringComparison.OrdinalIgnoreCase))
-                    {
-                        // HTML5 §4.10.5.3.7: The size attribute on <input>
-                        // specifies the visible width in average-character
-                        // units.  Approximate using ~8px per character
-                        // (roughly 1ex at 13.3333px Arial, matching
-                        // Chromium's default rendering of size=20 → ~173px).
-                        const double AvgCharWidthPx = 8.05;
-                        const double InputPaddingBorderPx = 12; // padding + border on both sides
-                        if (int.TryParse(value, out int chars) && chars > 0)
-                            box.Width = $"{chars * AvgCharWidthPx + InputPaddingBorderPx}px";
-                    }
                     break;
                 case HtmlConstants.Valign:
                     box.VerticalAlign = value.Trim().ToLowerInvariant();
@@ -1035,7 +1036,8 @@ internal sealed class LayoutTreeBuilder
                     box.MarginTop = box.MarginBottom = TranslateLength(value);
                     break;
                 case HtmlConstants.Width:
-                    box.Width = TranslateLength(value);
+                    if (!tag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase) || !IsZeroDimension(value))
+                        box.Width = TranslateLength(value);
                     break;
             }
         }
@@ -1180,6 +1182,23 @@ internal sealed class LayoutTreeBuilder
         return LegacyFontSizes[Math.Clamp(size, 1, LegacyFontSizes.Length) - 1];
     }
 
+    /// <summary>
+    /// Whether the number that a dimension attribute starts with is zero, whatever comes after it: <c>0</c>, <c>0%</c>,
+    /// <c>0px</c>.
+    /// </summary>
+    /// <remarks>
+    /// The HTML Standard ignores such a <c>width</c> on a <c>&lt;table&gt;</c> (§15.3.8). As the <c>width: 0</c> of a style
+    /// sheet, it would make the table as narrow as its cells get.
+    /// </remarks>
+    private static bool IsZeroDimension(string value)
+    {
+        var text = value.AsSpan().TrimStart(" \t\n\f\r");
+        int end = text.IndexOfAnyExcept("0123456789.");
+        var number = end < 0 ? text : text[..end];
+
+        return !number.IsEmpty && !number.ContainsAnyInRange('1', '9');
+    }
+
     private static string TranslateLength(string htmlLength)
     {
         // `auto` is a keyword, not a length: appending "px" turned it into the
@@ -1310,6 +1329,9 @@ internal sealed class LayoutTreeBuilder
                 // is first/last box where is in inline box and it's next/previous box is inline
                 keepBox = keepBox || (i == 0 && box.Boxes.Count > 1 && box.Boxes[1].IsInline && box.IsInline) || (i == box.Boxes.Count - 1 && box.Boxes.Count > 1 && box.Boxes[i - 1].IsInline && box.IsInline);
 
+                // is it a whitespace between two words, with a float beside it
+                keepBox = keepBox || InlineRuns.PartsWords(box, i);
+
                 if (keepBox)
                 {
                     // valid text box, parse it to words
@@ -1340,7 +1362,10 @@ internal sealed class LayoutTreeBuilder
             // keep the width it was declared with. See FlexGridItemBlockification.IsRowFlexItem,
             // which is where that decision and the blockification that creates this `block`
             // display live together.
-            if (childBox is CssBoxImage && childBox.Display == CssConstants.Block
+            //
+            // Nor is a float in text. The wrapper would be a block that parts the text, and the
+            // float would be on the next line.
+            if (childBox is CssBoxImage && childBox.Display == CssConstants.Block && !InlineRuns.IsFloatInText(childBox)
                 && !Broiler.Layout.Engine.FlexGridItemBlockification.IsRowFlexItem(childBox))
             {
                 // Asked before the reparent, while the image is still the flex container's own
@@ -2028,70 +2053,46 @@ internal sealed class LayoutTreeBuilder
     /// <summary>The height of a <c>&lt;br&gt;</c> that makes an empty line. Layout makes a line's height of it.</summary>
     internal const string EmptyLineHeight = ".95em";
 
-    private static void CorrectLineBreaksBlocks(CssBox box, ref bool followingBlock)
+    /// <summary>
+    /// Makes blocks of line breaks, which part the lines around them. One with nothing before it on its line makes an empty line,
+    /// and gets the height of one.
+    /// </summary>
+    /// <param name="isLineEmpty">Whether nothing is on the line that the box begins on, and then on the one it ends on.</param>
+    private static void CorrectLineBreaksBlocks(CssBox box, ref bool isLineEmpty)
     {
-        followingBlock = followingBlock || box.IsBlock;
-
-        // The <br> scan below recomputes followingBlock from the siblings that
-        // precede each <br>, but a <br> at index 0 has no preceding sibling, so
-        // it must fall back to this box's content-start context — a <br> at the
-        // very start of a block generates a full empty line. Capture that value
-        // now, before the recursive child walk mutates followingBlock to the
-        // trailing-content state (which otherwise leaks in and suppresses the
-        // empty line of a *leading* <br>, collapsing consecutive <br><br> to a
-        // single line advance).
-        bool entryFollowingBlock = followingBlock;
-
-        foreach (var childBox in box.Boxes)
+        for (int i = 0; i < box.Boxes.Count; i++)
         {
-            // CSS2.1 §9.6: Out-of-flow positioned elements do not participate
-            // in the in-flow block/inline sequence that governs <br> heights.
-            // Process their subtrees with an isolated state so a block-level
-            // absolutely-positioned element does not make a following <br>
-            // generate a spurious empty line.
-            if (childBox.Position is CssConstants.Absolute or CssConstants.Fixed)
-            {
-                bool isolated = false;
-                CorrectLineBreaksBlocks(childBox, ref isolated);
+            var childBox = box.Boxes[i];
+            if (childBox.Display == CssConstants.None)
                 continue;
-            }
 
-            CorrectLineBreaksBlocks(childBox, ref followingBlock);
-            // CSS2.1 §9.2.1/§10.8: An atomic inline-level box (inline-block,
-            // inline-flex, inline-grid) is *inline* content even though it
-            // carries no text words — it sits on the current line, so a
-            // following <br> merely ends that line rather than producing a
-            // spurious empty line.  Treat it like text (clears followingBlock)
-            // so it is not mistaken for block-level content below.
-            followingBlock = !IsAtomicInlineLevel(childBox)
-                && childBox.Words.Count == 0
-                && (followingBlock || childBox.IsBlock);
-        }
-
-        // Measured again from the block's content-start context, since the value the child walk
-        // left behind misclassifies a leading <br>. One pass settles every <br>: all that precedes
-        // it, earlier <br>s included, is final by the time the pass reaches it.
-        followingBlock = entryFollowingBlock;
-        foreach (var childBox in box.Boxes)
-        {
             if (childBox.IsBrElement)
             {
                 childBox.Display = CssConstants.Block;
-                if (followingBlock)
+                if (isLineEmpty)
                     childBox.Height = EmptyLineHeight; // TODO:a check the height to min-height when it is supported
+                isLineEmpty = true;
+                continue;
             }
 
-            if (childBox.Position is CssConstants.Absolute or CssConstants.Fixed)
+            // A float or a positioned box is on none of the lines around it (CSS2.1 §9.5, §9.6). What is on one whole, as an
+            // inline block is, or below it, as a block is, has lines of its own like them.
+            bool isOutOfFlow = childBox.Float != CssConstants.None || childBox.Position is CssConstants.Absolute or CssConstants.Fixed;
+            bool isOnLineWhole = childBox.Words.Count > 0 || IsAtomicInlineLevel(childBox);
+            if (isOutOfFlow || isOnLineWhole || !childBox.IsInline)
             {
-                // Out-of-flow: transparent to the in-flow block/inline run.
+                bool isOwnLineEmpty = true;
+                CorrectLineBreaksBlocks(childBox, ref isOwnLineEmpty);
+                if (!isOutOfFlow)
+                    isLineEmpty = !isOnLineWhole;
+
+                // After a line break that white-space keeps, the line that the float is on is a new one.
+                else if (childBox.Float != CssConstants.None && i > 0 && InlineRuns.EndsInLine(box.Boxes[i - 1]) == false)
+                    isLineEmpty = true;
             }
-            else if (childBox.Words.Count > 0 || IsAtomicInlineLevel(childBox))
+            else
             {
-                followingBlock = false;
-            }
-            else if (childBox.IsBlock)
-            {
-                followingBlock = true;
+                CorrectLineBreaksBlocks(childBox, ref isLineEmpty);
             }
         }
     }
@@ -2191,32 +2192,7 @@ internal sealed class LayoutTreeBuilder
                 or CssConstants.InlineBlock)
             && ContainsVariantBoxes(box))
         {
-            // The corrected children are collected in a list of their own. A box that changes its
-            // parent is searched for in the list it leaves, which was quadratic for a long list of
-            // siblings; here that list is empty by then.
-            var children = box.Boxes.ToArray();
-            var corrected = new List<CssBox>(children.Length);
-            CssBox? wrapper = null;
-            foreach (var childBox in children)
-            {
-                if (!childBox.IsInline)
-                {
-                    corrected.Add(childBox);
-                    wrapper = null;
-                    continue;
-                }
-
-                if (wrapper == null)
-                {
-                    corrected.Add(wrapper = CssBoxHelper.CreateBlock(box, baseUrl));
-                    box.Boxes.Clear();
-                }
-
-                childBox.ParentBox = wrapper;
-            }
-
-            box.Boxes.Clear();
-            box.Boxes.AddRange(corrected);
+            InlineRuns.Wrap(box, baseUrl);
         }
 
         if (!LayoutBoxUtils.ContainsInlinesOnly(box))
@@ -2251,7 +2227,7 @@ internal sealed class LayoutTreeBuilder
         }
     }
 
-    private static bool ContainsVariantBoxes(CssBox box)
+    internal static bool ContainsVariantBoxes(CssBox box)
     {
         bool hasBlock = false;
         bool hasInline = false;
