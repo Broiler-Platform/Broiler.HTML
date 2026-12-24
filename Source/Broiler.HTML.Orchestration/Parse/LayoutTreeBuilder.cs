@@ -2411,7 +2411,80 @@ internal sealed class LayoutTreeBuilder
         // where it hides what reaches out of it.
         if (box.ParentBox is { Display: "grid" or "inline-grid" } grid && SelfAlignment(box, grid) is null)
             box.JustifySelf = "start";
+
+        LeaveOutPercentagesOfNothing(box);
     }
+
+    /// <summary>
+    /// In a block whose own height is a percentage of nothing, the percentages in the heights of an <c>&lt;svg&gt;</c> are <c>auto</c>
+    /// and no limits (CSS 2.1 §10.5, §10.7). This says so to the layout engine.
+    /// </summary>
+    /// <remarks>
+    /// Broiler.Layout 0.1.0-preview.28 takes them of the height that the block has so far, or had in the last layout. That goes by the
+    /// <c>&lt;svg&gt;</c> itself: beside a drawing that fills the block, it was thousands of pixels high, and more each time the page was
+    /// laid out. With a later version this can go, which also finds a height for such a block in an item that a row stretches.
+    /// </remarks>
+    private static void LeaveOutPercentagesOfNothing(CssBox box)
+    {
+        if (box.Position is CssConstants.Absolute or CssConstants.Fixed || !IsPercentageOfNothing(BlockAround(box)))
+            return;
+
+        if (box.Height.Contains('%'))
+        {
+            box.Height = CssConstants.Auto;
+
+            // A percentage is not the `auto` of an item that a row stretches.
+            if (box.ParentBox is { } row && row.IsRowFlexContainer()
+                && (box.AlignSelf is null or "" or CssConstants.Auto ? row.AlignItems : box.AlignSelf) is null or "" or "normal" or "stretch")
+            {
+                box.AlignSelf = "flex-start";
+            }
+        }
+
+        if (box.MinHeight.Contains('%'))
+            box.MinHeight = "0";
+        if (box.MaxHeight.Contains('%'))
+            box.MaxHeight = CssConstants.None;
+    }
+
+    /// <summary>
+    /// Whether the height of a block is a percentage, and no block around it has a height that this could refer to, so that it is as
+    /// high as its content. Not where layout finds a height by a ratio, or by the distances to the top and the bottom.
+    /// </summary>
+    private static bool IsPercentageOfNothing(CssBox block)
+    {
+        if (!block.Height.Contains('%'))
+            return false;
+
+        for (; block.Height.Contains('%'); block = BlockAround(block))
+        {
+            // What a positioned box refers to has a height, and so has the window.
+            if (block.Position is CssConstants.Absolute or CssConstants.Fixed || BlockAround(block).ParentBox is null)
+                return false;
+        }
+
+        return (IsAutoLength(block.Height) || CssBox.IsIntrinsicSizingHeightKeyword(block.Height)) && IsAutoLength(block.AspectRatio)
+            && (block.Position is not (CssConstants.Absolute or CssConstants.Fixed) || IsAutoLength(block.Top) || IsAutoLength(block.Bottom));
+    }
+
+    /// <summary>
+    /// The containing block of a box in the flow. Each item of a flex container or a grid is one, but at this time it may still have
+    /// the <c>display: inline</c> of a link.
+    /// </summary>
+    private static CssBox BlockAround(CssBox box)
+    {
+        var block = box.ContainingBlock;
+
+        for (var parent = box.ParentBox; parent != null && parent != block; parent = parent.ParentBox)
+        {
+            if (IsItem(parent))
+                return parent;
+        }
+
+        return block;
+    }
+
+    private static bool IsItem(CssBox box) => box.ParentBox is { Display: "flex" or "inline-flex" or "grid" or "inline-grid" };
 
     /// <summary>
     /// Whether the container of an <c>&lt;svg&gt;</c> without a width stretches it, and <c>100%</c> is the width that this gives it.

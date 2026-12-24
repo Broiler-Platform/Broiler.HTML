@@ -69,6 +69,49 @@ public sealed class SvgWidthTests
         }
     }
 
+    /// <summary>
+    /// Nor is a percentage of a block whose own height is a percentage of nothing. And the size stays the same each time the page is
+    /// laid out, as it is when the window gets another size.
+    /// </summary>
+    /// <remarks>
+    /// Broiler.Layout 0.1.0-preview.28 takes such a percentage of the height that the block has so far, or had in the last layout.
+    /// Beside a drawing that fills the block, the <c>&lt;svg&gt;</c> was thousands of pixels high, and more each time.
+    /// </remarks>
+    [Theory]
+    [InlineData("<div style='height:100%'>SVG<br>text</div>", "height:100%", "0,0 48x24")]
+    [InlineData("<div style='height:100%'>SVG text</div>", "float:left;height:100%", "0,0 48x24")]
+    [InlineData("<div style='height:100%'>SVG<svg viewBox='0 0 18 49'></svg></div>", "float:left;height:100%", "0,0 48x24")]
+    [InlineData("<div style='height:50%'><div style='height:50%'>SVG<br>text</div></div>", "height:50%", "0,0 48x24")]
+    [InlineData("<div style='display:inline-block;height:100%'><svg viewBox='0 0 16 32' style='height:50%;display:block'></svg>SVG</div>", "height:100%", "0,96 48x24")]
+    [InlineData("<div style='display:inline-block;height:100%'>SVG</div>", "display:block;height:50%", "0,0 48x24")]
+    [InlineData("<div style='display:flex'><a style='height:100%'>SVG</a><i style='height:90px'></i></div>", "height:100%", "0,0 48x24")]
+
+    // As an item, it is not stretched by a row, but by a column.
+    [InlineData("<div style='display:flex;height:100%'>SVG<i style='height:90px'></i></div>", "height:100%", "0,0 48x24")]
+    [InlineData("<div style='display:flex;height:100%;flex-direction:column'>SVG</div>", "height:100%;margin:0 6px", "6,0 288x144")]
+    [InlineData("<div style='display:grid;height:100%'>SVG</div>", "height:100%", "0,0 48x24")]
+
+    // Within limits, which are none if they are such percentages.
+    [InlineData("<div style='height:100%'>SVG<br>text</div>", "height:100%;min-height:36px", "0,0 72x36")]
+    [InlineData("<div style='height:100%'>SVG<br>text</div>", "height:100%;max-width:30px", "0,0 30x15")]
+    [InlineData("<div style='height:100%'>SVG<br>text</div>", "height:2em;max-height:50%", "0,0 64x32")]
+    [InlineData("<div style='height:100%'>SVG<br>text</div>", "height:2em;min-height:100%", "0,0 64x32")]
+
+    // Of a height that is given, it is that.
+    [InlineData("<div style='height:60px'><div style='display:inline-block;height:100%'>SVG</div></div>", "height:100%", "0,0 120x60")]
+    [InlineData("<div style='height:60px'><div style='display:inline-block;height:50%'>SVG</div></div>", "height:100%", "0,0 60x30")]
+    public void It_Stays_The_Same_In_A_Percentage(string page, string style, string place)
+    {
+        string svg = $"<svg id='svg' height='24' viewBox='0 0 48 24' style='vertical-align:top;{style}'></svg>";
+        using var laidOut = FieldPage.Of($"<div id='room' style='width:300px'>{page.Replace("SVG", svg)}</div>");
+
+        for (int times = 1; times <= 4; times++)
+        {
+            Assert.Equal((times, place), (times, Place(laidOut, "svg")));
+            laidOut.Container.PerformLayout();
+        }
+    }
+
     /// <summary>What comes after it stands beside it, and the drawing fills it.</summary>
     [Fact]
     public void The_Next_Box_Is_Beside_It()
@@ -100,7 +143,7 @@ public sealed class SvgWidthTests
     [InlineData("display:grid", "height:2em", "0,0 64x32")]
     [InlineData("display:grid", "height:2em;justify-self:end", "236,0 64x32")]
     [InlineData("display:grid;justify-items:center", "height:2em", "118,0 64x32")]
-    [InlineData("display:grid;justify-items:center;align-items:center;height:60px", "height:50%", "120,15 60x30")]
+    [InlineData("display:grid;justify-items:center;height:60px", "height:100%", "90,0 120x60")]
     [InlineData("display:grid;justify-items:stretch", "height:2em", "0,0 300x32")]
     [InlineData("display:grid", "height:2em;justify-self:stretch", "0,0 300x32")]
     [InlineData("display:inline-grid", "height:2em", "0,0 64x32")]
