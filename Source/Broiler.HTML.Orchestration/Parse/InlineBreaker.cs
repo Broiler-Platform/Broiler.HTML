@@ -73,8 +73,9 @@ internal sealed class InlineBreaker
             if (hasLines && (IsMixed(box) || IsMeasuredInParts(box) || HasFloatBehindText(box)))
                 Break(box, baseUrl);
 
-            // An inline block is as high as the floats in it (§10.6.7), but layout only sees those that are its children. This is below all of them.
-            if (box.Display == CssConstants.InlineBlock && !LayoutBoxUtils.LaysOutOnLines(box) && box.Boxes.Exists(HoldsFloats))
+            // Both are as high as the floats in them (§10.6.7), but layout only sees those that are their children. This is below all of them.
+            bool isInlineBlock = box.Display == CssConstants.InlineBlock, isInColumn = box.ParentBox is { Display: "flex" or "inline-flex", FlexDirection: "column" or "column-reverse" };
+            if ((isInlineBlock || isInColumn) && !LayoutBoxUtils.LaysOutOnLines(box) && box.Boxes.Exists(HoldsFloats))
                 CssBoxHelper.CreateBlock(box, baseUrl).Clear = "both";
         }
         catch (Exception ex)

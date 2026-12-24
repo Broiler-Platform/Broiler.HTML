@@ -113,6 +113,22 @@ public sealed class ShrunkBoxTests
         }
     }
 
+    /// <summary>An item in a column of a flex box is as high as the floats in it, wherever those are.</summary>
+    [Theory]
+    [InlineData("#*", 10)]
+    [InlineData("#*#", 10)]
+    [InlineData("#<div>*</div>#", 10)]
+    [InlineData("*#", 0)]
+    public void A_Column_Item_Is_As_High_As_The_Floats_In_It(string content, int top)
+    {
+        string inside = content.Replace("#", "<div style=\"width:60px;height:10px\"></div>").Replace("*", "<i style=\"float:left;width:12px;height:30px;background:teal\"></i>");
+        foreach (string column in (string[])["display:flex;flex-direction:column;align-items:start", "display:inline-flex;vertical-align:top;flex-direction:column-reverse;align-items:center"])
+        {
+            foreach (string display in (string[])["block", "inline-block"])
+                AssertShows($"<div style=\"{column}\"><div style=\"display:{display};background:#fd6\">{inside}</div></div>", $"0 0 60 {top + 30} #fd6, 0 {top} 12 30 teal");
+        }
+    }
+
     /// <summary>Inline blocks next to each other have room, too, and are as far down in the box as they are to be.</summary>
     [Theory]
     [InlineData("float:left")]
