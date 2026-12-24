@@ -70,6 +70,15 @@ public sealed class GridContentTests
         ["a picture as wide as an automatic column"] = (Grid("grid-template-columns:auto 1fr", Picture("width:100%"), Styled("background:red;height:20px")), "0 0 20 10 teal, 20 0 180 20 red, 0 20 200 4 black"),
         ["a picture in a column without a width"] = (Grid("grid-template-columns:0;grid-auto-rows:20px", Picture("width:20px;max-width:100%")), "0 20 200 4 black"),
         ["a picture half as wide as its column"] = (Grid(Two + ";justify-items:center", Picture("width:50%"), Box("30x20", "red")), "25 0 50 25 teal, 135 0 30 20 red, 0 25 200 4 black"),
+        ["a picture half as high as its row"] = (
+            Grid("grid-template-columns:auto 1fr;height:40px;align-items:center", Picture("height:50%"), Styled("background:red;height:10px")), "0 10 40 20 teal, 40 15 160 10 red, 0 40 200 4 black"),
+        ["a picture as high as its row"] = (Grid("grid-template-columns:auto 1fr;height:40px", Picture("height:100%"), Styled("background:red")), "0 0 80 40 teal, 80 0 120 40 red, 0 40 200 4 black"),
+        ["pictures as high as their rows"] = (
+            Grid("grid-auto-flow:column;grid-template-rows:20px 20px;justify-content:start;gap:10px", Picture("height:100%"), Picture("height:100%"), Picture("height:100%")),
+            "0 0 40 20 teal, 0 30 40 20 teal, 50 0 40 20 teal, 0 50 200 4 black"),
+        ["a picture half as high as a card"] = (
+            Grid("grid-template-columns:auto 1fr;height:40px", Styled("background:blue", Picture("display:block;height:50%")), Styled("background:red")),
+            "0 0 40 40 blue, 0 0 40 20 teal, 40 0 160 40 red, 0 40 200 4 black"),
         ["a picture in a card"] = (
             Grid(Two, Styled("background:red", Picture("display:block;width:50%")), Styled("background:lime;height:30px")), "0 0 100 30 red, 0 0 50 25 teal, 100 0 100 30 lime, 0 30 200 4 black"),
         ["a flex box with something empty in it"] = (

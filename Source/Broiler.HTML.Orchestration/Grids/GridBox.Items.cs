@@ -24,6 +24,7 @@ internal sealed partial class GridBox
         Height = height is { } known ? Pixels(known, this) : CssConstants.Auto;
 
         double? given = null;
+        item.AreaHeight = height;
         if (height is { } rows)
         {
             given = item.HeightIn(rows);
@@ -45,6 +46,9 @@ internal sealed partial class GridBox
         Boxes.Clear();
         Boxes.Add(box);
         LayOutAlone(item, area.Width, given, g);
+        if (given is not null && !item.FillsDown)
+            box.Size = new SizeF(box.Size.Width, (float)(item.Picture!.Words[0].Height + item.Picture.ActualMarginTop + item.Picture.ActualMarginBottom));
+
         item.LaidOut = (area.Width, height);
         item.Moved = 0;
         if (given is null)
@@ -112,12 +116,12 @@ internal sealed partial class GridBox
 
         double room = area - item.Margins.Across, frame = item.Frame.Across;
         bool hasLimits = GridItem.IsOfContent(box.MinWidth) || GridItem.IsOfContent(box.MaxWidth);
-        if (item.FillsAcross && !hasLimits && !item.IsField && !item.IsShaped && box.Display != CssConstants.Table && room >= frame)
+        if (item.FillsAcross && !hasLimits && !item.IsField && !item.HasShape && box.Display != CssConstants.Table && room >= frame)
             return null;
 
         if (!item.FillsAcross || hasLimits)
             item.Measure(g);
-        double width = item.FillsAcross ? room : item.SizeByContent(GridItem.IsAuto(item.Width) ? "fit-content" : item.Width, room) ?? room;
+        double width = item.FillsAcross ? room : item.WidthByShape ?? item.SizeByContent(GridItem.IsAuto(item.Width) ? "fit-content" : item.Width, room) ?? room;
         double least = item.SizeByContent(box.MinWidth, room) ?? 0, most = item.SizeByContent(box.MaxWidth, room) ?? double.PositiveInfinity;
         return Math.Max(Math.Max(least, frame), Math.Min(width, most));
     }

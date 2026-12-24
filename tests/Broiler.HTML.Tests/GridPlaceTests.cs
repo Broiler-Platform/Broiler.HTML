@@ -67,4 +67,16 @@ public sealed class GridPlaceTests
     [InlineData(Fields, "20x10 {position:relative;left:10px;top:50%} + {}", "50 0 50 30 lime, 0 60 200 4 black, 10 15 50 30 red")]
     [InlineData(Fields, "{align-self:stretch;height:20px} + {justify-self:stretch;width:20px}", "0 0 50 20 red, 50 0 20 30 lime, 0 60 200 4 black")]
     public void Items_Are_Aligned_In_Their_Areas(string grid, string items, string boxes) => AssertShows(Of(grid, items), boxes);
+
+    /// <summary>An item with a shape keeps that. What its height gives it for a width counts in its column.</summary>
+    [Theory]
+    [InlineData("grid-template-columns:1fr 1fr", "{aspect-ratio:2} + 20x10", "0 0 100 50 red, 100 0 100 50 lime, 0 50 200 4 black")]
+    [InlineData("grid-template-columns:repeat(4,1fr);gap:4px;width:172px", "{aspect-ratio:1} + {aspect-ratio:1} + {aspect-ratio:1} + {aspect-ratio:1} + {aspect-ratio:1}", "0 0 40 40 red, 44 0 40 40 lime, 88 0 40 40 blue, 132 0 40 40 gold, 0 44 40 40 aqua, 0 84 200 4 black")]
+    [InlineData("grid-template-columns:80px 1fr;height:40px", "{aspect-ratio:1} + {aspect-ratio:1;align-self:stretch}", "0 40 200 4 black, 0 0 80 80 red, 80 0 120 120 lime")]
+    [InlineData("grid-template-columns:auto 1fr;grid-template-rows:40px", "{aspect-ratio:2;height:40px} + 30x10", "0 0 80 40 red, 80 0 120 40 lime, 0 40 200 4 black")]
+    [InlineData("grid-template-columns:60px 1fr", "{aspect-ratio:1;width:40px} + 30x50", "0 0 40 40 red, 60 0 140 50 lime, 0 50 200 4 black")]
+    [InlineData("grid-template-columns:60px 1fr", "{aspect-ratio:1;width:40px;align-self:stretch} + 30x60", "0 0 40 60 red, 60 0 140 60 lime, 0 60 200 4 black")]
+    [InlineData("grid-template-columns:auto 1fr;grid-template-rows:40px", "{aspect-ratio:2;align-self:stretch} + 30x10", "0 0 80 40 red, 80 0 120 40 lime, 0 40 200 4 black")]
+    [InlineData("grid-template-columns:auto 1fr;grid-auto-rows:20px", "50x10 {aspect-ratio:1;height:20px} + 10x10 + 50x10 {aspect-ratio:1;height:20px;min-width:0}", "0 0 50 20 red, 50 0 150 20 lime, 0 20 20 20 blue, 0 40 200 4 black")]
+    public void Items_Keep_Their_Shape(string grid, string items, string boxes) => AssertShows(Of(grid, items), boxes);
 }

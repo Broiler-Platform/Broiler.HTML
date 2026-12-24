@@ -119,7 +119,8 @@ internal sealed partial class GridBox : CssBox
         {
             var across = SpaceOf(null, _grid.MinWidth, _grid.MaxWidth, _grid.ColumnGap, Frame.Across);
             var down = SpaceOf(_grid.Height, _grid.MinHeight, _grid.MaxHeight, _grid.RowGap, Frame.Down);
-            var (columns, _) = Arrange(across, down);
+            var (columns, rows) = Arrange(across, down);
+            TakeHeights(rows, down.Gap, g);
             double least = WidthFor(GridPurpose.Narrow);
             Own = new(least, Math.Max(least, WidthFor(GridPurpose.Wide)));
 
@@ -146,13 +147,27 @@ internal sealed partial class GridBox : CssBox
         var across = SpaceOf(width, 0, double.PositiveInfinity, _grid.ColumnGap);
         var down = SpaceDown();
         var (columns, rows) = Arrange(across, down);
-        var columnEdges = EdgesOf(ColumnsFor(columns, across, GridPurpose.Layout, g), across.Gap, width, GridAlignment.Read(_grid.JustifyContent), IsReversed);
-        foreach (var item in _items)
-            LayOut(item, AreaOf(item, 0, item.IsButton ? null : HeightOf(rows, item.Rows, down.Gap)), g);
-        AlignBaselines();
+        TakeHeights(rows, down.Gap, g);
 
-        double[] heights = HeightsFor(rows, down);
-        double tall = down.Size ?? Math.Clamp(SumOf(heights, down.Gap), down.Least, Math.Max(down.Least, down.Most));
+        (double Start, double End)[] columnEdges;
+        double[] heights;
+        double? first = null;
+        for (bool isAgain = false; ; isAgain = true)
+        {
+            columnEdges = EdgesOf(ColumnsFor(columns, across, GridPurpose.Layout, g), across.Gap, width, GridAlignment.Read(_grid.JustifyContent), IsReversed);
+            foreach (var item in _items)
+                LayOut(item, AreaOf(item, 0, item.IsButton ? null : HeightOf(rows, item.Rows, down.Gap)), g);
+            AlignBaselines();
+            heights = HeightsFor(rows, down);
+            first ??= SumOf(heights, down.Gap);
+
+            // What goes by the height of its rows may have another width now. Then the columns have to be found again, but only once (§12.1).
+            if (isAgain || !AreWider(heights, down.Gap, g))
+                break;
+        }
+
+        // What is wider then may be taller, too. In browsers, the grid is not.
+        double tall = down.Size ?? Math.Clamp(first.Value, down.Least, Math.Max(down.Least, down.Most));
         if (down.Size is null && (GridItem.IsPart(_grid.RowGap, _templateRows) || GridItem.IsPart(_autoRows)))
         {
             // Now there is something to have a part of. That does not make the grid taller, and the items keep their places.
@@ -249,13 +264,13 @@ internal sealed partial class GridBox : CssBox
         box.GridAreaWidth = 0;
         double margins = item.Margins.Across, frame = item.Frame.Across;
         var (narrow, wide) = item.Content;
-        double? own = item.IsWidthKnown ? item.BorderBoxOf(LengthOf(item.Width, 0), frame) : item.SizeByContent(item.Width, null);
+        double? own = item.IsWidthKnown ? item.BorderBoxOf(LengthOf(item.Width, 0), frame) : item.WidthByShape ?? item.SizeByContent(item.Width, null);
         if (own is { } given)
             (narrow, wide) = (given, given);
 
         double least = LimitOf(box.MinWidth, 0), most = LimitOf(box.MaxWidth, double.PositiveInfinity);
         (narrow, wide) = (Math.Max(least, Math.Min(narrow, most)), Math.Max(least, Math.Min(wide, most)));
-        double minimum = own is not null ? narrow
+        double minimum = own is not null && item.WidthByShape is null ? narrow
             : item.HasLeastWidth ? Math.Max(least, frame)
             : MinimumIn(columns, item.Columns, narrow, frame, margins, gap);
         return new Need(item.Columns, minimum + margins, narrow + margins, wide + margins);
@@ -334,6 +349,40 @@ internal sealed partial class GridBox : CssBox
 
     /// <summary>How far down the first line in an item is. Without one, an item stands on its end.</summary>
     private static double LineOf(CssBox box) => (CssLayoutEngine.FirstLineBaseline(box) ?? box.ActualBottom) - box.Location.Y;
+
+    /// <summary>Tells the items what is known of their heights before they are laid out. How wide some of them are goes by that.</summary>
+    private void TakeHeights(List<Track> rows, double gap, ILayoutEnvironment g)
+    {
+        foreach (var item in _items)
+        {
+            item.AreaHeight = HeightOf(rows, item.Rows, gap);
+            item.WidthByShape = null;
+            if (item is { HasShape: true, IsHeightKnown: true })
+                item.TakeWidthByShape(item.BorderBoxOf(LengthOf(item.Height, 0), item.Frame.Down), g);
+        }
+    }
+
+    /// <summary>Whether an item with a shape, or with a picture in it that is a part of its height, may be wider now that its rows have one.</summary>
+    private bool AreWider(double[] heights, double gap, ILayoutEnvironment g)
+    {
+        bool isAny = false;
+        foreach (var item in _items)
+        {
+            double height = SumOf(heights.AsSpan(item.Rows.Start, item.Rows.Count), gap);
+            if (item.HasShape && item.WidthByShape is null && !item.IsHeightKnown && !item.IsAlignedByMargins.Down && item.Align.IsStretch
+                && item.TakeWidthByShape(height - item.Margins.Down, g))
+            {
+                isAny = true;
+                if (!item.FillsAcross)
+                    item.LaidOut = null;
+            }
+
+            if (item.AreaHeight is null && item.HoldsPictureOfHeight)
+                (item.AreaHeight, isAny) = (height, true);
+        }
+
+        return isAny;
+    }
 
     /// <summary>The height of the content of the grid, which layout has found if it does not go by what is in it.</summary>
     private TrackSpace SpaceDown()

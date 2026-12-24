@@ -18,7 +18,8 @@ internal sealed class GridItem
     }
 
     private OwnWidth? _content;
-    private bool? _isPart;
+    private double? _measuredFor;
+    private bool? _isPart, _holdsPart;
 
     public GridItem(CssBox box, CssBox grid)
     {
@@ -64,8 +65,14 @@ internal sealed class GridItem
     /// <summary>Whether the style gives it a shape: an <c>aspect-ratio</c>.</summary>
     public bool IsShaped { get; }
 
+    /// <summary>Whether its shape may say how wide it is.</summary>
+    public bool HasShape => IsShaped && IsAuto(Width);
+
     /// <summary>Whether a margin that is <c>auto</c> says where the item goes, sideways and downwards.</summary>
     public (bool Across, bool Down) IsAlignedByMargins { get; }
+
+    /// <summary>The height of the area, or null as long as nobody knows it.</summary>
+    public double? AreaHeight { get; set; }
 
     public GridSpan Columns { get; set; }
 
@@ -76,6 +83,9 @@ internal sealed class GridItem
 
     /// <summary>How tall the item is by itself.</summary>
     public double OwnHeight { get; set; }
+
+    /// <summary>How wide the shape makes the item with the height that it has got from its style or from its rows.</summary>
+    public double? WidthByShape { get; set; }
 
     /// <summary>How much lower the item is so that its text stands on one line with that of others.</summary>
     public double Lowered { get; set; }
@@ -110,13 +120,18 @@ internal sealed class GridItem
         Box.ActualBorderRightWidth + Box.ActualPaddingRight,
         Box.ActualBorderBottomWidth + Box.ActualPaddingBottom);
 
-    /// <summary>Whether the item is as wide as its area by itself. So is the block around a picture.</summary>
-    public bool FillsAcross => IsAuto(Width) && !IsAlignedByMargins.Across && Justify.IsStretch;
+    /// <summary>
+    /// Whether the item is as wide as its area by itself. So is the block around a picture. One with a shape goes by a height that the style asks for.
+    /// </summary>
+    public bool FillsAcross => IsAuto(Width) && !IsAlignedByMargins.Across && Justify.IsStretch && !(WidthByShape is not null && (IsHeightKnown || Align.Name == "stretch"));
 
     public bool FillsDown => IsAuto(Height) && !IsAlignedByMargins.Down && Align.IsStretch && (!IsShaped || Align.Name == "stretch");
 
     /// <summary>Whether the item, or a box in it, has a height or a place that is a part of the height around it.</summary>
-    public bool IsPartDown => _isPart ??= IsPartOfHeight(Box) || Box.Boxes.Exists(HoldsPartOfHeight);
+    public bool IsPartDown => _isPart ??= HoldsPictureOfHeight || IsPartOfHeight(Box) || Box.Boxes.Exists(HoldsPartOfHeight);
+
+    /// <summary>Whether a picture is in the item, or is it, whose height is a part of that of the area. That says how wide it is.</summary>
+    public bool HoldsPictureOfHeight => _holdsPart ??= HoldsPicture(Box);
 
     /// <summary>How wide the item is if its content breaks wherever it can, and if it does not have to.</summary>
     public OwnWidth Content
@@ -130,20 +145,25 @@ internal sealed class GridItem
         }
     }
 
-    /// <summary>Measures how wide the content is, if nobody has yet.</summary>
+    /// <summary>Measures how wide the content is, if nobody has yet in an area of this height.</summary>
     public void Measure(ILayoutEnvironment g)
     {
-        if (_content is not null)
+        if (_content is not null && (_measuredFor == AreaHeight || !HoldsPictureOfHeight))
             return;
 
-        // Nobody knows yet what a percentage is a part of.
+        // Nobody knows yet what a width in percent is a part of.
         double? area = Box.GridAreaWidth;
+        string height = Box.SpecifiedHeight;
         Box.GridAreaWidth = 0;
+        if (HoldsPictureOfHeight && AreaHeight is { } rows && HeightIn(rows) is { } own)
+            Box.Height = GridBox.Pixels(InStyle(own, Frame.Down), Box);
+
         MeasureWords(Box);
         double frame = Frame.Across;
         var width = OwnWidth.OfContent(Box);
         _content = new(Math.Max(0, width.Narrow - frame), Math.Max(0, width.Wide - frame));
-        Box.GridAreaWidth = area;
+        _measuredFor = AreaHeight;
+        (Box.GridAreaWidth, Box.Height) = (area, height);
 
         void MeasureWords(CssBox part)
         {
@@ -163,10 +183,13 @@ internal sealed class GridItem
         }
     }
 
-    /// <summary>How high the item is in an area of that height, from border to border, or null if it has its own height.</summary>
+    /// <summary>
+    /// How high the item is in an area of that height, from border to border, or null if it has its own height. The block around a picture is as
+    /// high as the area if the picture is a part of that.
+    /// </summary>
     public double? HeightIn(double area)
     {
-        if (!FillsDown)
+        if (!FillsDown && (Picture is null || !HoldsPictureOfHeight))
             return null;
 
         double frame = Frame.Down;
@@ -183,6 +206,18 @@ internal sealed class GridItem
         : size.Contains("max-content", StringComparison.OrdinalIgnoreCase) ? Content.Wide
         : room is { } width ? Math.Min(Content.Wide, Math.Max(Content.Narrow, width)) : null;
 
+    /// <summary>Has the item be as wide as its shape says, but not less wide than it can be.</summary>
+    /// <returns>Whether that is possible.</returns>
+    public bool TakeWidthByShape(double height, ILayoutEnvironment g)
+    {
+        if (!Box.TryResolveAspectRatioInlineWidth(height, out double width))
+            return false;
+
+        Measure(g);
+        WidthByShape = HasLeastWidth ? width : Math.Max(width, Content.Narrow);
+        return true;
+    }
+
     /// <summary>A size from border to border.</summary>
     public double BorderBoxOf(double size, double frame) => IsBorderBox ? Math.Max(size, frame) : size + frame;
 
@@ -198,6 +233,10 @@ internal sealed class GridItem
 
     /// <summary>Whether one of these sizes is a part of another one.</summary>
     public static bool IsPart(string? size, string? other = null) => size?.Contains('%') == true || other?.Contains('%') == true;
+
+    private static bool HoldsPicture(CssBox box) => box.Boxes.Exists(static child => child is CssBoxImage
+        ? IsPart(child.SpecifiedHeight, child.SpecifiedMinHeight) || IsPart(child.SpecifiedMaxHeight)
+        : (child.HtmlTag is null || child.IsInline || IsPart(child.Height)) && HoldsPicture(child));
 
     private static bool IsPartOfHeight(CssBox box) => IsPart(box.Height, box.MinHeight) || IsPart(box.MaxHeight) || (box.Position == CssConstants.Relative && IsPart(box.Top, box.Bottom));
 
