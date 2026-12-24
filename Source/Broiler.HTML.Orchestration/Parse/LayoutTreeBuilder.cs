@@ -192,6 +192,9 @@ internal sealed class LayoutTreeBuilder
             CorrectInlineBoxesParent(root, baseUrl);
         }
 
+        // Last, as the cascade makes boxes for pictures as well.
+        PictureLayoutEnvironment.GiveToPictures(root, htmlContainer);
+
         return root;
     }
 
