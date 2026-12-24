@@ -254,7 +254,7 @@ internal static partial class BackgroundSyntax
     /// <summary>
     /// The words of a layer, or none if there is a variable among them. A function is one with all that is in it, and so is a slash.
     /// </summary>
-    private static List<string> WordsOf(string text)
+    internal static List<string> WordsOf(string text)
     {
         var words = new List<string>();
         for (int start = 0, end; start < text.Length; start = end)
@@ -295,7 +295,7 @@ internal static partial class BackgroundSyntax
     /// <summary>Whether a box is one that an image can be clipped to, and not placed in.</summary>
     private static bool IsShape(string box) => box is "text" or "border-area";
 
-    private static bool IsLength(string word) => Length().IsMatch(word);
+    internal static bool IsLength(string word) => Length().IsMatch(word);
 
     private static bool IsImage(string word) => FunctionOf(word) is { } function ? ImageFunctions.Contains(function) : word == "none";
 

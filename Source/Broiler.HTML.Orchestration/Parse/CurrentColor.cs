@@ -43,20 +43,26 @@ internal static partial class CurrentColor
         ["border-inline"] = ["border-left", "border-right"],
     };
 
+    /// <summary>What can stand in them but for lengths and a colour.</summary>
+    private static readonly HashSet<string> WidthsAndStyles =
+        ["thin", "medium", "thick", "none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset", "auto"];
+
     private static readonly HashSet<string> Resets = new(["initial", "unset", "revert", "revert-layer"], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Names the keyword in a declaration that gives borders or an outline no colour. The style engine would take black, or the
-    /// colour of another rule. It takes the first colour in a shorthand, so the keyword does not matter after another one. If there
-    /// is a variable, that is mostly the colour. Later versions of the engine turn down a shorthand that has two then.
+    /// colour of another rule. If there is a variable, that is mostly the colour. Later versions of the engine turn down a shorthand that has two.
     /// </summary>
     public static CssDeclaration[]? NameIn(CssDeclaration declaration)
     {
         string name = declaration.Name, value = declaration.Value.Text;
         bool isReset = Resets.Contains(value), isInherited = value.Equals("inherit", StringComparison.OrdinalIgnoreCase);
-        bool isComplete = isInherited || BackgroundSyntax.HasVariable(value);
+        bool isComplete = !isReset && (isInherited || BackgroundSyntax.HasVariable(value) || HasColor(value));
         if (Shorthands.TryGetValue(name, out string[]? names))
         {
+            if (isComplete && names is [_])
+                return null;
+
             return [.. names.SelectMany<string, CssDeclaration>(name =>
                 isReset ? [With(name, value), With(name + "-color", Keyword)] : [With(name, isComplete ? value : $"{value} {Keyword}")])];
         }
@@ -66,6 +72,10 @@ internal static partial class CurrentColor
 
         CssDeclaration With(string name, string value) => new(name, new CssValue(value), declaration.Important);
     }
+
+    /// <summary>Whether a shorthand has something that is neither a width nor a style.</summary>
+    private static bool HasColor(string value) =>
+        BackgroundSyntax.WordsOf(value).Exists(static word => !WidthsAndStyles.Contains(word) && !BackgroundSyntax.IsLength(word));
 
     /// <summary>Gives a box the borders that it has before its style is applied, unless it has some from the table that it is in.</summary>
     public static void SetInitialBorders(CssBox box)

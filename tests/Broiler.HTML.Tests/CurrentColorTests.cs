@@ -61,7 +61,21 @@ public sealed class CurrentColorTests
     [InlineData("border:1px solid var(--c)")]
     [InlineData("border-top:var(--w) solid var(--c,red)")]
     [InlineData("outline:1px solid var(--c)")]
-    public void A_Border_With_A_Variable_Stays_As_It_Is(string style) => Assert.Equal(style, DeclarationRewriter.Rewrite(style));
+    [InlineData("border:2px solid #26a")]
+    [InlineData("border:RED THIN DOTTED")]
+    [InlineData("border-left:calc(1px + .1em) solid rgb(0 0 0 / 50%)")]
+    [InlineData("border-top:0 none currentColor")]
+    [InlineData("outline:auto 5px color-mix(in srgb, red, blue)")]
+    [InlineData("border:inherit")]
+    public void A_Border_With_A_Variable_Or_A_Colour_Stays_As_It_Is(string style) => Assert.Same(style, DeclarationRewriter.Rewrite(style));
+
+    [Theory]
+    [InlineData("border:2px solid", "border:2px solid currentcolor")]
+    [InlineData("border-right:Thick Double", "border-right:Thick Double currentcolor")]
+    [InlineData("outline:auto", "outline:auto currentcolor")]
+    [InlineData("border-block:1px solid red", "border-top:1px solid red;border-bottom:1px solid red")]
+    [InlineData("border-inline:1px solid", "border-left:1px solid currentcolor;border-right:1px solid currentcolor")]
+    public void One_Without_Gets_The_Keyword(string style, string written) => Assert.Equal(written, DeclarationRewriter.Rewrite(style));
 
     /// <summary>Where it comes from: rules that win or lose, the parent, or the box itself.</summary>
     [Theory]
