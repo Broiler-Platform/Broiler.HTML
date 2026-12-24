@@ -78,9 +78,9 @@ internal static class CssDefaults
         select           { padding: 1px 0; }
         input[type=""hidden""] { display: none; border: none; padding: 0; }
         input[type=""checkbox""],
-        input[type=""radio""] { min-width: 13px; width: 13px; height: 13px;
+        input[type=""radio""] { width: 13px; height: 13px;
                           padding: 0; box-sizing: border-box; }
-        /* 13px square with the border, and the margins Chromium and Firefox give the two. */
+        /* The margins Chromium and Firefox give the two. How they look is up to FieldToggle, unless the page draws them. */
         input[type=""radio""]    { margin: 3px 3px 0 5px; }
         input[type=""checkbox""] { margin: 3px 3px 3px 4px; }
         input[type=""range""] { padding: 0; border: none; }
@@ -118,7 +118,9 @@ internal static class CssDefaults
         small, sub, sup { font-size: .83em }
         sub             { vertical-align: sub }
         sup             { vertical-align: super }
-        table           { border-spacing: 2px; }
+        /* HTML §15.3.8 (Tables): the width of a <table> is that of its border box, unlike that of another box
+           with display: table. */
+        table           { box-sizing: border-box; border-spacing: 2px; }
         thead, tbody,
         tfoot, tr       { vertical-align: middle }
         td, th          { vertical-align: inherit; padding: 1px }
@@ -138,8 +140,12 @@ internal static class CssDefaults
         /*br:before       { content: ""\A"" }*/
         br:before       { content: """" }
         :before, :after { white-space: pre-line }
-        center          { text-align: center }
-        :link, :visited { text-decoration: underline }
+        /* This centres the blocks in it, too: tables, for example. */
+        center          { text-align: -webkit-center }
+        hr              { margin-left: auto; margin-right: auto }
+        /* An <a> is a link only with an href. Without one it is the target of a link, or nothing yet,
+           and text like any other. */
+        :link, :visited { color: #0055BB; text-decoration: underline }
         :focus-visible  { outline: thin dotted invert }
 
         /* Begin bidirectionality settings (do not change) */
@@ -159,7 +165,6 @@ internal static class CssDefaults
         }
 
         /* Not in the specification but necessary */
-        a               { color: #0055BB; text-decoration:underline }
         /* NOTE: no blanket `table`/`td`/`th` { border-color } UA rule. Such a
            rule is a *longhand* that the post-cascade `border`-shorthand expansion
            cannot override, so an author `table{border:1px solid green}` (or

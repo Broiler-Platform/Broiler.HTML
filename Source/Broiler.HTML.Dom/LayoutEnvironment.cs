@@ -23,8 +23,9 @@ namespace Broiler.HTML.Dom;
 /// (so it is available before the first layout pass, e.g. for pre-layout font/colour
 /// resolution). The graphics surface changes per layout pass and is supplied via
 /// <see cref="SetGraphics"/>; only the text-measurement members require it.
+/// Pictures have an environment of their own (<see cref="PictureLayoutEnvironment"/>).
 /// </remarks>
-internal sealed class HtmlLayoutEnvironment(IHtmlContainerInt container) : ILayoutEnvironment
+internal class HtmlLayoutEnvironment(IHtmlContainerInt container) : ILayoutEnvironment
 {
     private BGraphics? _graphics;
 
@@ -40,12 +41,13 @@ internal sealed class HtmlLayoutEnvironment(IHtmlContainerInt container) : ILayo
     private const double WithoutRoom = 0.001;
 
     /// <summary>How wide pictures that have a shape and no size can be where they are, as soon as that is known.</summary>
-    public Dictionary<object, double> RoomFor { get; } = new(ReferenceEqualityComparer.Instance);
+    public virtual Dictionary<object, double> RoomFor { get; } = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>Sets the graphics surface for the current layout pass (used by text measurement).</summary>
     public void SetGraphics(BGraphics graphics) => _graphics = graphics;
 
-    private BGraphics Graphics => _graphics ?? throw new InvalidOperationException("No graphics surface has been set for the current layout pass.");
+    /// <summary>The graphics surface of the current layout pass.</summary>
+    internal virtual BGraphics Graphics => _graphics ?? throw new InvalidOperationException("No graphics surface has been set for the current layout pass.");
 
     public ILayoutFont GetFont(string family, double size, LayoutFontStyle style, string? fontFeatures = null)
         => container.GetFont(family, size, (FontStyle)(int)style, fontFeatures);
@@ -81,11 +83,11 @@ internal sealed class HtmlLayoutEnvironment(IHtmlContainerInt container) : ILayo
 
     public void RequestRefresh(bool relayout) => container.RequestRefresh(relayout);
 
-    public SizeF ViewportSize => container.ViewportSize;
+    public virtual SizeF ViewportSize => container.ViewportSize;
 
     public PointF RootLocation => container.RootLocation;
 
-    public SizeF ActualSize
+    public virtual SizeF ActualSize
     {
         get => container.ActualSize;
         set => container.ActualSize = value;
@@ -98,7 +100,7 @@ internal sealed class HtmlLayoutEnvironment(IHtmlContainerInt container) : ILayo
     /// <summary>
     /// Whether something is laid out whose place on the page is not known yet, so that nobody can say where a printed page ends in it.
     /// </summary>
-    public bool IsWithoutPages { get; set; }
+    public virtual bool IsWithoutPages { get; set; }
 
     /// <summary>Whether the document is laid out on pages that end.</summary>
     public bool HasPages => PageSize.Height is > 0 and < ContinuousPageHeight;

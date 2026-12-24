@@ -118,6 +118,10 @@ public sealed class PlacedPictureSizeTests
     /// <summary>A page that is as high as its content ends where the picture does in the end.</summary>
     [Theory]
     [InlineData("a block", "left:0;top:0;width:100%", 130)]
+    [InlineData("a block", "inset:0;width:100%;height:100%", 50)]
+    [InlineData("a grid", "inset:0;width:100%;height:100%", 90)]
+    [InlineData("a float", "left:0;top:0;height:100%", 50)]
+    [InlineData("a block", "inset:0;margin:auto;height:40px", 60)]
     [InlineData("a column", "left:0;top:0;width:100%", 130)]
     [InlineData("a column", "inset:0;width:100%;height:100%", 50)]
     [InlineData("a grid", "left:0;top:0;width:100%", 130)]

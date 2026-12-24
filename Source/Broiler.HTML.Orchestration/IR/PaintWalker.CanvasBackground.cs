@@ -245,8 +245,12 @@ internal static partial class PaintWalker
         // color-scheme governing the canvas is the document root element's
         // (html). `root` may be the html fragment itself or a synthetic parent.
         var html = FindFragmentByTag(root, "html") ?? FindFirstBlockChild(root) ?? root;
+        return UsesDarkColorScheme(html.Style.ColorScheme);
+    }
 
-        var scheme = html.Style.ColorScheme;
+    /// <summary>Whether a <c>color-scheme</c> comes to a dark one (<see cref="RootUsesDarkColorScheme"/>).</summary>
+    private static bool UsesDarkColorScheme(string? scheme)
+    {
         if (string.IsNullOrWhiteSpace(scheme))
             return false;
 
