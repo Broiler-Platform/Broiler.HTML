@@ -97,6 +97,24 @@ public sealed class PlacedPictureSizeTests
         AssertShows(
             $"<div style=\"position:relative;display:grid;grid-template:30px 50px/40px 1fr\">{Picture($"position:absolute;grid-area:2/2;{style}")}{Line}</div>", $"{box} #36c");
 
+    /// <summary>Its sides are the same if the lines of the page run down. The one that its lines would run along is its height then.</summary>
+    [Theory]
+    [InlineData("<div style=\"width:160px\">*</div>", "", "0 0 60 30")]
+    [InlineData("<div style=\"width:160px\">*</div>", "width:40px", "0 0 40 20")]
+    [InlineData("<div style=\"width:160px\">*</div>", "height:20px", "0 0 40 20")]
+    [InlineData("<div style=\"width:160px\">*</div>", "inline-size:20px", "0 0 40 20")]
+    [InlineData("<div style=\"width:160px\">*</div>", "block-size:40px", "0 0 40 20")]
+    [InlineData("<div style=\"width:160px\">*</div>", "max-inline-size:10px", "0 0 20 10")]
+    [InlineData("<div style=\"width:160px\">*</div>", "min-block-size:80px", "0 0 80 40")]
+    [InlineData("<div style=\"width:160px\">*</div>", "display:block;width:50%", "0 0 80 40")]
+    [InlineData("<div style=\"width:160px\">*</div>", "float:right;width:40px", "120 0 40 20")]
+    [InlineData("<div style=\"display:flex;align-items:start\">*</div>", "width:40px", "0 0 40 20")]
+    [InlineData("<div style=\"position:relative;width:160px;height:80px\">*</div>", "position:absolute;left:0;top:0;width:100%", "0 0 160 80")]
+    [InlineData("<div style=\"position:relative;width:160px;height:80px\">*</div>", "position:absolute;right:0;bottom:0;height:50%", "80 40 80 40")]
+    [InlineData("<div style=\"position:relative;width:160px;height:80px;writing-mode:vertical-rl\">*</div>", "position:absolute;left:0;top:0;inline-size:40px", "0 0 80 40")]
+    public void It_Is_Not_Turned(string page, string style, string box) =>
+        AssertShows(page.Replace("*", Picture($"writing-mode:vertical-rl;vertical-align:top;{style}")), $"{box} #36c");
+
     /// <summary>A page that is as high as its content ends where the picture does in the end.</summary>
     [Theory]
     [InlineData("a block", "left:0;top:0;width:100%", 130)]

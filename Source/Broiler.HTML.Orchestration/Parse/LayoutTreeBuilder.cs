@@ -175,6 +175,7 @@ internal sealed class LayoutTreeBuilder
             CorrectIframeBoxes(root);
             CorrectVideoBoxes(root);
             CorrectCanvasBoxes(root);
+            CorrectVerticalPictures(root);
             CorrectProgressBoxes(root, baseUrl);
             CorrectSelectMultipleBoxes(root, baseUrl);
 
@@ -1478,6 +1479,26 @@ internal sealed class LayoutTreeBuilder
 
         foreach (var child in box.Boxes)
             CorrectCanvasBoxes(child);
+    }
+
+    /// <summary>
+    /// Takes the vertical lines from pictures. There are none in them, but layout would turn such a box when it is through with it, and
+    /// then the width that the page gives it is its height. What stands in vertical text is turned with that.
+    /// </summary>
+    private static void CorrectVerticalPictures(CssBox box)
+    {
+        foreach (var child in box.Boxes)
+        {
+            if (PlacedPictures.IsPicture(child) && CssWritingMode.IsVertical(child.WritingMode))
+            {
+                child.WritingMode = "horizontal-tb";
+                (child.InlineSize, child.BlockSize) = (child.BlockSize, child.InlineSize);
+                (child.MinInlineSize, child.MinBlockSize) = (child.MinBlockSize, child.MinInlineSize);
+                (child.MaxInlineSize, child.MaxBlockSize) = (child.MaxBlockSize, child.MaxInlineSize);
+            }
+
+            CorrectVerticalPictures(child);
+        }
     }
 
     /// <summary>
