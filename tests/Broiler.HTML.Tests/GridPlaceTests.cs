@@ -35,6 +35,10 @@ public sealed class GridPlaceTests
     /// <summary>An item fills its area unless it or the grid says something else.</summary>
     [Theory]
     [InlineData(Fields + ";justify-items:center;align-items:center", "20x10 + 20x10 + 20x10 {justify-self:end;align-self:start} + 20x10 {justify-self:stretch}", "15 10 20 10 red, 65 10 20 10 lime, 30 30 20 10 blue, 50 40 50 10 gold, 0 60 200 4 black")]
+    [InlineData(Fields + ";place-items:end", "20x10 + 20x10 {place-self:start center}", "30 20 20 10 red, 65 0 20 10 lime, 0 60 200 4 black")]
+    [InlineData(Fields + ";place-items:center stretch", "20x10 + 20x10 {place-self:auto end}", "0 10 50 10 red, 80 10 20 10 lime, 0 60 200 4 black")]
+    [InlineData(Fields + ";width:140px;height:100px;place-content:center", "{} + {} + {} + {}", "20 20 50 30 red, 70 20 50 30 lime, 20 50 50 30 blue, 70 50 50 30 gold, 0 100 200 4 black")]
+    [InlineData(Fields + ";width:140px;height:80px;place-content:end space-between", "{} + {} + {} + {}", "0 20 50 30 red, 90 20 50 30 lime, 0 50 50 30 blue, 90 50 50 30 gold, 0 80 200 4 black")]
     [InlineData(Fields, "20x10 {margin:auto} + 20x10 {margin-left:auto} + 20x10 {margin-top:auto} + 20x10 {margin:5px}", "15 10 20 10 red, 80 0 20 30 lime, 0 50 50 10 blue, 55 35 40 20 gold, 0 60 200 4 black")]
     [InlineData(Fields, "20x10 {width:20px;height:10px;margin:auto} + {width:50%;height:50%} + {min-height:40px} + {max-width:20px;max-height:10px}", "0 60 200 4 black, 15 10 20 10 red, 50 0 25 15 lime, 0 30 50 40 blue, 50 30 20 10 gold")]
     [InlineData(Fields + ";align-items:end", "20x10 + 20x40", "0 20 50 10 red, 50 -10 50 40 lime, 0 60 200 4 black")]
