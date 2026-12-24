@@ -55,6 +55,9 @@ public sealed class GridContentTests
         ["a button and a field"] = (
             Grid(Two + ";height:40px", $"<button style=\"background:red;border:0;padding:0\">{Box("20x10", "blue", "margin:auto")}</button><input style=\"background:lime;border:0;padding:0;margin:0\">"),
             "0 0 100 40 red, 40 15 20 10 blue, 100 0 100 40 lime, 0 40 200 4 black"),
+        ["loose text with a break"] = (
+            Grid(Two, Letter("20x10", "red"), "<br>", Letter("30x10", "lime"), Styled("background:blue")),
+            "0 0 20 10 red, 0 10 30 10 lime, 100 10 100 10 blue, 0 20 200 4 black"),
         ["loose letters"] = (
             Grid(Two, Letter("20x10", "red"), "<!-- x -->", Letter("30x10", "lime"), Styled("background:blue")),
             "0 0 20 10 red, 100 0 30 10 lime, 0 10 200 4 black"),
@@ -190,6 +193,14 @@ public sealed class GridContentTests
     public void Text_Stands_On_One_Line() => AssertAlike(
         "<i style=\"display:inline-block;width:60px;font-size:14px\">one</i><i style=\"display:inline-block;width:80px;font-size:28px\">two</i><i style=\"display:inline-block;font-size:20px\">three</i>",
         "<div style=\"display:grid;grid-template-columns:60px 80px 1fr;align-items:baseline\"><i style=\"font-size:14px\">one</i><i style=\"font-size:28px\">two</i><i style=\"font-size:20px\">three</i></div>");
+
+    /// <summary>Loose text in a grid or a flex box is one item, also if there is a line break in it or something that is not seen.</summary>
+    [Theory]
+    [InlineData("display:grid;grid-template-columns:100px 100px")]
+    [InlineData("display:flex;gap:10px")]
+    public void Loose_Text_Is_One_Item(string style) => AssertAlike(
+        $"<div style=\"{style}\"><div>one<br>two<wbr>three four</div><b>five</b><div>six<br>seven</div></div>",
+        $"<div style=\"{style}\">one<br>two<wbr><i hidden>x</i>three<!-- x --> four<b>five</b>six<br>seven</div>");
 
     /// <summary>What sticks out of a grid makes the page larger, as what sticks out of a block does.</summary>
     [Theory]

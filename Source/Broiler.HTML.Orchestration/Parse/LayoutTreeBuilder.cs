@@ -166,6 +166,7 @@ internal sealed class LayoutTreeBuilder
             // item ends up with: an <img> item blockified to `block` is wrapped by
             // CorrectImgBoxes, and a blockified item takes part in the inline/block corrections
             // as the block-level box it has become.
+            LooseText.Join(root);
             Broiler.Layout.Engine.FlexGridItemBlockification.Generate(root);
 
             CorrectImgBoxes(root, baseUrl);
