@@ -139,7 +139,9 @@ internal static class CssDefaults
         /*br:before       { content: ""\A"" }*/
         br:before       { content: """" }
         :before, :after { white-space: pre-line }
-        center          { text-align: center }
+        /* This centres the blocks in it, too: tables, for example. */
+        center          { text-align: -webkit-center }
+        hr              { margin-left: auto; margin-right: auto }
         /* An <a> is a link only with an href. Without one it is the target of a link, or nothing yet,
            and text like any other. */
         :link, :visited { color: #0055BB; text-decoration: underline }
