@@ -166,8 +166,6 @@ internal sealed class InlineBreaker
                 inline.InLine = CopyOf(inline.Box, parent, isWhole: true);
                 if (inline.HadLine)
                     CutOff(inline.InLine, left: !inline.IsRightToLeft);
-                if (inline.IsPositioned)
-                    inline.Box.AddSplitFragment(inline.InLine);
                 inline.HadLine = true;
             }
 
@@ -208,6 +206,10 @@ internal sealed class InlineBreaker
         (copy.Opacity, copy.Filter, copy.MixBlendMode) = (inline.Opacity, inline.Filter, inline.MixBlendMode);
         (copy.Position, copy.ZIndex) = (inline.Position, inline.ZIndex);
         (copy.Top, copy.Right, copy.Bottom, copy.Left) = (inline.Top, inline.Right, inline.Bottom, inline.Left);
+
+        // Layout has to know that they belong together: they contain what is positioned in them, and stick, as one.
+        if (inline.Position is CssConstants.Relative or "sticky")
+            inline.AddSplitFragment(copy);
         return copy;
     }
 
@@ -235,7 +237,7 @@ internal sealed class InlineBreaker
         /// </summary>
         public CssBox Box => box;
 
-        public bool IsPositioned => box.Position == CssConstants.Relative;
+        public bool IsPositioned => box.IsPositioned;
 
         public bool IsRightToLeft => box.Direction == "rtl";
 
