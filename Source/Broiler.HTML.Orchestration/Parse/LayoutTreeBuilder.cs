@@ -936,6 +936,7 @@ internal sealed class LayoutTreeBuilder
     private void TranslateAttributes(HtmlTag tag, CssBox box)
     {
         InheritRowAlignment(tag, box);
+        InheritTextAlignment(tag, box);
 
         if (!tag.HasAttributes())
             return;
@@ -1213,6 +1214,16 @@ internal sealed class LayoutTreeBuilder
 
         box.VerticalAlign = parent.VerticalAlign;
         RecordPresentationalHint(box, "vertical-align");
+    }
+
+    /// <summary>
+    /// Leaves a header cell the alignment that it takes from its row, its table or the text around that, as a hint. The
+    /// user-agent rule <c>th { text-align: center }</c> is for one that takes none from there (HTML Standard §15.3.8).
+    /// </summary>
+    private void InheritTextAlignment(HtmlTag tag, CssBox box)
+    {
+        if (tag.Name.Equals("th", StringComparison.OrdinalIgnoreCase) && box.TextAlign is not ("" or "start"))
+            RecordPresentationalHint(box, "text-align");
     }
 
     /// <summary>The embedded elements whose <c>align=left|right</c> floats them (HTML §15.4.3).</summary>
