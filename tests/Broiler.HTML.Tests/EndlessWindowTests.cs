@@ -385,6 +385,17 @@ public sealed class EndlessWindowTests
         Assert.Equal(inEndless, panes.Select(id => Box(container, id)));
     }
 
+    /// <summary>What a least height leaves is for the row that shares it, and the others are as tall as what is in them.</summary>
+    [Fact]
+    public void A_Row_Takes_What_A_Least_Height_Leaves()
+    {
+        using var container = LaidOut(
+            Page(".a{height:100vh;min-height:300px;display:grid;grid-template-rows:auto minmax(0,1fr) auto}b{height:30px}", "<div class=a><b></b><main id=m>Text</main><b id=f></b></div>"),
+            new SizeF(800, 0));
+
+        Assert.Equal((30, 270, 300), (Box(container, "m").Top, Box(container, "f").Top, Box(container, "f").Bottom));
+    }
+
     /// <summary>How wide an image is does not depend on whether the window has a height.</summary>
     [Theory]
     [InlineData(".p{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}", "<div class=a><img class=p src=\"PICTURE\"><div>Hero</div></div>")]

@@ -271,26 +271,27 @@ public sealed class OverflowTests
     }
 
     /// <summary>
-    /// The text of a pane that scrolls wraps in any grid without columns, and a table in it that is too wide does not make it wider.
+    /// The text of a pane that scrolls wraps in any grid without columns, and something in it that is too wide does not make it wider. It is
+    /// only as wide as its content where a column is that does not take all of the grid.
     /// </summary>
+    /// <param name="sizes">The size of the pane with text in it, with a table that is too wide, and with a little box.</param>
     [Theory]
-    [InlineData("grid-template-rows:auto 1fr auto;height:90px")]
-    [InlineData("gap:10px")]
-    [InlineData("justify-content:center")]
-    [InlineData("grid-auto-flow:column")]
-    [InlineData("grid-auto-columns:60px;display:inline-grid;vertical-align:top", "", 60, 160)]
-    [InlineData("", "width:50%", 100, 80)]
-    [InlineData("", "grid-column:2")]
-    public void The_Text_Of_A_Pane_Wraps(string grid, string pane = "", float width = 200, float height = 40)
+    [InlineData("grid-template-rows:auto 1fr auto;height:90px", "", "200x70, 200x70, 200x70")]
+    [InlineData("gap:10px", "", "200x40, 200x20, 200x20")]
+    [InlineData("justify-content:center", "", "200x40, 200x20, 30x20")]
+    [InlineData("grid-auto-flow:column", "", "200x40, 200x20, 115x20")]
+    [InlineData("grid-auto-columns:60px;display:inline-grid;vertical-align:top", "", "60x160, 60x20, 60x20")]
+    [InlineData("", "width:50%", "100x80, 100x20, 100x20")]
+    [InlineData("", "grid-column:2", "200x40, 200x20, 115x20")]
+    public void The_Text_Of_A_Pane_Wraps(string grid, string pane, string sizes)
     {
         string text = string.Concat(Enumerable.Repeat("<i style=\"display:inline-block;vertical-align:top;width:45px;height:20px\"></i> ", 8));
+        string[] contents = [text, "<div style=\"width:300px;height:20px\"></div>", "<div style=\"width:30px;height:20px\"></div>"];
 
-        Assert.Equal(new SizeF(width, height), PaneWith(text).Size);
-        Assert.Equal(width, PaneWith("<div style=\"width:300px;height:20px\"></div>").Width);
-        Assert.Equal(width, PaneWith("<div style=\"width:30px;height:20px\"></div>").Width);
+        Assert.Equal(sizes, string.Join(", ", contents.Select(PaneWith).Select(static size => $"{size.Width:0.#}x{size.Height:0.#}")));
 
-        RectangleF PaneWith(string content) => PlaceIn(
-            $"<div style=\"width:200px;font-size:0\"><div style=\"display:grid;{grid}\"><div style=\"height:20px\"></div><div id=\"a\" style=\"overflow:auto;{pane}\">{content}</div></div></div>", "a");
+        SizeF PaneWith(string content) => PlaceIn(
+            $"<div style=\"width:200px;font-size:0\"><div style=\"display:grid;{grid}\"><div style=\"height:20px\"></div><div id=\"a\" style=\"overflow:auto;{pane}\">{content}</div></div></div>", "a").Size;
     }
 
     /// <summary>Layout is not told of it, but whoever reads what has been laid out is.</summary>

@@ -1698,7 +1698,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
                 Root.Size = new SizeF(width, rootHeight);
                 ActualSize = SizeF.Empty;
                 LayoutPassCounter.Record();
-                OverflowDirections.LayOut(Root, environment);
+                Grids.Grids.LayOut(Root, environment);
             }
         }
     }

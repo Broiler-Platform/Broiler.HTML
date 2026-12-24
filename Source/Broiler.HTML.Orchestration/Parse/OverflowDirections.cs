@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using Broiler.CSS;
 using Broiler.HTML.Orchestration.IR;
-using Broiler.Layout;
 using Broiler.Layout.Engine;
 
 namespace Broiler.HTML.Orchestration.Parse;
@@ -87,62 +85,6 @@ internal static class OverflowDirections
         }
 
         static string Scrolled(string value) => value switch { Visible => CssConstants.Auto, Clip => CssConstants.Hidden, _ => value };
-    }
-
-    /// <summary>
-    /// Lays out a page. If layout knew of an item of a grid that it clips, it would put all items below each other in most
-    /// grids. So it does not get to know until it is done.
-    /// </summary>
-    public static void LayOut(CssBox root, ILayoutEnvironment environment)
-    {
-        var items = new List<(CssBox Box, string Overflow)>();
-        AddGridItemsIn(root);
-        foreach (var (box, _) in items)
-            box.Overflow = Visible;
-
-        try
-        {
-            root.PerformLayout(environment);
-        }
-        finally
-        {
-            foreach (var (box, overflow) in items)
-                box.Overflow = overflow;
-        }
-
-        void AddGridItemsIn(CssBox box)
-        {
-            if (box.Display is "grid" or "inline-grid")
-            {
-                var inside = box.Boxes.FindAll(static child => child.Display != "none" && child.Position is not ("absolute" or "fixed"));
-                var clipping = inside.FindAll(static item => item.Overflow != Visible);
-                if (clipping.Count > 0 && SettleColumns(box, inside))
-                    items.AddRange(clipping.Select(static item => (item, item.Overflow)));
-            }
-
-            foreach (var child in box.Boxes)
-                AddGridItemsIn(child);
-        }
-    }
-
-    /// <summary>
-    /// Sees to it that layout knows how wide the columns of a grid are, and says whether it does. It makes an automatic one as wide
-    /// as the longest line in it, so that text does not wrap. If that is the only one, it takes all of the grid.
-    /// </summary>
-    private static bool SettleColumns(CssBox grid, List<CssBox> items)
-    {
-        if (grid.GridTemplateColumns is not (null or "" or "none") || grid.GridAutoColumns is not (null or "" or "auto"))
-            return true;
-
-        // What a percentage of the width of a column is, layout does not know either.
-        if (grid.GridAutoFlow?.Contains("column", StringComparison.OrdinalIgnoreCase) == true
-            || items.Exists(static item => item.GridColumn is not (null or "" or "auto") || (item.Width?.Contains('%') == true && item.Width != "100%")))
-        {
-            return false;
-        }
-
-        grid.GridTemplateColumns = "minmax(0, 1fr)";
-        return true;
     }
 
     private static bool IsElement(CssBox box, string name) => box.HtmlTag?.Name.Equals(name, StringComparison.OrdinalIgnoreCase) == true;
