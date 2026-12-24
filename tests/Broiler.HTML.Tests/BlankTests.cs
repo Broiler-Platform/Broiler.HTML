@@ -18,7 +18,7 @@ public sealed class BlankTests
     private static readonly string[] Nothings =
     [
         "<script>x</script>", "<style>x{}</style>", "<!-- x -->", "<span></span>", "<span><span></span></span>", "<span hidden> </span>", "<div style=\"display:none\">x</div>", "<input type=\"hidden\">",
-        "<template>x</template>", "<audio></audio>", "<svg style=\"display:none\"><text>x</text></svg>", "<img style=\"display:none\">",
+        "<template>x</template>", "<audio></audio>", "<svg style=\"display:none\"><text>x</text></svg>", "<img style=\"display:none\">", "<video style=\"display:none\" controls></video>",
         "<span style=\"position:absolute\"></span>", "<div style=\"position:absolute\"></div>", "<div style=\"position:fixed\"> </div>", "<svg style=\"position:absolute\" width=\"9\" height=\"9\"></svg>", "<span style=\"float:left\"></span>", "<div style=\"float:right\"></div>",
     ];
 

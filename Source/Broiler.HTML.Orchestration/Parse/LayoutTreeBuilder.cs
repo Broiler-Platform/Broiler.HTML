@@ -387,7 +387,9 @@ internal sealed class LayoutTreeBuilder
             }
             else if (isVideo || isAudio)
             {
-                box.Display = CssConstants.InlineBlock;
+                // Like an <svg> below it is a block, a float or hidden if the page says so.
+                if (box.Display == CssConstants.Inline)
+                    box.Display = CssConstants.InlineBlock;
 
                 // Honour explicit width/height HTML attributes; fall back to the
                 // default intrinsic size per the HTML spec.
@@ -1314,6 +1316,11 @@ internal sealed class LayoutTreeBuilder
                 // Out of the flow it needs no block, which would end the line that the picture is in.
                 if (childBox.Position is CssConstants.Absolute or CssConstants.Fixed)
                     continue;
+                if (childBox.Float != CssConstants.None)
+                {
+                    childBox.Display = CssConstants.Inline;
+                    continue;
+                }
 
                 // Asked before the reparent, while the image is still the flex container's own
                 // child: the predicate reads the *element's* width, margins and alignment, which
@@ -1432,7 +1439,6 @@ internal sealed class LayoutTreeBuilder
         if (box.HtmlTag != null
             && box.HtmlTag.Name.Equals("video", StringComparison.OrdinalIgnoreCase))
         {
-            box.Display = CssConstants.InlineBlock;
             // Author CSS sizing wins; otherwise the width/height presentation attributes, then the CSS
             // replaced-element intrinsic default 300×150.
             if (box.Width == CssConstants.Auto)

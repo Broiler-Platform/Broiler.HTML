@@ -28,6 +28,12 @@ public sealed class WholeLineTests
         ["a float"] = $"<b style=\"float:left;{Look}\"></b>",
         ["a float on the right"] = $"<b style=\"float:right;{Look}\"></b>",
         ["a floated block"] = $"<div style=\"float:left;{Look}\"><div>x</div></div>",
+        ["a floated picture"] = $"<img style=\"float:left\" {Picture}>",
+        ["a floated picture on the right"] = $"<img style=\"float:right;display:block\" {Picture}>",
+        ["a picture aligned to the left"] = $"<img align=\"left\" hspace=\"3\" {Picture}>",
+        ["a floated picture with automatic margins"] = $"<img style=\"float:left;margin:auto;width:12px\" {Picture}>",
+        ["a floated picture in a link"] = $"<a href=\"x\"><img style=\"float:left\" {Picture}></a>",
+        ["a floated video"] = $"<video style=\"float:left;{Look}\"></video>",
         ["a floated drawing"] = $"<svg style=\"float:left;{Look}\"></svg>",
         ["a floated canvas"] = $"<canvas style=\"float:right;{Look}\"></canvas>",
         ["a floated frame"] = $"<iframe style=\"float:left;border:0;{Look}\"></iframe>",
@@ -66,7 +72,7 @@ public sealed class WholeLineTests
 
     public static MatrixTheoryData<string, string, string> InABlock => new(["a block"], Things.Keys, Around);
 
-    public static MatrixTheoryData<string, string, string> InOthers => new(Boxes.Keys.Skip(1), ["a script", "a float", "a positioned block", "a positioned picture"], Around[1..5]);
+    public static MatrixTheoryData<string, string, string> InOthers => new(Boxes.Keys.Skip(1), ["a script", "a floated picture", "a positioned block", "a positioned picture"], Around[1..5]);
 
     [Theory]
     [MemberData(nameof(InABlock))]
@@ -74,12 +80,43 @@ public sealed class WholeLineTests
     public void It_Goes_On(string box, string thing, string around)
     {
         // Layout does not see a float in the middle of a line that is in the middle.
-        if (box == "centred text" && thing == "a float")
+        if (box == "centred text" && thing == "a floated picture")
             return;
 
         string expected = Page(Boxes[box], around.Replace("|", "*one two three"), Things[thing]);
         foreach (string line in Lines)
             AssertAlike(expected, Page(Boxes[box], around.Replace("|", line), Things[thing]));
+    }
+
+    /// <summary>A video or an audio player is a block, a float, or not there at all if the page says so. Each of them stood on the line, even hidden ones.</summary>
+    [Theory]
+    [InlineData("", "0 0 30 20 #c33, 30 0 20 20 #393")]
+    [InlineData("display:block", "0 0 30 20 #c33, 0 20 20 20 #393")]
+    [InlineData("display:block;margin:0 auto", "35 0 30 20 #c33, 0 20 20 20 #393")]
+    [InlineData("display:none", "0 0 20 20 #393")]
+    [InlineData("float:right", "0 0 20 20 #393, 70 0 30 20 #c33")]
+    [InlineData("float:left;display:none", "0 0 20 20 #393")]
+    [InlineData("position:absolute;left:9px;top:40px", "0 0 20 20 #393, 9 40 30 20 #c33")]
+    [InlineData("display:inline-block", "0 0 30 20 #c33, 30 0 20 20 #393")]
+    public void A_Player_Is_What_The_Page_Makes_Of_It(string style, string boxes)
+    {
+        foreach (string player in (string[])["video", "audio controls"])
+        {
+            string page = $"<div style=\"font-size:0;width:100px\"><{player} style=\"vertical-align:top;width:30px;height:20px;background:#c33;{style}\"></{player.Split(' ')[0]}>{Letter("20x20", "#393")}</div>";
+            AssertShows(page, boxes);
+        }
+    }
+
+    /// <summary>A float that has no room on its line is beside the next one, and the text goes on where it was.</summary>
+    [Theory]
+    [InlineData("one two three * four five six seven", "one two three four *five six seven", "left")]
+    [InlineData("one two three * four five six seven", "one two three four *five six seven", "right")]
+    public void A_Big_Float_Is_Beside_The_Next_Line(string page, string expected, string side)
+    {
+        string picture = $"<img style=\"float:{side};width:70px;height:30px\" {Picture}>";
+
+        AssertAlike(Page("*", expected, picture), Page("*", page, picture));
+        AssertAlike(Page("*", expected + "<br>eight", picture), Page("*", page + "<br>eight", picture));
     }
 
     /// <summary>What is as high as a part of the box keeps that height. In a box for its line, which has no height of its own, it had none either.</summary>

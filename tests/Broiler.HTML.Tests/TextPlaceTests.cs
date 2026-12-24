@@ -23,6 +23,7 @@ public sealed class TextPlaceTests
         ["a flex box"] = $"<b style=\"position:absolute;display:flex;{Look}\"></b>",
         ["a table"] = $"<table style=\"position:absolute;{Look}\"></table>",
         ["a picture"] = $"<img style=\"position:absolute;display:block\" {Picture}>",
+        ["a video"] = $"<video style=\"position:absolute;display:block;{Look}\"></video>",
     };
 
     /// <summary>What such a box in the text can be.</summary>
