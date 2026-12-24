@@ -40,9 +40,9 @@ internal static class PlacedPictures
         }
     }
 
-    /// <summary>Whether a side of a picture is a part of what it is placed in, or its margins are what is left of that.</summary>
+    /// <summary>Whether a side of a picture is a part of what it is placed in, or its margins are what is left of that. Layout sees to a <c>min-height</c> itself.</summary>
     private static bool GoesByFrame(CssBox picture) =>
-        IsPart(picture.Width) || IsPart(picture.Height) || IsPart(picture.MinWidth) || IsPart(picture.MinHeight) || IsPart(picture.MaxWidth) || IsPart(picture.MaxHeight)
+        IsPart(picture.Width) || IsPart(picture.Height) || IsPart(picture.MinWidth) || IsPart(picture.MaxWidth) || IsPart(picture.MaxHeight)
         || HasMarginsAcross(picture) || HasMarginsDown(picture);
 
     private static bool IsPart(string? length) => length?.Contains('%') == true;
@@ -78,7 +78,7 @@ internal static class PlacedPictures
         // Where the page does not say where it is, it is in the text, and that may have been moved since.
         bool isAcross = IsGiven(picture.Left) || IsGiven(picture.Right), isDown = IsGiven(picture.Top) || IsGiven(picture.Bottom);
         if (isMoved || !isAcross)
-            picture.OffsetLeft(isAcross && !IsGiven(picture.Left) ? before.Right - picture.Bounds.Right : before.X - picture.Bounds.X);
+            picture.OffsetLeft(before.X - picture.Bounds.X);
         if (isMoved || !isDown)
             picture.OffsetTop(isDown && !IsGiven(picture.Top) ? before.Bottom - picture.Bounds.Bottom : before.Y - picture.Bounds.Y);
         if (!isMoved)

@@ -143,6 +143,10 @@ public sealed class PlacedPictureSizeTests
     [InlineData("height:50px", "left:0;top:0;width:100%", -5, -10, 200, 100)]
     [InlineData("height:50px", "right:0;bottom:0;width:50%", 95, -10, 100, 50)]
     [InlineData("height:50px", "left:5px;bottom:0;height:50%", 0, 15, 50, 25)]
+    [InlineData("", "left:0;top:0;height:100%", -5, -10, 198, 99)]
+    [InlineData("", "right:0;top:0;height:100%", -3, -10, 198, 99)]
+    [InlineData("", "left:0;bottom:0;height:100%", -5, -10, 198, 99)]
+    [InlineData("", "left:0;top:0;width:10px;min-height:100%", -5, -10, 10, 99)]
     [InlineData("display:inline-block;width:120px", "right:0;top:0;height:100%", -83, -10, 198, 99)]
     public void It_Is_Scrolled(string frame, string style, int left, int top, int width, int height)
     {
