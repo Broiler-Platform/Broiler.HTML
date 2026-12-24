@@ -63,6 +63,8 @@ public sealed class WholeLineTests
         ["a block"] = "<div>*</div>",
         ["a list item"] = "<ul style=\"margin:0;padding:0;list-style:none\"><li>*</ul>",
         ["a cell"] = "<table style=\"border-spacing:0\"><tr><td style=\"padding:0\">*</table>",
+        ["a float"] = "<div style=\"float:left\">*</div>",
+        ["a positioned box"] = "<div style=\"position:absolute;left:5px;top:3px\">*</div>",
         ["an inline block"] = "<div style=\"display:inline-block;vertical-align:top\">*</div>",
         ["a flex item"] = "<div style=\"display:flex\"><div>*</div></div>",
         ["a grid item"] = "<div style=\"display:grid;grid-template-columns:auto\"><div>*</div></div>",

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Broiler.CSS;
 using Broiler.HTML.Core;
 using Broiler.HTML.Core.Entities;
@@ -66,7 +67,7 @@ internal sealed class InlineBreaker
             }
 
             bool hasLines = box.Display != CssConstants.Inline && !LayoutTreeBuilder.HoldsItems(box);
-            if (hasLines && IsMixed(box))
+            if (hasLines && (IsMixed(box) || IsMeasuredInParts(box)))
                 Break(box, baseUrl);
 
             // An inline block is as high as the floats in it (§10.6.7), but layout only sees those that are its children. This is below all of them.
@@ -124,6 +125,23 @@ internal sealed class InlineBreaker
 
         return hasLine && hasBlock;
     }
+
+    /// <summary>
+    /// Whether layout makes a box as wide as the widest of its children, for which it measures each by itself. That is too narrow for a line of
+    /// several, such as <c>Home &lt;a&gt;Products&lt;/a&gt;</c> in a float. The line is measured as a whole if it has a box of its own. Only
+    /// inline blocks next to each other are added up anyway.
+    /// </summary>
+    private static bool IsMeasuredInParts(CssBox box)
+    {
+        bool isShrunk = box.Width is null or "" or CssConstants.Auto
+            ? box.Float != CssConstants.None || IsOutOfFlow(box) || (!box.IsInline && (box.IsFormControl || box.IsRenderedLegend || BeginsVerticalText(box)))
+            : box.Width.Contains("-content", StringComparison.OrdinalIgnoreCase);
+        return isShrunk && box.Boxes.Exists(static child => child.IsInline && !LayoutTreeBuilder.IsAtomicInlineLevel(child))
+            && box.Boxes.Count(static child => child.Display != CssConstants.None && !IsOutOfFlow(child)) > 1;
+    }
+
+    private static bool BeginsVerticalText(CssBox box) =>
+        CssBoxProperties.IsVerticalWritingMode(box.WritingMode) && !CssBoxProperties.IsVerticalWritingMode(box.ParentBox?.WritingMode);
 
     private static bool HoldsFloats(CssBox box) =>
         !CssBoxHelper.EstablishesBfc(box) && box.Boxes.Exists(static child => child.Float != CssConstants.None || HoldsFloats(child));
