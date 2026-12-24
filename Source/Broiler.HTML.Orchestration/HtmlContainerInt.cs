@@ -1704,6 +1704,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// <summary>Takes over what has been laid out for painting.</summary>
     private void BuildFragmentTree(CssBox root)
     {
+        TableCaptions.RaiseIn(root);
         LatestFragmentTree = FragmentTreeBuilder.Build(root);
         _paintPlan = PaintPlan.Of(root, LatestFragmentTree);
     }
