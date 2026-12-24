@@ -60,7 +60,8 @@ internal sealed class TrackList
 
     public IReadOnlyList<Track> Tracks => _tracks;
 
-    public int Count => _tracks.Count;
+    /// <summary>How many tracks the style names. The areas of a grid can be more than it lists.</summary>
+    public int Count { get => Math.Max(field, _tracks.Count); set; }
 
     /// <summary>How often a part of the list is repeated to fill the space, if one is.</summary>
     public int? Times { get; private set; }

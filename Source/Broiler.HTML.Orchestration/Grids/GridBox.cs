@@ -195,6 +195,7 @@ internal sealed partial class GridBox : CssBox
     private (List<Track> Columns, List<Track> Rows) Arrange(TrackSpace across, TrackSpace down)
     {
         var (columns, rows) = (TrackList.Read(_templateColumns, across), TrackList.Read(_templateRows, down));
+        GridAreas.Name(_grid, columns, rows);
         var (columnsBefore, rowsBefore) = GridPlaces.Find(_items, columns, rows, _grid.GridAutoFlow);
         _times = rows.Times;
         return (

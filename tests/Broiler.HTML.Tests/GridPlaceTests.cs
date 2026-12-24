@@ -32,6 +32,25 @@ public sealed class GridPlaceTests
     [InlineData("grid-template-columns:repeat(4,30px);grid-auto-columns:30px;grid-auto-rows:20px", "{grid-area:1/2} + {grid-row:1;grid-column:span 2} + {grid-row:1}", "30 0 30 20 red, 60 0 60 20 lime, 120 0 30 20 blue, 0 20 200 4 black")]
     public void Items_Find_Their_Cells(string grid, string items, string boxes) => AssertShows(Of(grid, items), boxes);
 
+    /// <summary>An item can also name an area. The shorthands <c>grid</c> and <c>grid-template</c> can list areas and tracks together.</summary>
+    [Theory]
+    [InlineData("grid-template-areas:'a a b' 'c c b';grid-template-columns:40px 60px 100px;grid-auto-rows:20px", "{grid-area:b} + {grid-area:c} + {grid-area:a}", "100 0 100 40 red, 0 20 100 20 lime, 0 0 100 20 blue, 0 40 200 4 black")]
+    [InlineData("grid-template-areas:'top top' 'side main';grid-template-columns:50px 1fr;grid-template-rows:20px 40px", "{grid-area:main} + {grid-area:side} + {grid-area:top}", "50 20 150 40 red, 0 20 50 40 lime, 0 0 200 20 blue, 0 60 200 4 black")]
+    [InlineData("grid-template-areas:'a . b';grid-template-columns:40px 40px 40px;grid-auto-rows:20px", "{} + {grid-area:b} + {grid-column:a-start/b-end}", "0 0 40 20 red, 80 0 40 20 lime, 0 20 120 20 blue, 0 40 200 4 black")]
+    [InlineData("grid-template-areas:'a b';grid-auto-rows:20px;width:180px", "{grid-area:b} + {grid-column:b-end}", "60 0 60 20 red, 120 0 60 20 lime, 0 20 200 4 black")]
+    [InlineData("grid-template:'a b' 30px 'a c' 20px/60px 1fr", "{grid-area:a} + {grid-area:c} + {grid-area:b}", "0 0 60 50 red, 60 30 140 20 lime, 60 0 140 30 blue, 0 50 200 4 black")]
+    [InlineData("grid-template:20px 30px/60px 1fr", "{} + {} + {} + {}", "0 0 60 20 red, 60 0 140 20 lime, 0 20 60 30 blue, 60 20 140 30 gold, 0 50 200 4 black")]
+    [InlineData("grid:20px 30px/60px 1fr", "{} + {} + {} + {}", "0 0 60 20 red, 60 0 140 20 lime, 0 20 60 30 blue, 60 20 140 30 gold, 0 50 200 4 black")]
+    [InlineData("grid:'a b' 30px 'c c' 20px/60px 1fr", "{grid-area:c} + {grid-area:b} + {grid-area:a}", "0 30 200 20 red, 60 0 140 30 lime, 0 0 60 30 blue, 0 50 200 4 black")]
+    [InlineData("grid:auto-flow 25px/60px 1fr", "{} + {} + {}", "0 0 60 25 red, 60 0 140 25 lime, 0 25 60 25 blue, 0 50 200 4 black")]
+    [InlineData("grid:20px 20px/auto-flow 60px", "{} + {} + {}", "0 0 60 20 red, 0 20 60 20 lime, 60 0 60 20 blue, 0 40 200 4 black")]
+    [InlineData("grid:auto-flow dense 25px/repeat(4,50px)", "{grid-column:span 3} + {grid-column:span 2} + {}", "0 0 150 25 red, 0 25 100 25 lime, 150 0 50 25 blue, 0 50 200 4 black")]
+    [InlineData("grid-template-columns:90px;grid:none;grid-auto-rows:20px", "{} + {}", "0 0 200 20 red, 0 20 200 20 lime, 0 40 200 4 black")]
+    [InlineData("grid-template-areas:'a a b' 'c c b';grid-template-columns:40px 60px 100px;grid-auto-rows:20px", "{grid-column:a;grid-row:c} + {grid-row:b;grid-column:b}", "0 20 100 20 red, 100 0 100 40 lime, 0 40 200 4 black")]
+    [InlineData("grid-template-areas:'a b c';grid-auto-rows:20px;width:180px", "{grid-column:1/-1} + {grid-area:b} + {grid-column:-2}", "0 20 180 20 red, 60 0 60 20 lime, 120 40 60 20 blue, 0 60 200 4 black")]
+    [InlineData("grid-auto-flow:column;grid-auto-rows:50px;grid:20px/60px 60px", "10x10 + 10x10 + 10x10", "0 0 60 20 red, 60 0 60 20 lime, 0 20 60 10 blue, 0 30 200 4 black")]
+    public void Areas_Have_Names(string grid, string items, string boxes) => AssertShows(Of(grid, items), boxes);
+
     /// <summary>An item fills its area unless it or the grid says something else.</summary>
     [Theory]
     [InlineData(Fields + ";justify-items:center;align-items:center", "20x10 + 20x10 + 20x10 {justify-self:end;align-self:start} + 20x10 {justify-self:stretch}", "15 10 20 10 red, 65 10 20 10 lime, 30 30 20 10 blue, 50 40 50 10 gold, 0 60 200 4 black")]

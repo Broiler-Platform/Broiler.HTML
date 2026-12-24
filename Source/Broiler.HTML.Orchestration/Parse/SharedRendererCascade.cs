@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Broiler.HTML.Core;
+using Broiler.HTML.Orchestration.Grids;
 using Broiler.Layout.Engine;
 
 
@@ -129,6 +130,7 @@ internal static class SharedRendererCascade
         CurrentColor.Apply(box, style);
         IndividualTransforms.Apply(box, style);
         OverflowDirections.Apply(box, style);
+        GridAreas.Apply(box, style);
     }
 
     /// <summary>Finds the canonical <see cref="Broiler.Dom.DomDocument"/> behind a box tree, if any.</summary>

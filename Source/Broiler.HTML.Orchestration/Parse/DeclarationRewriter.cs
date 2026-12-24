@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Broiler.CSS;
+using Broiler.HTML.Orchestration.Grids;
 
 namespace Broiler.HTML.Orchestration.Parse;
 
@@ -48,10 +49,11 @@ internal static class DeclarationRewriter
 
     private static bool MayChange(string attribute) => attribute.Contains("overflow", StringComparison.OrdinalIgnoreCase)
         || attribute.Contains("border", StringComparison.OrdinalIgnoreCase) || attribute.Contains("outline", StringComparison.OrdinalIgnoreCase)
-        || attribute.Contains("background", StringComparison.OrdinalIgnoreCase) || attribute.Contains("place-", StringComparison.OrdinalIgnoreCase);
+        || attribute.Contains("background", StringComparison.OrdinalIgnoreCase) || attribute.Contains("place-", StringComparison.OrdinalIgnoreCase)
+        || attribute.Contains("grid", StringComparison.OrdinalIgnoreCase);
 
     private static CssDeclaration[]? Rewrite(CssDeclaration declaration) =>
-        OverflowDirections.Expand(declaration) ?? CurrentColor.NameIn(declaration) ?? BackgroundShorthand.Expand(declaration) ?? PlaceShorthands.Expand(declaration);
+        OverflowDirections.Expand(declaration) ?? CurrentColor.NameIn(declaration) ?? BackgroundShorthand.Expand(declaration) ?? PlaceShorthands.Expand(declaration) ?? GridAreas.Expand(declaration);
 
     private static List<CssRule>? Rewrite(IReadOnlyList<CssRule> rules)
     {
