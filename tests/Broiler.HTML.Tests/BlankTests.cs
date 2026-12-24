@@ -19,7 +19,7 @@ public sealed class BlankTests
     [
         "<script>x</script>", "<style>x{}</style>", "<!-- x -->", "<span></span>", "<span><span></span></span>", "<span hidden> </span>", "<div style=\"display:none\">x</div>", "<input type=\"hidden\">",
         "<template>x</template>", "<audio></audio>", "<svg style=\"display:none\"><text>x</text></svg>", "<img style=\"display:none\">",
-        "<span style=\"position:absolute\"></span>", "<div style=\"position:absolute\"></div>", "<div style=\"position:fixed\"> </div>", "<svg style=\"position:absolute\" width=\"9\" height=\"9\"></svg>",
+        "<span style=\"position:absolute\"></span>", "<div style=\"position:absolute\"></div>", "<div style=\"position:fixed\"> </div>", "<svg style=\"position:absolute\" width=\"9\" height=\"9\"></svg>", "<span style=\"float:left\"></span>", "<div style=\"float:right\"></div>",
     ];
 
     /// <summary>What stands on a line like a letter, so that there can be a blank on either side.</summary>
@@ -41,6 +41,7 @@ public sealed class BlankTests
                 foreach (string page in (string[])["one * two", "one *two", "one* two", "<span>one</span> *<span>two</span>", "<span>one</span>* <span>two</span>", "<span>one *</span> two", "one <span>* two</span>", " * one * two * "])
                     texts.Add("one two", page.Replace("*", nothing));
                 texts.Add("onetwo", $"one{nothing}two");
+                texts.Add("one<br>two", $" {nothing} one {nothing} <br> {nothing} two {nothing} ");
             }
 
             foreach (string letter in Letters)
@@ -132,6 +133,7 @@ public sealed class BlankTests
     {
         Assert.Equal(["one 0", "two 1"], WordsInFrame("one<br>two"));
         Assert.Equal(["one 0", "two 0"], WordsInFrame("<b>one</b> <script>x</script><b>two</b>"));
+        Assert.Equal(["one 0", "two 0", "three 1"], WordsInFrame("one <i style=\"float:right\"></i> two<div>three</div>"));
     }
 
     private static string Lines(string text, string style = "") =>

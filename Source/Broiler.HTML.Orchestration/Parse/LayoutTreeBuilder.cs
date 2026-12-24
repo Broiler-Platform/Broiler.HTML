@@ -5,7 +5,6 @@ using System.Linq;
 using Broiler.HTML.Dom.Parse;
 using Broiler.HTML.Dom;
 using HtmlConstants = Broiler.HTML.Core.Utils.HtmlConstants;
-using Broiler.HTML.Core.Entities;
 using Broiler.HTML.Core;
 
 using HtmlTag = Broiler.Layout.HtmlTag;
@@ -189,9 +188,7 @@ internal sealed class LayoutTreeBuilder
             Blanks.Collapse(root);
             bool isLineEmpty = true;
             CorrectLines(root, baseUrl, ref isLineEmpty);
-            CorrectInlineBoxesParent(root, baseUrl);
-            CorrectBlockInsideInline(root, baseUrl);
-            CorrectInlineBoxesParent(root, baseUrl);
+            InlineBreaker.BreakAll(root, baseUrl);
         }
 
         return root;
@@ -2099,133 +2096,6 @@ internal sealed class LayoutTreeBuilder
     /// </summary>
     internal static bool IsAtomicInlineLevel(CssBox box)
         => box.Display is CssConstants.InlineBlock or "inline-flex" or "inline-grid" or "inline-table";
-
-    /// <summary>Breaks the inline boxes with a block in them around it (CSS2.1 §9.2.1.1), wherever their lines are.</summary>
-    private static void CorrectBlockInsideInline(CssBox box, Uri baseUrl)
-    {
-        try
-        {
-            if (box.Display != CssConstants.Inline && InlineBreaker.HoldsBrokenInlines(box))
-                InlineBreaker.Break(box, baseUrl);
-
-            // What stands on a line may have lines of its own: an inline block, for example, or a float.
-            foreach (var childBox in box.Boxes)
-                CorrectBlockInsideInline(childBox, baseUrl);
-        }
-        catch (Exception ex)
-        {
-            ((IHtmlContainerInt)box.ContainerInt).ReportError(HtmlRenderErrorType.HtmlParsing, "Failed in block inside inline box correction", ex);
-        }
-    }
-
-    private static void CorrectInlineBoxesParent(CssBox box, Uri baseUrl)
-    {
-        // CSS Flexbox §4 / CSS Grid §7: All direct children of a
-        // flex/grid container are flex/grid items — do not wrap inline
-        // children in anonymous block boxes.
-        //
-        // CSS2.1 §9.2.1.1 / §10.3.9: Inline-block boxes establish a new
-        // block formatting context — their children (block or inline) are
-        // laid out internally and must not be rearranged by this
-        // correction.
-        if (box.Display is not ("flex" or "inline-flex" or "grid" or "inline-grid"
-                or CssConstants.InlineBlock)
-            && ContainsVariantBoxes(box))
-        {
-            // The corrected children are collected in a list of their own. A box that changes its
-            // parent is searched for in the list it leaves, which was quadratic for a long list of
-            // siblings; here that list is empty by then.
-            var children = box.Boxes.ToArray();
-            var corrected = new List<CssBox>(children.Length);
-            CssBox? wrapper = null;
-            foreach (var childBox in children)
-            {
-                if (!childBox.IsInline)
-                {
-                    corrected.Add(childBox);
-                    wrapper = null;
-                    continue;
-                }
-
-                if (wrapper == null)
-                {
-                    corrected.Add(wrapper = CssBoxHelper.CreateBlock(box, baseUrl));
-                    box.Boxes.Clear();
-                }
-
-                childBox.ParentBox = wrapper;
-            }
-
-            box.Boxes.Clear();
-            box.Boxes.AddRange(corrected);
-        }
-
-        if (!LayoutBoxUtils.ContainsInlinesOnly(box))
-        {
-            foreach (var childBox in box.Boxes)
-            {
-                // An inline box is here only beside an inline table. If there are blocks in it, InlineBreaker breaks it.
-                if (!childBox.IsInline || childBox.Display == CssConstants.InlineTable)
-                    CorrectInlineBoxesParent(childBox, baseUrl);
-            }
-        }
-        else
-        {
-            // ContainsInlinesOnly counts a float as inline-compatible (CSS2.1 §9.5), so a box
-            // whose children are all floats answers true and the recursion above skipped its
-            // whole subtree. A float establishes its own block formatting context and needs the
-            // same correction as any other block, so descend into it. Acid1's <ul> holds nothing
-            // but floated <li>s, which is why the <form> two levels down never had its inline
-            // run wrapped -- and, without that wrapper, never reached the block-inside-inline
-            // split either, so both radio-button lines laid out at zero size. Absolutely
-            // positioned children stay untouched, for the reason given in
-            // CorrectBlockInsideInline's matching branch.
-            var floats = new List<CssBox>();
-            foreach (var childBox in box.Boxes)
-            {
-                if (childBox.Float != CssConstants.None)
-                    floats.Add(childBox);
-            }
-
-            foreach (var childBox in floats)
-                CorrectInlineBoxesParent(childBox, baseUrl);
-        }
-    }
-
-    private static bool ContainsVariantBoxes(CssBox box)
-    {
-        bool hasBlock = false;
-        bool hasInline = false;
-
-        for (int i = 0; i < box.Boxes.Count && (!hasBlock || !hasInline); i++)
-        {
-            // CSS2.1 §9.2.4: A 'display:none' box generates no box at all, so it
-            // is transparent to the mixed-content test.  An invisible <style>,
-            // <script>, or display:none <span> between inline-level siblings is
-            // neither inline nor block ('none') and must not be counted as a
-            // block — otherwise a run of inline-blocks separated by such hidden
-            // boxes looks "mixed" and gets torn into stacked anonymous blocks
-            // (mirrors the skip already in LayoutBoxUtils.ContainsInlinesOnly).
-            if (box.Boxes[i].Display == CssConstants.None)
-                continue;
-
-            // CSS2.1 §9.5: Floats are out-of-flow — they do not create a
-            // mixed inline/block situation that requires anonymous block
-            // wrapping.
-            if (box.Boxes[i].Float != CssConstants.None)
-                continue;
-            // CSS2.1 §9.2.4: A 'display:none' box generates no box, so it does
-            // not create a mixed inline/block situation and must not trigger
-            // anonymous-block wrapping of surrounding inline siblings.
-            if (box.Boxes[i].Display == CssConstants.None)
-                continue;
-            var isBlock = !box.Boxes[i].IsInline;
-            hasBlock = hasBlock || isBlock;
-            hasInline = hasInline || !isBlock;
-        }
-
-        return hasBlock && hasInline;
-    }
 
     /// <summary>
     /// SVG 2 §8.2 ("Establishing a new viewport"): sizes an outer

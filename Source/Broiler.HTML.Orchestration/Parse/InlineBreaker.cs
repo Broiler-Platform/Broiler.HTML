@@ -1,19 +1,26 @@
 using System;
 using System.Collections.Generic;
 using Broiler.CSS;
+using Broiler.HTML.Core;
+using Broiler.HTML.Core.Entities;
 using Broiler.Layout.Engine;
 
 namespace Broiler.HTML.Orchestration.Parse;
 
 /// <summary>
-/// Breaks the inline boxes in a box around the blocks in them (CSS 2.1 §9.2.1.1). A block then has its place between
-/// the lines that come before and after it.
+/// Gives the lines and the blocks in a box their places (CSS 2.1 §9.2.1.1). Lines beside a block get a box of their own, and an inline box
+/// with a block in it is broken around that.
 /// </summary>
 /// <remarks>
 /// <para>
 /// All that is in the box is gone through once, in its order: text goes into the last line, and a block behind it, whole.
 /// It was done in steps before, which found the place of a part by its number among the others. Where that was wrong, a
 /// block came after all that follows it, a card in a link was torn apart, and words were lost.
+/// </para>
+/// <para>
+/// Only a block ends a line, or a <c>&lt;br&gt;</c>. What is hidden, floats or is positioned lets it go on. All of that began a new line before,
+/// so that a text with a picture beside it, or with a script in it, fell apart. A positioned block is not here by itself: it has been put
+/// into something inline.
 /// </para>
 /// <para>
 /// An inline element that is broken has a copy of its box in each of the lines, and one around each block. So a card is
@@ -31,26 +38,58 @@ internal sealed class InlineBreaker
     /// <summary>The line that is being filled, or null after a block.</summary>
     private CssBox? _line;
 
-    /// <summary>
-    /// The floats after the last block, and hidden boxes. They are in the next line, if there is one before the next block: a cell
-    /// is wide enough for both then. Without one they are in the box itself, as only then is an inline block as high as a float.
-    /// </summary>
+    /// <summary>The hidden boxes after the last block. They are in the next line, if there is one before the next block.</summary>
     private readonly List<CssBox> _waiting = [];
+
+    /// <summary>
+    /// All that is in the box from now on. It gets that only in the end: a box that changes its parent is searched for among the children of
+    /// the old one, which took very long where there are many.
+    /// </summary>
+    private readonly List<CssBox> _placed = [];
 
     private InlineBreaker(CssBox box, Uri baseUrl) => (_box, _baseUrl) = (box, baseUrl);
 
-    /// <param name="box">A box with inline children, and blocks somewhere in them (<see cref="HoldsBrokenInlines"/>).</param>
-    public static void Break(CssBox box, Uri baseUrl)
+    /// <summary>
+    /// Goes through a box and all that is in it, as what stands on a line may have lines of its own: an inline block, for example, or a float.
+    /// </summary>
+    public static void BreakAll(CssBox box, Uri baseUrl)
     {
-        // With nothing beside the block, the element's own box can be the one around it.
-        if (HasNothingButABlock(box))
-            Blockify(box.Boxes[0]);
-        else
+        try
         {
-            var breaker = new InlineBreaker(box, baseUrl);
-            breaker.PlaceAll(box);
-            breaker.PlaceWaiting(box);
+            foreach (var child in box.Boxes)
+            {
+                if (!LayoutTreeBuilder.IsNeverShown(child))
+                    BreakAll(child, baseUrl);
+            }
+
+            bool hasLines = box.Display != CssConstants.Inline && !LayoutTreeBuilder.HoldsItems(box);
+            if (hasLines && IsMixed(box))
+                Break(box, baseUrl);
+
+            // An inline block is as high as the floats in it (§10.6.7), but layout only sees those that are its children. This is below all of them.
+            if (box.Display == CssConstants.InlineBlock && !LayoutBoxUtils.LaysOutOnLines(box) && box.Boxes.Exists(HoldsFloats))
+                CssBoxHelper.CreateBlock(box, baseUrl).Clear = "both";
         }
+        catch (Exception ex)
+        {
+            ((IHtmlContainerInt)box.ContainerInt).ReportError(HtmlRenderErrorType.HtmlParsing, "Failed to find the lines in a box", ex);
+        }
+    }
+
+    private static void Break(CssBox box, Uri baseUrl)
+    {
+        // With nothing beside the block, the elements' own boxes can be the ones around it.
+        if (HasNothingButABlock(box))
+        {
+            for (var inline = box.Boxes[0]; inline.IsInline; inline = inline.Boxes[0])
+                Blockify(inline);
+            return;
+        }
+
+        var breaker = new InlineBreaker(box, baseUrl);
+        breaker.PlaceAll(box);
+        breaker.PlaceWaiting(box);
+        box.Boxes.InsertRange(0, breaker._placed);
     }
 
     /// <summary>Whether a block is all there is in a box, even if inline boxes lie around it, which have nothing else in them.</summary>
@@ -66,8 +105,25 @@ internal sealed class InlineBreaker
         return false;
     }
 
-    /// <summary>Whether there are inline boxes among the children of a box that have to be broken.</summary>
-    public static bool HoldsBrokenInlines(CssBox box) => box.Boxes.Exists(static child => IsInFlow(child) && child.IsInline && IsBroken(child));
+    /// <summary>Whether there are both lines and blocks among the children of a box, or in the inline boxes there.</summary>
+    private static bool IsMixed(CssBox box)
+    {
+        bool hasLine = false, hasBlock = false;
+        foreach (var child in box.Boxes)
+        {
+            if (child.Display == CssConstants.None)
+                continue;
+
+            bool isFloat = child.Float != CssConstants.None;
+            hasLine |= isFloat ? hasBlock : child.IsInline;
+            hasBlock |= !isFloat && (!child.IsInline || (IsInFlow(child) && IsBroken(child)));
+        }
+
+        return hasLine && hasBlock;
+    }
+
+    private static bool HoldsFloats(CssBox box) =>
+        !CssBoxHelper.EstablishesBfc(box) && box.Boxes.Exists(static child => child.Float != CssConstants.None || HoldsFloats(child));
 
     /// <summary>
     /// Whether an inline box has to be broken. One that stands on a line as a whole does not: the blocks in it are laid
@@ -101,7 +157,11 @@ internal sealed class InlineBreaker
         var children = parent.Boxes.ToArray();
         parent.Boxes.Clear();
         foreach (var child in children)
+        {
             Place(child);
+            _placed.AddRange(_box.Boxes);
+            _box.Boxes.Clear();
+        }
     }
 
     private void Place(CssBox box)
@@ -134,14 +194,39 @@ internal sealed class InlineBreaker
             PlaceAll(box);
             _around.RemoveAt(_around.Count - 1);
         }
-        else if (_line is null && _around.Count == 0 && box.Float != CssConstants.None && !IsOutOfFlow(box))
-        {
-            _waiting.Add(box);
-        }
-        else
+        else if (isInFlow || IsOutOfFlow(box))
         {
             box.ParentBox = InLine();
         }
+        else
+        {
+            PlaceFloat(box);
+        }
+    }
+
+    /// <summary>Whether layout knows a height of the box that a part can be taken of. That of a cell is the height of its row.</summary>
+    private bool HasHeight => _box.Height != CssConstants.Auto || _box.Display == CssConstants.TableCell
+        || _box is { Position: CssConstants.Absolute or CssConstants.Fixed, Top: not CssConstants.Auto, Bottom: not CssConstants.Auto };
+
+    /// <summary>
+    /// A float is in the line with the text around it. One that is as high as a part of the box would have no height there. So it is in front of
+    /// that line, in the box itself.
+    /// </summary>
+    private void PlaceFloat(CssBox box)
+    {
+        if (!box.Height.Contains('%') || !HasHeight)
+        {
+            box.ParentBox = InLine();
+            return;
+        }
+
+        box.ParentBox = _box;
+        if (_line is null)
+            return;
+
+        _box.Boxes.Remove(box);
+        var boxes = _box.Boxes.Contains(_line) ? _box.Boxes : _placed;
+        boxes.Insert(boxes.LastIndexOf(_line), box);
     }
 
     /// <summary>
