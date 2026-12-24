@@ -133,6 +133,8 @@ internal static partial class PaintWalker
         {
             EmitBoxShadow(fragment, items, inset: false, mayLieUnder: !page.IsFading);
             EmitBackground(fragment, items, page.Viewport);
+            if (page.Plan.ToggleIn(fragment) is { } toggle)
+                EmitToggle(toggle, fragment, items);
             EmitBoxShadow(fragment, items, inset: true);
         }
 

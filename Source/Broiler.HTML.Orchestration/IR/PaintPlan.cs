@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Linq;
 using Broiler.CSS;
+using Broiler.HTML.Dom.Utils;
 using Broiler.Layout.Engine;
 using Broiler.Layout.IR;
 
@@ -24,6 +25,7 @@ internal sealed partial class PaintPlan
     private readonly Dictionary<CssBox, Layer> _layers = [];
     private readonly Dictionary<CssBox, Clip> _clips = [];
     private readonly Dictionary<Fragment, IReadOnlyList<LineFragment>> _lines = [];
+    private readonly Dictionary<Fragment, Toggle> _toggles = [];
     private List<Layer> _topLayer = [];
 
     private PaintPlan(CssBox box, Fragment root) =>
@@ -44,6 +46,9 @@ internal sealed partial class PaintPlan
     /// </summary>
     public IReadOnlyList<LineFragment> LinesOf(Fragment fragment) =>
         _lines.TryGetValue(fragment, out var lines) ? lines : fragment.Lines ?? [];
+
+    /// <summary>The checkbox or radio button that the browser draws in a box, if any.</summary>
+    public Toggle? ToggleIn(Fragment fragment) => _toggles.GetValueOrDefault(fragment);
 
     /// <summary>
     /// Draws up the plan for <paramref name="tree"/>, which has just been built from <paramref name="root"/>, and finds
@@ -110,6 +115,9 @@ internal sealed partial class PaintPlan
         // Columns are painted by their table alone.
         if (fragment.Style.Display is "none" or "table-column" or "table-column-group")
             return;
+
+        if (box is ToggleBox { Toggle: { } toggle })
+            _toggles[fragment] = toggle;
 
         // What is in the top layer belongs to the viewport, wherever it stands.
         bool isInTopLayer = fragment.TopLayerOrder is not null;

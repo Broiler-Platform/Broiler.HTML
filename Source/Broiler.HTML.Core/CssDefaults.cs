@@ -78,9 +78,9 @@ internal static class CssDefaults
         select           { padding: 1px 0; }
         input[type=""hidden""] { display: none; border: none; padding: 0; }
         input[type=""checkbox""],
-        input[type=""radio""] { min-width: 13px; width: 13px; height: 13px;
+        input[type=""radio""] { width: 13px; height: 13px;
                           padding: 0; box-sizing: border-box; }
-        /* 13px square with the border, and the margins Chromium and Firefox give the two. */
+        /* The margins Chromium and Firefox give the two. How they look is up to FieldToggle, unless the page draws them. */
         input[type=""radio""]    { margin: 3px 3px 0 5px; }
         input[type=""checkbox""] { margin: 3px 3px 3px 4px; }
         input[type=""range""] { padding: 0; border: none; }

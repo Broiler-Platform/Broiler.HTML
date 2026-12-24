@@ -360,15 +360,6 @@ internal sealed class LayoutTreeBuilder
             // so layout code can use these instead of accessing HtmlTag directly.
             AssignBoxKindAndAttributes(box);
 
-            // A checkbox or radio the browser draws itself is the widget and nothing around it:
-            // Blink's LayoutTheme takes its padding off, and Gecko does too. reCAPTCHA's own demo
-            // gives its second radio 5px 7px of padding, and it was drawn 14px wider and 10px taller
-            // than the first, its label pushed along, where Chromium draws the two alike.
-            // `appearance: none` hands the box back to the page's styles. The border stays: it is
-            // what draws the box where nothing hosts a widget over it.
-            if (IsNativelyDrawnToggle(box))
-                box.PaddingLeft = box.PaddingTop = box.PaddingRight = box.PaddingBottom = "0";
-
             // HTML5 §4.8.9: <video> and <audio> are replaced elements. Browsers
             // that support these media types never display the fallback content
             // between the tags; they render the poster frame or first frame
@@ -962,6 +953,7 @@ internal sealed class LayoutTreeBuilder
     private void TranslateAttributes(HtmlTag tag, CssBox box)
     {
         InheritRowAlignment(tag, box);
+        InheritTextAlignment(tag, box);
 
         if (!tag.HasAttributes())
             return;
@@ -1239,6 +1231,16 @@ internal sealed class LayoutTreeBuilder
 
         box.VerticalAlign = parent.VerticalAlign;
         RecordPresentationalHint(box, "vertical-align");
+    }
+
+    /// <summary>
+    /// Leaves a header cell the alignment that it takes from its row, its table or the text around that, as a hint. The
+    /// user-agent rule <c>th { text-align: center }</c> is for one that takes none from there (HTML Standard §15.3.8).
+    /// </summary>
+    private void InheritTextAlignment(HtmlTag tag, CssBox box)
+    {
+        if (tag.Name.Equals("th", StringComparison.OrdinalIgnoreCase) && box.TextAlign is not ("" or "start"))
+            RecordPresentationalHint(box, "text-align");
     }
 
     /// <summary>The embedded elements whose <c>align=left|right</c> floats them (HTML §15.4.3).</summary>
@@ -1783,21 +1785,6 @@ internal sealed class LayoutTreeBuilder
 
     private static bool IsInitialBorderStyle(string? style) =>
         string.IsNullOrEmpty(style) || style.Equals(CssConstants.None, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// Whether <paramref name="box"/> is a checkbox or radio <c>&lt;input&gt;</c> drawn with its native
-    /// appearance.
-    /// </summary>
-    /// <remarks>
-    /// The type is read as the shared predicates read it, ASCII case-insensitively and untrimmed, which
-    /// is how HTML matches an enumerated attribute and how the user-agent sheet's
-    /// <c>input[type="checkbox"]</c> rules match. Trimming made <c>type=" checkbox "</c> a toggle here
-    /// while it was a text field everywhere else.
-    /// </remarks>
-    private static bool IsNativelyDrawnToggle(CssBox box) =>
-        box.SourceElement is { } element
-        && (Broiler.Dom.Html.HtmlFormQueries.IsCheckboxInput(element) || Broiler.Dom.Html.HtmlFormQueries.IsRadioInput(element))
-        && !string.Equals(box.Appearance?.Trim(), "none", StringComparison.OrdinalIgnoreCase);
 
     private static void SetUniformBorder(CssBox box, string width, string style, string color)
     {
