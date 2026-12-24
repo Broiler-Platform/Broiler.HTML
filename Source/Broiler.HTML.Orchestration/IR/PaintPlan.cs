@@ -94,23 +94,33 @@ internal sealed partial class PaintPlan
     /// <summary>Whether <see cref="FragmentTreeBuilder"/> takes a box over.</summary>
     private static bool HasFragment(CssBox box) => !box.PositionHidden && !box.ClampedAway;
 
-    private void AddInside(CssBox box, Fragment fragment, Layer context, in Surroundings around)
+    /// <param name="outside">What holds for what is in the box, but is not clipped by it. There is nothing if it clips nothing.</param>
+    private void AddInside(CssBox box, Fragment fragment, Layer context, in Surroundings around, in Surroundings? outside = null)
     {
         if (fragment.Style.Display is "table" or "inline-table")
+        {
             TableTrack.FindIn(box, fragment);
+            TableCaptions.FindFrame(box, fragment);
+        }
 
         // As ChildrenOf, but without allocating anything for each box on the page.
         int next = 0;
         foreach (var child in box.Boxes)
         {
-            if (HasFragment(child) && next < fragment.Children.Count)
+            if (!HasFragment(child) || next >= fragment.Children.Count)
+                continue;
+
+            // A table does not clip its captions, which are outside of its border.
+            if (outside is { } there && child.Display == CssConstants.TableCaption)
+                Add(child, fragment.Children[next++], context, there, isPaintedByItself: true);
+            else
                 Add(child, fragment.Children[next++], context, around);
         }
     }
 
     /// <summary>Adds a box and what is in it.</summary>
     /// <param name="context">The layer that creates the stacking context around it.</param>
-    private void Add(CssBox box, Fragment fragment, Layer context, Surroundings around)
+    private void Add(CssBox box, Fragment fragment, Layer context, Surroundings around, bool isPaintedByItself = false)
     {
         // Columns are painted by their table alone.
         if (fragment.Style.Display is "none" or "table-column" or "table-column-group")
@@ -133,7 +143,7 @@ internal sealed partial class PaintPlan
         bool stacks = isInTopLayer || level is not null || holdsFixed || hasClipPath || CreatesStackingContext(box);
 
         Layer? layer = null;
-        if (stacks || isPositioned)
+        if (stacks || isPositioned || isPaintedByItself)
         {
             layer = new Layer(box, fragment, level ?? 0, clip, contentClip)
             {
@@ -161,7 +171,7 @@ internal sealed partial class PaintPlan
             TextFilledBy: PaintWalker.IsClippedToText(fragment) ? [.. around.TextFilledBy, fragment] : around.TextFilledBy);
 
         int layersBefore = _fragments.Count;
-        AddInside(box, fragment, stacks ? layer! : context, inside);
+        AddInside(box, fragment, stacks ? layer! : context, inside, contentClip == clip ? null : inside with { Flow = clip });
         if (_fragments.Count > layersBefore && box.LineBoxes.Count > 0)
             ShareOutWords(box, fragment);
 

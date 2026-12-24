@@ -73,7 +73,7 @@ internal static partial class PaintWalker
             return;
 
         bool isHidden = mayLieUnder && HidesWhatIsUnderIt(fragment);
-        foreach (var part in PartsOf(fragment))
+        foreach (var part in OwnPartsOf(fragment))
         {
             var box = ShapeOf(fragment, part);
             if (inset)
@@ -528,7 +528,7 @@ internal static partial class PaintWalker
 
         var style = fragment.Style;
         var legendGap = GetFieldsetLegendGap(fragment);
-        foreach (var part in PartsOf(fragment))
+        foreach (var part in OwnPartsOf(fragment))
         {
             var border = part.Of(GetUsedBorder(fragment));
             if (border is { Top: 0, Right: 0, Bottom: 0, Left: 0 })

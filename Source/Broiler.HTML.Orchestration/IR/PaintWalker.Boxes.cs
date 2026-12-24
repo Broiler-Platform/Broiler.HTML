@@ -58,7 +58,18 @@ internal static partial class PaintWalker
     /// </summary>
     private static IEnumerable<BoxPart> BackgroundPartsOf(Fragment fragment) => TableTrack.Of(fragment) is { } track
         ? track.Parts.Where(static cell => cell is { Width: > 0, Height: > 0 }).Select(cell => new BoxPart(cell, track.Box))
-        : PartsOf(fragment);
+        : OwnPartsOf(fragment);
+
+    /// <summary>
+    /// The parts of a box that its shadow, background and border are painted on. For a table, that is all but its captions
+    /// (<see cref="TableCaptions"/>). An outline goes around these, too.
+    /// </summary>
+    private static IEnumerable<BoxPart> OwnPartsOf(Fragment fragment) => TableCaptions.FrameOf(fragment) switch
+    {
+        null => PartsOf(fragment),
+        { Width: > 0, Height: > 0 } frame => [new BoxPart(frame, frame)],
+        _ => [],
+    };
 
     /// <summary>The border box of a part with its round corners. Rows and columns have none (CSS Backgrounds 3, "Effect on Tables").</summary>
     private static RoundBox ShapeOf(Fragment fragment, BoxPart part)
