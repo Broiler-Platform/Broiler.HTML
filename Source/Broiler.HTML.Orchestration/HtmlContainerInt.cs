@@ -1699,6 +1699,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
                 ActualSize = SizeF.Empty;
                 LayoutPassCounter.Record();
                 Grids.Grids.LayOut(Root, environment);
+                PlacedPictures.LayOut(Root, environment, moves: PlacesAnchoredBoxes);
             }
         }
     }

@@ -30,7 +30,7 @@ public sealed class TextPlaceTests
     private static readonly string[] Inlines =
     [
         $"<b style=\"position:absolute;{Look}\"></b>", $"<b style=\"position:absolute;{Look}\"><i>&nbsp;</i></b>", $"<b style=\"position:absolute;display:inline-block;{Look}\"></b>",
-        $"<img style=\"position:absolute;\" {Picture}>", $"<video style=\"position:absolute;{Look}\"></video>",
+        $"<img style=\"position:absolute;\" {Picture}>", $"<object style=\"position:absolute;\" {Picture.Replace("src=", "data=")}></object>", $"<video style=\"position:absolute;{Look}\"></video>",
     ];
 
     /// <summary>Lines of 20 pixels in a box 150 pixels wide, with the place of the block, and how far down it is.</summary>

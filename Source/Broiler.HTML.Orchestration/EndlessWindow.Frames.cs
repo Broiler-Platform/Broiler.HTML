@@ -49,7 +49,7 @@ internal sealed partial class EndlessWindow
     }
 
     /// <summary>Whether a box has its place beside another one (CSS Anchor Positioning), wherever that is.</summary>
-    private static bool IsAnchored(CssBox box) =>
+    public static bool IsAnchored(CssBox box) =>
         box.PositionArea is not (null or "" or CssConstants.None)
         || new[] { box.Top, box.Bottom, box.Left, box.Right }.Any(static inset => inset?.Contains("anchor", StringComparison.OrdinalIgnoreCase) == true);
 

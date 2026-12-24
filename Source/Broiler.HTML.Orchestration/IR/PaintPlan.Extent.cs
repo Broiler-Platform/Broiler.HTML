@@ -72,8 +72,10 @@ internal sealed partial class PaintPlan
 
             for (int i = 0; i < fragment.Lines?.Count; i++)
             {
+                // What is placed elsewhere comes last on a line, and counts there. So this one has nothing else.
                 var line = fragment.Lines[i];
-                Count(new RectangleF(line.X, line.Y, line.Width, line.Height), matrix, shownIn);
+                if (line.Inlines is not [{ Style.Position: "absolute" or "fixed" }, ..])
+                    Count(new RectangleF(line.X, line.Y, line.Width, line.Height), matrix, shownIn);
             }
 
             for (int i = 0; i < fragment.Children.Count; i++)

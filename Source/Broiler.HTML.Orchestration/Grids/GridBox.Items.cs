@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using Broiler.CSS;
+using Broiler.HTML.Orchestration.Parse;
 using Broiler.Layout;
 using Broiler.Layout.Engine;
 
@@ -233,6 +234,8 @@ internal sealed partial class GridBox
         Boxes.Clear();
         Boxes.Add(box);
         box.PerformLayout(g);
+        if (PlacedPictures.IsPicture(box))
+            PlacedPictures.LayOutAgain(box, g);
 
         double beside = area.Width - box.Size.Width - box.ActualMarginLeft - box.ActualMarginRight, below = area.Height - box.Size.Height - box.ActualMarginTop - box.ActualMarginBottom;
         var place = new PointF(

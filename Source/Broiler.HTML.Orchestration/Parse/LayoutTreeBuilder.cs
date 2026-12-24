@@ -2026,7 +2026,7 @@ internal sealed class LayoutTreeBuilder
             {
                 // What is positioned is a block (§9.7), even if its place is where the text has got to.
                 bool isInline = childBox.IsInline, isOwnLineEmpty = true;
-                if (isPositioned && childBox.Display == CssConstants.Inline)
+                if (isPositioned && (childBox.Display == CssConstants.Inline || childBox is CssBoxImage))
                     childBox.Display = CssConstants.Block;
                 CorrectLines(childBox, baseUrl, ref isOwnLineEmpty);
                 if (!isOutOfFlow)
