@@ -89,6 +89,22 @@ public sealed class KeptLinesTests
         }
     }
 
+    /// <summary>A <c>&lt;br></c> behind it makes an empty line, and what floats there is not beside the text.</summary>
+    [Theory]
+    [InlineData("one\n<br>two", "one<br><br>two")]
+    [InlineData("one\n\n<br>", "one<br><br><br>")]
+    [InlineData("<b>one</b> two\n<br><b>three</b>", "<b>one</b> two<br><br><b>three</b>")]
+    [InlineData("one\n\n<img style=\"float:left;width:20px;height:30px;background:#c33\">two", "one<br><br><img style=\"float:left;width:20px;height:30px;background:#c33\">two")]
+    [InlineData("one\n\n<b style=\"float:right;width:20px;height:30px;background:#c33\"></b>", "one<br><br><b style=\"float:right;width:20px;height:30px;background:#c33\"></b>")]
+    public void What_Is_Behind_It_Is_On_The_Next_Line(string text, string expected)
+    {
+        foreach (string box in (string[])[Boxes["a block"], Boxes["a float"], Boxes["a cell"]])
+        {
+            foreach (string whiteSpace in (string[])["pre", "pre-wrap", "pre-line"])
+                AssertAlike(Page(box, expected, "nowrap"), Page(box, text, whiteSpace));
+        }
+    }
+
     /// <summary>Behind it nothing is on the line. So a positioned block is at the top of that line, and not below it.</summary>
     [Theory]
     [InlineData("one\n*two", "one<br>*two")]

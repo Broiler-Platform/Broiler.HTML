@@ -119,7 +119,7 @@ internal sealed class InlineBreaker
     /// </remarks>
     private static bool IsMixed(CssBox box)
     {
-        bool hasLine = false, hasBlock = false;
+        bool hasLine = false, hasBlock = false, isLineOver = false;
         bool keepsBreaks = box.Display == CssConstants.InlineBlock && !box.Boxes.Exists(static child => child.Float != CssConstants.None)
             && box.Boxes.FindLast(IsVisible) is not { IsBrElement: true, Height: LayoutTreeBuilder.EmptyLineHeight };
         foreach (var child in box.Boxes)
@@ -127,9 +127,11 @@ internal sealed class InlineBreaker
             if (child.Display == CssConstants.None || (keepsBreaks && child.IsBrElement))
                 continue;
 
+            // A picture that floats is on a line to layout. What floats behind a line break that is kept comes below that line.
             bool isFloat = child.Float != CssConstants.None;
-            hasLine |= isFloat ? hasBlock : child.IsInline;
-            hasBlock |= !isFloat && (!child.IsInline || (IsInFlow(child) && IsBroken(child)));
+            hasLine |= child.IsInline || (isFloat && hasBlock);
+            hasBlock |= isFloat ? isLineOver : !child.IsInline || (IsInFlow(child) && IsBroken(child));
+            isLineOver = !isFloat && child.IsInline && EndsLine(child);
         }
 
         return hasLine && hasBlock;

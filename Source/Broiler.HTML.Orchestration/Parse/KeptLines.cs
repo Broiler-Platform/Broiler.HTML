@@ -41,7 +41,7 @@ internal static class KeptLines
         box.Boxes.Clear();
         for (int i = 0; i < children.Length; i++)
         {
-            if (HasLines(children[i]) && (isMeasured || IsAtStart(i)))
+            if (HasLines(children[i]) && (isMeasured || IsAtStart(i) || IsBeforeBreak(i)))
                 AddLines(box, children[i]);
             else
                 box.Boxes.Add(children[i]);
@@ -49,6 +49,9 @@ internal static class KeptLines
 
         // A text of nothing but line breaks may stand between two blocks. Layout makes one line too many of it if nothing is before it.
         bool IsAtStart(int index) => children[index].Text.Span.IsWhiteSpace() && !(index == 0 ? box : children[index - 1]).IsInline;
+
+        // To layout a <br> behind a text ends the last line of that, even if the line has been ended already. It makes an empty one then.
+        bool IsBeforeBreak(int index) => EndsLine(children[index]) && index + 1 < children.Length && children[index + 1].IsBrElement;
     }
 
     /// <summary>Whether a text ends with a line break, so that there is nothing on the line behind it.</summary>

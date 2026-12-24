@@ -68,6 +68,7 @@ public sealed class FloatInTextTests : IDisposable
     [InlineData("<div>aa</div>[left]<div>cc</div>", 40, "left@0,20", "aa/cc")]
     [InlineData("<div>aa</div>[left image]<div>cc</div>", 40, "left@0,20", "aa/cc")]
     [InlineData("aa<br>[left]<br>cc", 60, "left@0,20", "aa//cc")]
+    [InlineData("aa<br>[left image]<br>cc", 60, "left@0,20", "aa//cc")]
     public void The_Text_Goes_On_Beside_A_Float(string content, int height, string floats, string lines)
     {
         foreach (string element in new[] { "div", "li" })
@@ -78,6 +79,19 @@ public sealed class FloatInTextTests : IDisposable
             Assert.Equal(floats, Floats());
             Assert.Equal(lines, Lines());
         }
+    }
+
+    /// <summary>A line break makes an empty line beside a float if there is nothing else, too.</summary>
+    [Theory]
+    [InlineData("[left]<br>")]
+    [InlineData("[left image]<br>")]
+    [InlineData("[left image] <b style=\"display:none\">x</b> <br>")]
+    public void An_Empty_Line_Beside_A_Float_Has_A_Height(string content)
+    {
+        Open($"<div id=\"box\" style=\"width:200px\">{content}</div>");
+
+        Assert.Equal("200x20", Size("box"));
+        Assert.Equal("left@0,0", Floats());
     }
 
     /// <summary>A box as wide as its content is as wide as the longest line in it, with the floats on that.</summary>
@@ -114,6 +128,7 @@ public sealed class FloatInTextTests : IDisposable
     [InlineData("aa [left] bb<div>cc</div>", "48x40", "left@0,0", "aa@8,0 bb@32,0 cc@0,20")]
     [InlineData("aa [right] bb<div>cc</div>", "48x40", "right@40,0", "aa@0,0 bb@24,0 cc@0,20")]
     [InlineData("aa<br>[left]bb cc", "48x40", "left@0,20", "aa@0,0 bb@8,20 cc@32,20")]
+    [InlineData("aa<br><b>[left]bb</b> cc", "48x40", "left@0,20", "aa@0,0 bb@8,20 cc@32,20")]
     public void The_Text_Goes_On_In_An_Inline_Block(string content, string size, string floats, string words)
     {
         // The box is three lines tall then, and not two.
