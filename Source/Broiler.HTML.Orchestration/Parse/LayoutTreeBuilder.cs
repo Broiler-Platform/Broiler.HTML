@@ -364,7 +364,7 @@ internal sealed class LayoutTreeBuilder
             // that support these media types never display the fallback content
             // between the tags; they render the poster frame or first frame
             // instead.  Since this renderer cannot decode media streams, render
-            // them as inline-block boxes with the default intrinsic dimensions
+            // them as empty boxes with the default intrinsic dimensions
             // (300×150 for video, 300×54 for audio with controls).
             bool isVideo = box.HtmlTag.Name.Equals("video", StringComparison.OrdinalIgnoreCase);
             bool isAudio = !isVideo && box.HtmlTag.Name.Equals("audio", StringComparison.OrdinalIgnoreCase);
@@ -380,7 +380,16 @@ internal sealed class LayoutTreeBuilder
             }
             else if (isVideo || isAudio)
             {
-                box.Display = CssConstants.InlineBlock;
+                box.Display = MediaDisplay(box.Display);
+
+                // Being replaced, a block goes beside a float or below it, and not behind it
+                // (CSS2.1 §9.5). Layout does that with a box that hides what reaches out of it,
+                // and nothing does here. An item has no floats beside it.
+                if (box.Display == CssConstants.Block
+                    && box.ParentBox is not { Display: "flex" or "inline-flex" or "grid" or "inline-grid" })
+                {
+                    box.Overflow = CssConstants.Hidden;
+                }
 
                 // Honour explicit width/height HTML attributes; fall back to the
                 // default intrinsic size per the HTML spec.
@@ -492,6 +501,23 @@ internal sealed class LayoutTreeBuilder
         if (engine != null && _htmlContainer != null && box.SourceElement is { } element)
             FieldContent.Arrange(box, element, _htmlContainer.FormState, engine, baseUrl);
     }
+
+    /// <summary>
+    /// The <c>display</c> that a <c>&lt;video&gt;</c> or an <c>&lt;audio&gt;</c> is laid out with, for its computed one. As it is
+    /// a replaced element, that only says how it takes part in what is around it, as a block, on a line or not at all, and
+    /// nothing of its inside: <c>table</c> is a block, too.
+    /// </summary>
+    /// <remarks>
+    /// Each was an inline-block, whatever its author said. A video with <c>display: none</c> or <c>hidden</c> was there, one with
+    /// <c>display: block; margin: 0 auto</c> was not centred, and there was room for text below it. <c>contents</c> stays as it
+    /// is, which comes to <c>none</c> with the other box fix-ups.
+    /// </remarks>
+    private static string MediaDisplay(string display) => display switch
+    {
+        CssConstants.None or "contents" => display,
+        _ when display.Contains(CssConstants.Inline, StringComparison.OrdinalIgnoreCase) => CssConstants.InlineBlock,
+        _ => CssConstants.Block,
+    };
 
     /// <summary>
     /// CSS2.1 §9.7: Relationships between 'display', 'position', and 'float'. When 'float' is
@@ -1548,7 +1574,7 @@ internal sealed class LayoutTreeBuilder
 
     /// <summary>
     /// HTML §4.8.9: a <c>&lt;video&gt;</c> is a replaced element. Broiler cannot decode video streams, so —
-    /// like a supporting UA with no poster/frame to show — it paints as an inline-block replaced box at its
+    /// like a supporting UA with no poster/frame to show — it paints as an empty replaced box at its
     /// used size (the CSS-default intrinsic 300×150, or an author CSS size / the <c>width</c>/<c>height</c>
     /// presentation attributes), and its inline fallback content between the tags does not lay
     /// out or paint. Runs post-cascade so a cascade-time hide of a block fallback child cannot be re-shown
@@ -1564,7 +1590,15 @@ internal sealed class LayoutTreeBuilder
         if (box.HtmlTag != null
             && box.HtmlTag.Name.Equals("video", StringComparison.OrdinalIgnoreCase))
         {
-            box.Display = CssConstants.InlineBlock;
+            // It has its display from the cascade (MediaDisplay). An item of a flex container is a block since then, and goes
+            // back to an inline-block: as a block with nothing in it, a video would shrink in a column that is too low for it,
+            // where browsers leave it its height. In all else, Broiler.Layout after 0.1.0-preview.28 lays it out as a block.
+            if (box.Display == CssConstants.Block && box.ParentBox is { Display: "flex" or "inline-flex" }
+                && box.Position is not (CssConstants.Absolute or CssConstants.Fixed))
+            {
+                box.Display = CssConstants.InlineBlock;
+            }
+
             // Author CSS sizing wins; otherwise the width/height presentation attributes, then the CSS
             // replaced-element intrinsic default 300×150.
             if (box.Width == CssConstants.Auto)
@@ -2346,8 +2380,11 @@ internal sealed class LayoutTreeBuilder
     /// <para>The auto height is left for the layout engine to transfer from the
     /// used width (<c>CssBox.TryResolveAspectRatioBlockHeight</c>), because a
     /// <c>100%</c> or percentage width is not known here. The reverse transfer — an
-    /// auto width from a definite height — is done directly, and only for a pixel
-    /// height, since a percentage height needs the same layout knowledge.</para>
+    /// auto width from a height — is done directly for one in pixels. What another
+    /// comes to is not known here, either: <c>50%</c>, <c>fit-content</c>, or <c>1em</c>
+    /// within a <c>max-height</c>. So the element gets a natural size, as a
+    /// <c>&lt;canvas&gt;</c> has one, and the layout engine finds the width by that.
+    /// With <c>100%</c>, an icon with <c>height: 1em</c> was as wide as its block.</para>
     /// </summary>
     private static void ApplySvgReplacedSizing(CssBox box)
     {
@@ -2374,11 +2411,13 @@ internal sealed class LayoutTreeBuilder
 
         if (hasRatio && widthIsAuto)
         {
-            // A definite height gives the width directly; otherwise the auto width
-            // resolves to 100% of the containing block and the layout engine
-            // transfers it back into the auto height.
+            // A height in pixels gives the width directly, and any other through the
+            // layout engine; otherwise the auto width resolves to 100% of the containing
+            // block and the layout engine transfers it back into the auto height.
             if (!heightIsAuto && TryParsePixelLength(box.Height, out double heightPx))
                 box.Width = FormatPixels(heightPx * ratio);
+            else if (!heightIsAuto && !IsAsWideAsItsContainer(box) && TryGetNaturalSvgHeight(box, out double naturalHeight))
+                SetNaturalSvgSize(box, naturalHeight * ratio, naturalHeight);
             else
                 box.Width = "100%";
 
@@ -2393,6 +2432,157 @@ internal sealed class LayoutTreeBuilder
         if (heightIsAuto && !hasRatio)
             box.Height = "150px";
     }
+
+    /// <summary>
+    /// The natural height, in pixels, of an outer <c>&lt;svg&gt;</c> that has a CSS <c>height</c> and no width: that of its attribute.
+    /// Without the attribute, it has a natural ratio, but no height. Beside a CSS height that is one, such as <c>1em</c>, nothing
+    /// but the ratio counts, and the height in its <c>viewBox</c> serves for the other.
+    /// </summary>
+    /// <returns><c>false</c> if it fills its block instead, as with <c>auto</c>: without the attribute, and with a CSS height that
+    /// goes by the content, or that is a percentage of a height that is not given.</returns>
+    private static bool TryGetNaturalSvgHeight(CssBox box, out double height)
+    {
+        var attribute = SvgDimensionAttribute(box, "height");
+
+        if (!IsAutoLength(attribute) && !attribute.Contains('%'))
+        {
+            height = CssLengthParser.ParseLength(attribute, 0, box.GetEmHeight());
+        }
+        else if (CssBox.IsIntrinsicSizingHeightKeyword(box.Height) || box.HeightPercentageResolvesToAuto())
+        {
+            height = 0;
+        }
+        else if (!TryParseSvgViewBox(box, out _, out height))
+        {
+            height = 150;
+        }
+
+        return height > 0 && double.IsFinite(height);
+    }
+
+    /// <summary>
+    /// Leaves the width of an <c>&lt;svg&gt;</c> to the layout engine, which finds it by the natural size of a replaced element.
+    /// </summary>
+    private static void SetNaturalSvgSize(CssBox box, double width, double height)
+    {
+        box.IntrinsicReplacedSize = new System.Drawing.SizeF((float)width, (float)height);
+
+        // What reaches out of it is hidden, so as a flex item, it can shrink to nothing (CSS Flexbox §4.5). Broiler.Layout
+        // 0.1.0-preview.28 lets a replaced element do that only where it has a min-width, if only of 0.
+        box.IsMinWidthSpecified = true;
+
+        // `normal` does not stretch a replaced element in a grid (CSS Grid §6.2), but the layout engine takes it for `stretch`
+        // where it hides what reaches out of it.
+        if (box.ParentBox is { Display: "grid" or "inline-grid" } grid && SelfAlignment(box, grid) is null)
+            box.JustifySelf = "start";
+
+        LeaveOutPercentagesOfNothing(box);
+    }
+
+    /// <summary>
+    /// In a block whose own height is a percentage of nothing, the percentages in the heights of an <c>&lt;svg&gt;</c> are <c>auto</c>
+    /// and no limits (CSS 2.1 §10.5, §10.7). This says so to the layout engine.
+    /// </summary>
+    /// <remarks>
+    /// Broiler.Layout 0.1.0-preview.28 takes them of the height that the block has so far, or had in the last layout. That goes by the
+    /// <c>&lt;svg&gt;</c> itself: beside a drawing that fills the block, it was thousands of pixels high, and more each time the page was
+    /// laid out. With a later version this can go, which also finds a height for such a block in an item that a row stretches.
+    /// </remarks>
+    private static void LeaveOutPercentagesOfNothing(CssBox box)
+    {
+        if (box.Position is CssConstants.Absolute or CssConstants.Fixed || !IsPercentageOfNothing(BlockAround(box)))
+            return;
+
+        if (box.Height.Contains('%'))
+        {
+            box.Height = CssConstants.Auto;
+
+            // A percentage is not the `auto` of an item that a row stretches.
+            if (box.ParentBox is { } row && row.IsRowFlexContainer()
+                && (box.AlignSelf is null or "" or CssConstants.Auto ? row.AlignItems : box.AlignSelf) is null or "" or "normal" or "stretch")
+            {
+                box.AlignSelf = "flex-start";
+            }
+        }
+
+        if (box.MinHeight.Contains('%'))
+            box.MinHeight = "0";
+        if (box.MaxHeight.Contains('%'))
+            box.MaxHeight = CssConstants.None;
+    }
+
+    /// <summary>
+    /// Whether the height of a block is a percentage, and no block around it has a height that this could refer to, so that it is as
+    /// high as its content. Not where layout finds a height by a ratio, or by the distances to the top and the bottom.
+    /// </summary>
+    private static bool IsPercentageOfNothing(CssBox block)
+    {
+        if (!block.Height.Contains('%'))
+            return false;
+
+        for (; block.Height.Contains('%'); block = BlockAround(block))
+        {
+            // What a positioned box refers to has a height, and so has the window.
+            if (block.Position is CssConstants.Absolute or CssConstants.Fixed || BlockAround(block).ParentBox is null)
+                return false;
+        }
+
+        return (IsAutoLength(block.Height) || CssBox.IsIntrinsicSizingHeightKeyword(block.Height)) && IsAutoLength(block.AspectRatio)
+            && (block.Position is not (CssConstants.Absolute or CssConstants.Fixed) || IsAutoLength(block.Top) || IsAutoLength(block.Bottom));
+    }
+
+    /// <summary>
+    /// The containing block of a box in the flow. Each item of a flex container or a grid is one, but at this time it may still have
+    /// the <c>display: inline</c> of a link.
+    /// </summary>
+    private static CssBox BlockAround(CssBox box)
+    {
+        var block = box.ContainingBlock;
+
+        for (var parent = box.ParentBox; parent != null && parent != block; parent = parent.ParentBox)
+        {
+            if (IsItem(parent))
+                return parent;
+        }
+
+        return block;
+    }
+
+    private static bool IsItem(CssBox box) => box.ParentBox is { Display: "flex" or "inline-flex" or "grid" or "inline-grid" };
+
+    /// <summary>
+    /// Whether the container of an <c>&lt;svg&gt;</c> without a width stretches it, and <c>100%</c> is the width that this gives it.
+    /// It is not with margins, padding or borders, nor in a container that is as wide as its content.
+    /// </summary>
+    /// <remarks>
+    /// Broiler.Layout 0.1.0-preview.28 does not stretch a replaced element across a flex column, and neither that nor a later one
+    /// holds it to its <c>max-width</c> in a grid.
+    /// </remarks>
+    private static bool IsAsWideAsItsContainer(CssBox box)
+    {
+        if (box.ParentBox is not { } container
+            || !IsNothing(box.MarginLeft) || !IsNothing(box.MarginRight) || !IsNothing(box.PaddingLeft) || !IsNothing(box.PaddingRight)
+            || box.BorderLeftStyle != CssConstants.None || box.BorderRightStyle != CssConstants.None)
+        {
+            return false;
+        }
+
+        return container.Display switch
+        {
+            "flex" => container.Float == CssConstants.None && container.Position is not (CssConstants.Absolute or CssConstants.Fixed)
+                && FlexGridItemBlockification.IsStretchedColumnFlexItem(box),
+            "grid" or "inline-grid" => SelfAlignment(box, container) == "stretch",
+            _ => false,
+        };
+
+        static bool IsNothing(string length) => string.IsNullOrEmpty(length) || TryParsePixelLength(length, out double pixels) && pixels == 0;
+    }
+
+    /// <summary>The <c>justify-self</c> of an item of <paramref name="grid"/>, or that of all its items, and <c>null</c> for <c>normal</c>.</summary>
+    private static string? SelfAlignment(CssBox item, CssBox grid) =>
+        item.JustifySelf is not (null or "" or CssConstants.Auto or "normal") ? item.JustifySelf
+        : grid.JustifyItems is not (null or "" or "legacy" or "normal") ? grid.JustifyItems
+        : null;
 
     /// <summary>
     /// True when <paramref name="box"/> sits inside another <c>&lt;svg&gt;</c> — i.e. it is a
@@ -2442,7 +2632,14 @@ internal sealed class LayoutTreeBuilder
     /// </summary>
     private static bool TryParseSvgViewBoxRatio(CssBox box, out double ratio)
     {
-        ratio = 0;
+        ratio = TryParseSvgViewBox(box, out double width, out double height) ? width / height : 0;
+        return double.IsFinite(ratio) && ratio > 0;
+    }
+
+    /// <summary>The width and the height in a <c>viewBox</c> (see <see cref="TryParseSvgViewBoxRatio"/>).</summary>
+    private static bool TryParseSvgViewBox(CssBox box, out double width, out double height)
+    {
+        width = height = 0;
 
         var raw = box.HtmlTag?.TryGetAttribute("viewBox");
         if (string.IsNullOrWhiteSpace(raw))
@@ -2461,11 +2658,8 @@ internal sealed class LayoutTreeBuilder
                 return false;
         }
 
-        if (!(numbers[2] > 0) || !(numbers[3] > 0))
-            return false;
-
-        ratio = numbers[2] / numbers[3];
-        return double.IsFinite(ratio) && ratio > 0;
+        (width, height) = (numbers[2], numbers[3]);
+        return width > 0 && height > 0;
     }
 
     private static readonly char[] ViewBoxSeparators = [' ', '\t', '\r', '\n', '\f', ','];
