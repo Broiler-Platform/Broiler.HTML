@@ -330,8 +330,8 @@ internal sealed class DomUtils
             }
         }
 
-        // empty span box
-        if (box.Boxes.Count < 1 && box.Text.Length > 0 && box.Text.Span.IsWhiteSpace())
+        // the space between two boxes, which has no word, unlike a no-break space or white space that is kept
+        if (box.Boxes.Count < 1 && box.Words.Count < 1 && box.Text.Length > 0 && box.Text.Span.IsWhiteSpace())
             sb.Append(' ');
 
         // deep traversal

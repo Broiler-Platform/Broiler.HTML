@@ -212,7 +212,7 @@ internal static class InlineRuns
         if (!box.Text.IsEmpty)
         {
             char character = box.Text.Span[step > 0 ? 0 : ^1];
-            return !char.IsWhiteSpace(character) || character == '\u00a0' || box.WhiteSpace is CssConstants.Pre or CssConstants.PreWrap;
+            return !LayoutTreeBuilder.CollapsibleWhiteSpace.Contains(character) || box.WhiteSpace is CssConstants.Pre or CssConstants.PreWrap;
         }
 
         if (!box.IsInline)

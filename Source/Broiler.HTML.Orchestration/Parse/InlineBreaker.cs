@@ -120,14 +120,11 @@ internal sealed class InlineBreaker
     }
 
     /// <summary>
-    /// A <c>&lt;br&gt;</c> ends the line before it, and makes an empty one where there is none. Layout asks the box before it
-    /// which it is.
+    /// A <c>&lt;br&gt;</c> ends the line before it. If there is none it makes an empty one, and has been given its height for
+    /// that.
     /// </summary>
     private void PlaceLineBreak(CssBox lineBreak)
     {
-        if (_line is null || !CssLayoutEngine.BrEndsLineOf(_line))
-            lineBreak.Height = LayoutTreeBuilder.EmptyLineHeight;
-
         EndLine();
         lineBreak.ParentBox = _box;
     }

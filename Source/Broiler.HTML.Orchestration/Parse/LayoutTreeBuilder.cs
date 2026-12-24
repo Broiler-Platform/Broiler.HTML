@@ -1307,6 +1307,24 @@ internal sealed class LayoutTreeBuilder
         }
     }
 
+    /// <summary>
+    /// The white space that collapses (CSS Text 3 §4.1). <see cref="char.IsWhiteSpace(char)"/> has more: a no-break
+    /// space or an em space is text, and a line that holds nothing else is as tall as any other.
+    /// </summary>
+    internal const string CollapsibleWhiteSpace = " \t\n\f\r";
+
+    /// <summary>
+    /// Whether spaces of any kind are dropped at <paramref name="index"/> of <paramref name="box"/>. Browsers' parsers
+    /// move text out of a table. Broiler.Dom.Html leaves a no-break space there, where it would be a cell and push the
+    /// others aside. And a fieldset has a legend only if that is the first box in it.
+    /// </summary>
+    private static bool DropsSpaces(CssBox box, int index) => box.HtmlTag?.Name switch
+    {
+        HtmlConstants.Table or HtmlConstants.Thead or HtmlConstants.Tbody or HtmlConstants.Tfoot or HtmlConstants.Tr => true,
+        "fieldset" => index + 1 < box.Boxes.Count && box.Boxes[index + 1].HtmlTag?.Name == "legend",
+        _ => false,
+    };
+
     private static void CorrectTextBoxes(CssBox box)
     {
         for (int i = box.Boxes.Count - 1; i >= 0; i--)
@@ -1315,7 +1333,8 @@ internal sealed class LayoutTreeBuilder
             if (!childBox.Text.IsEmpty)
             {
                 // is the box has text
-                var keepBox = !childBox.Text.Span.IsWhiteSpace();
+                var text = childBox.Text.Span;
+                var keepBox = text.IndexOfAnyExcept(CollapsibleWhiteSpace) >= 0 && !(text.IsWhiteSpace() && DropsSpaces(box, i));
 
                 // is the box is pre-formatted
                 keepBox = keepBox || childBox.WhiteSpace == CssConstants.Pre || childBox.WhiteSpace == CssConstants.PreWrap;
@@ -2083,10 +2102,13 @@ internal sealed class LayoutTreeBuilder
             {
                 bool isOwnLineEmpty = true;
                 CorrectLineBreaksBlocks(childBox, ref isOwnLineEmpty);
-                if (!isOutOfFlow)
-                    isLineEmpty = !isOnLineWhole;
 
-                // After a line break that white-space keeps, the line that the float is on is a new one.
+                // After a line break that white-space keeps, a new line begins. Layout has made it already after one that is all
+                // there is on its line.
+                if (!isOutOfFlow)
+                    isLineEmpty = !isOnLineWhole || (InlineRuns.EndsInLine(childBox) == false && !(isLineEmpty && childBox.Words.Count == 1));
+
+                // The line that a float is on is a new one after it, too.
                 else if (childBox.Float != CssConstants.None && i > 0 && InlineRuns.EndsInLine(box.Boxes[i - 1]) == false)
                     isLineEmpty = true;
             }
@@ -2099,15 +2121,13 @@ internal sealed class LayoutTreeBuilder
 
     /// <summary>
     /// Returns whether <paramref name="box"/> is an atomic inline-level box
-    /// (<c>inline-block</c>, <c>inline-flex</c>, or <c>inline-grid</c>).  Such a
+    /// (<c>inline-block</c>, <c>inline-flex</c>, <c>inline-grid</c> or <c>inline-table</c>).  Such a
     /// box participates in the inline formatting context — it occupies the
     /// current line — so for <c>&lt;br&gt;</c> empty-line accounting it counts
     /// as inline content, not as a preceding block.
     /// </summary>
     private static bool IsAtomicInlineLevel(CssBox box)
-        => box.Display == CssConstants.InlineBlock
-           || box.Display == "inline-flex"
-           || box.Display == "inline-grid";
+        => box.Display is CssConstants.InlineBlock or "inline-flex" or "inline-grid" or "inline-table";
 
     private static void CorrectBlockInsideInline(CssBox box, Uri baseUrl)
     {
