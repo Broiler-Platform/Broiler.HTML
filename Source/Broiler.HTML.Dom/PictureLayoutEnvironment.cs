@@ -10,7 +10,7 @@ namespace Broiler.HTML.Dom;
 
 /// <summary>
 /// The layout environment of a picture. It is that of the page, except that an absolutely positioned picture does not make the page
-/// any wider by a percentage of a width that nobody knows yet.
+/// any larger by a percentage of a width or a height that nobody knows yet.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -19,17 +19,22 @@ namespace Broiler.HTML.Dom;
 /// counts a picture: one behind the text of a page made an image that follows its content as wide as an image can get.
 /// </para>
 /// <para>
+/// A box that is as tall as its content has no height before that has been laid out. A picture in it with <c>height: 100%</c> gets
+/// the height that goes with its width at first, and is laid out again when the box has its height. The page stayed as tall as the
+/// picture was at first, for layout only ever makes a page larger.
+/// </para>
+/// <para>
 /// The place to settle this is where layout reports how far the picture reaches. Only then can it be asked what the percentages are
 /// a part of, for a block that wide shrinks to its content as soon as that has been laid out.
 /// </para>
 /// </remarks>
-internal sealed partial class PictureLayoutEnvironment(IHtmlContainerInt container, HtmlLayoutEnvironment page, CssBoxImage picture)
+internal sealed partial class PictureLayoutEnvironment(IHtmlContainerInt container, HtmlLayoutEnvironment page, CssBox picture)
     : HtmlLayoutEnvironment(container)
 {
     /// <summary>A box at least this wide has no width of its own. Layout draws the line there as well.</summary>
     private const double NoWidth = 90999;
 
-    /// <summary>Gives each picture in a tree of boxes an environment of its own.</summary>
+    /// <summary>Gives each picture in a tree of boxes an environment of its own, and each canvas, which has a shape as well.</summary>
     /// <param name="root">The root of the tree, which has the environment of the page.</param>
     public static void GiveToPictures(CssBox root, IHtmlContainerInt container)
     {
@@ -38,8 +43,8 @@ internal sealed partial class PictureLayoutEnvironment(IHtmlContainerInt contain
 
         void Visit(CssBox box)
         {
-            if (box is CssBoxImage picture)
-                picture.LayoutEnvironment = new PictureLayoutEnvironment(container, page, picture);
+            if (box is CssBoxImage || box.IntrinsicReplacedSize is not null)
+                box.LayoutEnvironment = new PictureLayoutEnvironment(container, page, box);
 
             foreach (var child in box.Boxes)
                 Visit(child);
@@ -72,7 +77,18 @@ internal sealed partial class PictureLayoutEnvironment(IHtmlContainerInt contain
     public override SizeF ActualSize
     {
         get => base.ActualSize;
-        set => base.ActualSize = GoesByUnknownWidth() ? value with { Width = Math.Max(base.ActualSize.Width, OwnReach()) } : value;
+        set
+        {
+            var before = base.ActualSize;
+            if (GoesByUnknownWidth())
+                value.Width = Math.Max(before.Width, OwnReach());
+
+            // A width that the style does not give goes with the height.
+            if (GoesByUnknownHeight())
+                value = new SizeF(LengthOf(picture.Width, NoWidth) > 0 ? value.Width : before.Width, before.Height);
+
+            base.ActualSize = value;
+        }
     }
 
     /// <summary>Whether the picture gets wider with the box that it is placed in, while nobody knows how wide that is.</summary>
@@ -86,14 +102,25 @@ internal sealed partial class PictureLayoutEnvironment(IHtmlContainerInt contain
         && picture.PercentageSizeBasisWidth() is >= NoWidth or <= 0
         && WidthIn(2 * NoWidth) > WidthIn(NoWidth);
 
+    /// <summary>
+    /// Whether the picture is as tall as a part of the box that it is placed in, or at most so, while that has no height yet.
+    /// Of a vertical picture this cannot be said, as layout takes its width for its height.
+    /// </summary>
+    private bool GoesByUnknownHeight() =>
+        picture.Position == CssConstants.Absolute
+        && !CssWritingMode.IsVertical(picture.WritingMode)
+        && (picture.Height.Contains('%') || picture.MaxHeight.Contains('%'))
+        && !picture.TryGetPercentageBlockSizeBasis(out _);
+
     /// <summary>How wide its style makes the picture in a box of this width. It is 0 if the style leaves that to the picture.</summary>
     private double WidthIn(double around)
     {
-        double width = LengthOf(picture.Width), most = LengthOf(picture.MaxWidth);
-        return Math.Max(most > 0 ? Math.Min(width, most) : width, LengthOf(picture.MinWidth));
-
-        double LengthOf(string length) => CssLengthParser.ParseLength(length, around, picture.GetEmHeight());
+        double width = LengthOf(picture.Width, around), most = LengthOf(picture.MaxWidth, around);
+        return Math.Max(most > 0 ? Math.Min(width, most) : width, LengthOf(picture.MinWidth, around));
     }
+
+    /// <summary>A length in pixels, in a box of this width. Words such as <c>auto</c> are 0.</summary>
+    private double LengthOf(string length, double around) => CssLengthParser.ParseLength(length, around, picture.GetEmHeight());
 
     /// <summary>
     /// How far the picture reaches with what is left of its width if percentages come to nothing, such as a <c>min-width</c> in

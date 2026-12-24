@@ -5,12 +5,18 @@ using Broiler.HTML.Image;
 namespace Broiler.HTML.Tests;
 
 /// <summary>
-/// A picture that is absolutely positioned, as one behind the text of a hero, does not make a page any wider by a percentage of a
-/// width that nobody knows. What else there is of its width counts.
+/// A picture that is absolutely positioned, as one behind the text of a hero, does not make a page any larger by a percentage of a
+/// width or a height that nobody knows. What else there is of its size counts.
 /// </summary>
 /// <remarks>
+/// <para>
 /// A page of unknown width is laid out 99,999 pixels wide first. Since Broiler.Layout preview.28, a picture with
 /// <c>width: 100%</c> counted for as wide as that beside a block, and an image that follows its content was 4,096 pixels wide.
+/// </para>
+/// <para>
+/// In a box that is as tall as its content, a picture with <c>height: 100%</c> is as tall as goes with its width at first. The page
+/// stayed as tall as that, also in a window: 400 pixels for a line of text with a picture behind it that is 800 wide.
+/// </para>
 /// </remarks>
 public sealed class PlacedPictureTests
 {
@@ -24,6 +30,9 @@ public sealed class PlacedPictureTests
 
     /// <summary>Something 60 x 40 pixels large, as wide in any font.</summary>
     private const string Content = "<div style=\"width:60px;height:40px\"></div>";
+
+    /// <summary>The same, but only 20 pixels tall. The picture is taller than that if it is as wide.</summary>
+    private const string Line = "<div style=\"width:60px;height:20px\"></div>";
 
     private static string Picture(string style) => $"<img id=p style=\"position:absolute;{style}\" src=\"{Source}\">";
 
@@ -195,6 +204,118 @@ public sealed class PlacedPictureTests
         Assert.Equal(Math.Max(60, container.GetElementRectangle("p")!.Value.Right), container.ActualSize.Width);
     }
 
+    /// <summary>
+    /// A box that is as tall as its content is not made any taller by a picture that is a part of that, and neither is the image, nor
+    /// the page in a window.
+    /// </summary>
+    [Theory]
+    [InlineData("inset:0;width:100%;height:100%")]
+    [InlineData("inset:0;width:100%;height:100%;display:block;object-fit:cover")]
+    [InlineData("left:0;top:0;width:100%;height:50%")]
+    [InlineData("left:0;top:0;width:100%;height:calc(100% - 4px)")]
+    [InlineData("left:0;top:0;width:100%;height:stretch")]
+    [InlineData("left:0;bottom:0;width:100%;height:50%")]
+    [InlineData("left:0;top:0;width:100%;max-height:100%")]
+    [InlineData("left:0;top:0;width:100%;height:90px;max-height:100%")]
+    [InlineData("left:0;top:0;height:100%")]
+    [InlineData("right:0;top:0;height:100%")]
+    [InlineData("left:0;top:0;height:100%;min-width:100%")]
+    public void An_Image_Is_As_Tall_As_The_Content(string style)
+    {
+        string hero = $"<div style=\"position:relative\">{Picture(style)}{Line}</div>";
+        using var window = LaidOut(hero, new SizeF(800, 0));
+
+        Assert.Equal(new Size(60, 20), ImageOf(hero));
+        Assert.Equal(new Size(60, 20), ImageOf(hero, maxWidth: 800));
+        Assert.Equal(new SizeF(800, 20), window.ActualSize);
+    }
+
+    /// <summary>It does not matter what gives the box its height, nor where the picture is in it.</summary>
+    [Theory]
+    [InlineData("<div class=h>LINE PICTURE</div>")]
+    [InlineData("<div class=h><div>PICTURE</div>LINE</div>")]
+    [InlineData("<div class=h><picture style=\"display:block\">PICTURE</picture>LINE</div>")]
+    [InlineData("<div class=h><div style=\"position:absolute;inset:0\">PICTURE</div>LINE</div>")]
+    [InlineData("<div class=h style=\"padding:9px 5px\">PICTURE LINE</div>")]
+    [InlineData("<div class=h style=\"border:3px solid\">PICTURE LINE</div>")]
+    [InlineData("<div class=h style=\"min-height:25px\">PICTURE LINE</div>")]
+    [InlineData("<div class=h style=\"max-height:15px\">PICTURE LINE</div>")]
+    [InlineData("<div class=h style=\"overflow:hidden\">PICTURE LINE</div>")]
+    [InlineData("<div class=h style=\"display:flex\">PICTURE LINE</div>")]
+    [InlineData("<div class=h style=\"display:flex;flex-direction:column\">PICTURE LINE</div>")]
+    [InlineData("<div class=h style=\"display:inline-block;vertical-align:top\">PICTURE LINE</div>")]
+    [InlineData("<div class=h style=\"float:left\">PICTURE LINE</div>")]
+    [InlineData("<div style=\"position:absolute;left:0;top:0\">PICTURE LINE</div>")]
+    [InlineData("<div class=h>PICTURE LINE</div><div class=h>PICTURE LINE LINE</div>")]
+    [InlineData("LINE<div class=h>PICTURE</div>LINE")]
+    public void The_Box_May_Be_Any_That_Is_As_Tall_As_Its_Content(string page)
+    {
+        page = "<style>.h{position:relative}</style>" + page.Replace("LINE", Line);
+
+        Assert.Equal(ImageOf(page.Replace("PICTURE", string.Empty)), ImageOf(page.Replace("PICTURE", Picture(Whole))));
+    }
+
+    /// <summary>
+    /// The same for a picture in an inline element, which most are that come in a <c>picture</c>, and for one in a grid, which is
+    /// laid out on lines at first.
+    /// </summary>
+    [Theory]
+    [InlineData("<div class=h><picture>PICTURE</picture>LINE</div>")]
+    [InlineData("<div class=h><a href=\"#\">PICTURE</a>LINE</div>")]
+    [InlineData("<div class=h style=\"display:grid\">PICTURE LINE</div>")]
+    public void The_Picture_Takes_No_Room_On_A_Line(string page)
+    {
+        using var probe = LaidOut($"<div id=h style=\"position:relative\"><a>{Picture("height:90px")}</a>{Line}</div>");
+        Assert.SkipUnless(
+            probe.GetElementRectangle("h")!.Value.Height == 20, "This Broiler.Layout gives a placed picture room on a line, as 0.1.0-preview.28 does.");
+
+        Assert.Equal(new Size(60, 20), ImageOf("<style>.h{position:relative}</style>" + page.Replace("LINE", Line).Replace("PICTURE", Picture(Whole))));
+    }
+
+    /// <summary>What reaches out of the box counts, and so does a width in pixels while the height is not known.</summary>
+    [Theory]
+    [InlineData("width:200px;height:100%", 200, 20)]
+    [InlineData("width:200px;max-height:100%", 200, 20)]
+    [InlineData("width:200px", 200, 100)]
+    [InlineData("width:100%", 60, 30)]
+    [InlineData("width:100%;height:90px", 60, 90)]
+    [InlineData("width:100%;height:200%", 60, 40)]
+    [InlineData("width:100%;height:10px;min-height:200%", 60, 40)]
+    [InlineData("height:200%", 80, 40)]
+    [InlineData("width:100%;height:100%;top:auto;bottom:-10px", 60, 30)]
+    public void A_Height_Of_Its_Own_Counts(string style, int width, int height) =>
+        Assert.Equal(new Size(width, height), ImageOf($"<div style=\"position:relative\">{Picture("left:0;top:0;" + style)}{Line}</div>"));
+
+    /// <summary>Layout does not lay a picture in an inline block out again when that has its height. Its width counts all the same.</summary>
+    [Fact]
+    public void A_Width_In_Pixels_Counts_In_An_Inline_Block() =>
+        Assert.Equal(new Size(200, 20), ImageOf($"<div style=\"position:relative;display:inline-block;vertical-align:top\">{Picture("left:0;top:0;width:200px;height:100%")}{Line}</div>"));
+
+    /// <summary>Everything that has a shape of its own is laid out like that.</summary>
+    [Theory]
+    [InlineData("<canvas width=120 height=60 style=\"STYLE\"></canvas>")]
+    [InlineData("<object data=\"SOURCE\" style=\"STYLE\"></object>")]
+    [InlineData("<video style=\"STYLE\"></video>")]
+    [InlineData("<svg viewBox=\"0 0 2 1\" style=\"STYLE\"></svg>")]
+    public void Not_Only_Pictures(string element)
+    {
+        element = element.Replace("STYLE", "position:absolute;" + Whole).Replace("SOURCE", Source);
+
+        Assert.Equal(new Size(60, 20), ImageOf($"<div style=\"position:relative\">{element}{Line}</div>"));
+    }
+
+    /// <summary>All of the picture shows in a box that is as tall as its content.</summary>
+    [Fact]
+    public void The_Picture_Fills_The_Box()
+    {
+        using var image = HtmlRender.RenderToImageAutoSizedWithStyleSet(Page($"<div style=\"position:relative\">{Picture(Whole)}{Line}</div>"));
+
+        Assert.Equal((60, 20), (image.Width, image.Height));
+        Assert.Equal(
+            [new BColor(255, 0, 0), new BColor(0, 255, 0), new BColor(0, 0, 255), new BColor(255, 255, 0)],
+            [image.GetPixel(2, 2), image.GetPixel(57, 2), image.GetPixel(2, 17), image.GetPixel(57, 17)]);
+    }
+
     /// <summary>A picture in the flow makes the page as wide as it is, and the one that is placed gets as wide as that.</summary>
     [Theory]
     [InlineData("", 120)]
@@ -224,6 +345,15 @@ public sealed class PlacedPictureTests
         container.MaxSize = window;
         container.PerformLayout();
         Assert.Equal(expected.GetElementRectangle("p"), container.GetElementRectangle("p"));
+    }
+
+    /// <summary>Its height counts, though layout takes its width for that, which is a percentage.</summary>
+    [Fact]
+    public void A_Vertical_Picture_Counts_With_Its_Height()
+    {
+        using var window = LaidOut($"<div style=\"position:relative\">{Picture("left:0;top:0;width:100%;writing-mode:vertical-rl")}{Line}</div>", new SizeF(120, 0));
+
+        Assert.Equal(60, window.ActualSize.Height);
     }
 
     /// <summary>
