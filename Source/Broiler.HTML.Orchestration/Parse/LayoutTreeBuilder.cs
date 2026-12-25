@@ -305,7 +305,8 @@ internal sealed class LayoutTreeBuilder
             // is "stylesheet" (e.g. rel="appendix stylesheet"). See HtmlLinkTypes.
             if (!sheetDisabled &&
                 box.HtmlTag.Name.Equals("link", StringComparison.OrdinalIgnoreCase) &&
-                ContainsStylesheetRel(box.GetAttribute("rel", string.Empty)))
+                ContainsStylesheetRel(box.GetAttribute("rel", string.Empty)) &&
+                ApplicableSheets.IsCss(box.HtmlTag))
             {
                 // It is loaded in any case, as in browsers: what does not apply now may do so on paper, or in a wider window.
                 _stylesheetLoader.LoadStylesheet(box.GetAttribute("href", string.Empty), (Dictionary<string, string>)box.HtmlTag.Attributes, out string? stylesheet, out Broiler.CSS.CssStyleSheet? stylesheetModel);
