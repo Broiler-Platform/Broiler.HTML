@@ -20,12 +20,18 @@ public static partial class HtmlGraphicsRenderListBuilder
     /// What is in the clip at <paramref name="start"/>, if that is part of a box with round corners: a background, a
     /// border or a shadow. One that needs an image may lie in a clip without them, and then gets one image for all of it.
     /// </summary>
+    /// <remarks>
+    /// Such a part is one background, or any number of borders, and begins with something that fills the clip. All else is
+    /// what a box shows in it.
+    /// </remarks>
     private static List<DisplayItem>? FindRoundPart(IReadOnlyList<DisplayItem> items, int start)
     {
-        bool isRound = IsRound(items[start]);
-        if (!isRound && (start + 1 >= items.Count || !IsRound(items[start + 1])))
+        bool isRound = IsRoundClip(items[start]);
+        if (!isRound && (start + 1 >= items.Count || !IsRoundClip(items[start + 1])))
             return null;
 
+        var shape = ((ClipItem)items[isRound ? start : start + 1]).ClipRect;
+        DisplayItem? first = null;
         for (int index = start, depth = 0; index < items.Count; index++)
         {
             switch (items[index])
@@ -38,7 +44,11 @@ public static partial class HtmlGraphicsRenderListBuilder
                     if (--depth == 0)
                         return isRound ? [.. items.Skip(start + 1).Take(index - start - 1)] : null;
                     break;
-                case FillRectItem or DrawBorderItem or DrawTiledImageItem or DrawTiledGradientItem or BlendModeItem or RestoreBlendModeItem:
+                case FillRectItem or DrawTiledImageItem or DrawTiledGradientItem when first is null && items[index].Bounds.Contains(shape):
+                case DrawBorderItem when first is DrawBorderItem || (first is null && items[index].Bounds.Contains(shape)):
+                    first ??= items[index];
+                    break;
+                case BlendModeItem or RestoreBlendModeItem:
                     break;
                 default:
                     return null;
@@ -46,26 +56,25 @@ public static partial class HtmlGraphicsRenderListBuilder
         }
 
         return null;
-
-        static bool IsRound(DisplayItem item) => item is ClipItem { Polygon: null } clip && RoundBox.Of(clip).IsRound;
     }
 
     private static void DrawRoundPart(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
-        Dictionary<object, BImageHandle> imageCache, ClipItem clip, List<DisplayItem> part, RectangleF? visible, double opacity)
+        Dictionary<object, BImageHandle> imageCache, RoundPartItem item, RectangleF? visible, double opacity)
     {
+        var (clip, part, grid) = (item.Clip, item.Items, item.Grid);
         var box = RoundBox.Of(clip);
         RectangleF shown = VisiblePart(box.Rect, visible);
         if (!IsDrawable(shown) || opacity <= 0)
             return;
 
         if (part is [FillRectItem fill] && fill.Bounds.Contains(box.Rect)
-            && TryDrawWhole(list, box, line: 0f, ToColor(fill.Color, opacity), (rect, radii, color) => list.FillRoundedRect(ToRect(rect), color, radii.Width, radii.Height)))
+            && TryDrawWhole(list, grid, box, line: 0f, ToColor(fill.Color, opacity), (rect, radii, color) => list.FillRoundedRect(ToRect(rect), color, radii.Width, radii.Height)))
         {
             return;
         }
 
         if (part is [DrawBorderItem border] && IsEven(border, box, opacity) && (float)border.Widths.Top is var line
-            && TryDrawWhole(list, box, line, ToColor(border.TopColor, opacity), (rect, radii, color) => StrokeInside(list, renderer, rect, radii, line, color)))
+            && TryDrawWhole(list, grid, box, line, ToColor(border.TopColor, opacity), (rect, radii, color) => StrokeInside(list, renderer, rect, radii, line, color)))
         {
             return;
         }
@@ -73,7 +82,7 @@ public static partial class HtmlGraphicsRenderListBuilder
         // A wide shadow is soft with the pixels of the page, too. It has many steps, of three items each.
         int scale = part.Count > 40 || shown.Width * shown.Height > LargeImage ? 1 : ImageScale(renderer);
         var items = new DisplayList { Items = [clip, .. part, new RestoreItem { Bounds = clip.Bounds }] };
-        if (!TryDrawWithCorners(list, renderer, images, imageCache, box.Rect, items, visible, scale, opacity))
+        if (!TryDrawWithCorners(list, renderer, images, imageCache, grid, box.Rect, items, visible, scale, opacity))
             DrawAsImage(list, renderer, images, items, shown, scale, opacity);
     }
 
@@ -85,7 +94,7 @@ public static partial class HtmlGraphicsRenderListBuilder
     /// quarters, each as though all were like the one in it. Returns <see langword="false"/> if there is no place between
     /// the corners to divide it at.
     /// </summary>
-    private static bool TryDrawWhole(BRenderList list, RoundBox box, float line, BColor color, Action<RectangleF, SizeF, BColor> draw)
+    private static bool TryDrawWhole(BRenderList list, PixelGrid grid, RoundBox box, float line, BColor color, Action<RectangleF, SizeF, BColor> draw)
     {
         if (color.A == 0)
             return true;
@@ -99,7 +108,8 @@ public static partial class HtmlGraphicsRenderListBuilder
         var rect = box.Rect;
         float left = Largest(box.TopLeft.Width, box.BottomLeft.Width), right = Largest(box.TopRight.Width, box.BottomRight.Width);
         float top = Largest(box.TopLeft.Height, box.TopRight.Height), bottom = Largest(box.BottomLeft.Height, box.BottomRight.Height);
-        if (!TrySplit(rect.Left + left, rect.Right - right, out float x) || !TrySplit(rect.Top + top, rect.Bottom - bottom, out float y))
+        float x = grid.NearestAcross((rect.Left + left + rect.Right - right) / 2), y = grid.NearestDown((rect.Top + top + rect.Bottom - bottom) / 2);
+        if (x < rect.Left + left || x > rect.Right - right || y < rect.Top + top || y > rect.Bottom - bottom || (grid.IsTurned && color.A < 255))
             return false;
 
         DrawQuarter(RectangleF.FromLTRB(rect.Left, rect.Top, x, y), box.TopLeft, 0f, 0f);
@@ -126,14 +136,44 @@ public static partial class HtmlGraphicsRenderListBuilder
     }
 
     /// <summary>
-    /// Finds a place between two others that lies on the edge of a pixel on most scaled displays too, as every fourth does:
-    /// at 125, 150 and 175 percent. Direct2D smooths the edges of what it draws, and where two parts met within a pixel,
-    /// what is under them would shine through.
+    /// The places in a box where a pixel ends on most scaled displays too, as every fourth of the page does: at 125, 150 and
+    /// 175 percent. Direct2D smooths the edges of what it draws, and where two parts met within a pixel, what is under them
+    /// would shine through.
     /// </summary>
-    private static bool TrySplit(float from, float to, out float place)
+    /// <param name="toPage">The way from the coordinates of the box to those of the page.</param>
+    private readonly struct PixelGrid(BMatrix3x2 toPage)
     {
-        place = MathF.Round((from + to) / 8f) * 4f;
-        return from <= place && place <= to;
+        /// <summary>Whether the box is turned or mirrored. It has no such places then.</summary>
+        public bool IsTurned => !IsUpright(toPage);
+
+        /// <summary>How long a distance down in the box is on the page.</summary>
+        public double OnPage(float distance) => distance * toPage.M22;
+
+        /// <summary>How long a distance down on the page is in the box.</summary>
+        public float InBox(double distance) => (float)(distance / toPage.M22);
+
+        public float NextAcross(float x) => Place(x, toPage.M11, toPage.M31, 1);
+
+        public float LastAcross(float x) => Place(x, toPage.M11, toPage.M31, -1);
+
+        public float NearestAcross(float x) => Place(x, toPage.M11, toPage.M31, 0);
+
+        public float NextDown(float y) => Place(y, toPage.M22, toPage.M32, 1);
+
+        public float LastDown(float y) => Place(y, toPage.M22, toPage.M32, -1);
+
+        public float NearestDown(float y) => Place(y, toPage.M22, toPage.M32, 0);
+
+        private float Place(float position, double scale, double start, int direction)
+        {
+            if (IsTurned)
+                return position;
+
+            // One that is meant to be such a place is, however it was rounded.
+            double fourths = ((position * scale) + start) / 4, nearest = Math.Round(fourths);
+            double place = direction == 0 || Math.Abs(fourths - nearest) < 0.001 ? nearest : direction > 0 ? Math.Ceiling(fourths) : Math.Floor(fourths);
+            return (float)(((place * 4) - start) / scale);
+        }
     }
 
     /// <summary>
@@ -178,11 +218,14 @@ public static partial class HtmlGraphicsRenderListBuilder
     /// <summary>
     /// Draws a part of a box with an image for each corner, and what lies between them, where all edges are straight, with the
     /// commands for any other box. Two corners with no room between them, as at the round end of a button, are one image.
-    /// Returns <see langword="false"/> for dashes, which run on around a corner, and for what blends.
+    /// Returns <see langword="false"/> for dashes, which run on around a corner, for what blends, and in a box that is turned.
     /// </summary>
     private static bool TryDrawWithCorners(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
-        Dictionary<object, BImageHandle> imageCache, RectangleF rect, DisplayList items, RectangleF? visible, int scale, double opacity)
+        Dictionary<object, BImageHandle> imageCache, PixelGrid grid, RectangleF rect, DisplayList items, RectangleF? visible, int scale, double opacity)
     {
+        if (grid.IsTurned)
+            return false;
+
         // How far the corners reach, of all that is in the part.
         float left = rect.Left, top = rect.Top, right = rect.Right, bottom = rect.Bottom;
         ClipItem? roundClip = null;
@@ -202,8 +245,16 @@ public static partial class HtmlGraphicsRenderListBuilder
             }
         }
 
-        (left, right) = Between(left, right, rect.Left, rect.Right);
-        (top, bottom) = Between(top, bottom, rect.Top, rect.Bottom);
+        left = left > rect.Left ? grid.NextAcross(left) : left;
+        right = right < rect.Right ? grid.LastAcross(right) : right;
+        top = top > rect.Top ? grid.NextDown(top) : top;
+        bottom = bottom < rect.Bottom ? grid.LastDown(bottom) : bottom;
+
+        // Without any room between two corners those at the start are gone, and the others have all of the side.
+        if (left > right)
+            left = right = rect.Left;
+        if (top > bottom)
+            top = bottom = rect.Top;
         DrawBand(RectangleF.FromLTRB(left, rect.Top, right, top), isBesideCorners: true);
         DrawBand(RectangleF.FromLTRB(rect.Left, top, rect.Right, bottom), isBesideCorners: false);
         DrawBand(RectangleF.FromLTRB(left, bottom, right, rect.Bottom), isBesideCorners: true);
@@ -220,15 +271,6 @@ public static partial class HtmlGraphicsRenderListBuilder
             top = Math.Max(top, shape.Rect.Top + Math.Max(shape.TopLeft.Height, shape.TopRight.Height));
             right = Math.Min(right, shape.Rect.Right - Math.Max(shape.TopRight.Width, shape.BottomRight.Width));
             bottom = Math.Min(bottom, shape.Rect.Bottom - Math.Max(shape.BottomLeft.Height, shape.BottomRight.Height));
-        }
-
-        // The room between two corners, up to where a pixel ends on most scaled displays too (see TrySplit). Without any it
-        // lies at the start, so that the corners there are gone and the others have all of the side.
-        static (float From, float To) Between(float from, float to, float start, float end)
-        {
-            from = from > start ? MathF.Ceiling(from / 4f) * 4f : start;
-            to = to < end ? MathF.Floor(to / 4f) * 4f : end;
-            return from <= to ? (from, to) : (start, start);
         }
 
         void DrawCorner(RectangleF corner) => DrawAsImage(list, renderer, images, items, VisiblePart(corner, visible), scale, opacity);
@@ -308,7 +350,13 @@ public static partial class HtmlGraphicsRenderListBuilder
         }
 
         // Edges lie where the pixels of the images are.
-        RectangleF ToPixels(RectangleF exact) => RectangleF.FromLTRB(ToPixel(exact.Left), ToPixel(exact.Top), ToPixel(exact.Right), ToPixel(exact.Bottom));
+        RectangleF ToPixels(RectangleF exact) => HtmlGraphicsRenderListBuilder.ToPixels(exact, scale);
+    }
+
+    /// <summary>A box with its edges between the pixels of an image that has <paramref name="scale"/> of them for one of the page.</summary>
+    private static RectangleF ToPixels(RectangleF exact, int scale)
+    {
+        return RectangleF.FromLTRB(ToPixel(exact.Left), ToPixel(exact.Top), ToPixel(exact.Right), ToPixel(exact.Bottom));
 
         float ToPixel(float position) => MathF.Floor((position * scale) + 0.5f) / scale;
     }

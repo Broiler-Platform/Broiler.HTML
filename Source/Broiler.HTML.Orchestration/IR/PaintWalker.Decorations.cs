@@ -34,7 +34,8 @@ internal static partial class PaintWalker
 
         foreach (var child in fragment.Children)
         {
-            if (!string.Equals(child.Style.Display, "inline", StringComparison.Ordinal))
+            // A picture that floats is inline to layout, but it is painted by itself, with its background below it.
+            if (!string.Equals(child.Style.Display, "inline", StringComparison.Ordinal) || child.Style.Float is "left" or "right")
                 continue;
             if (page.Plan.IsLayer(child))
                 continue;
@@ -319,7 +320,8 @@ internal static partial class PaintWalker
     }
 
     /// <summary>Paints a border that is the same on all sides, inside the edge of <paramref name="outer"/>.</summary>
-    private static void EmitFrame(List<DisplayItem> items, RoundBox outer, double width, BColor color, string style = "solid")
+    /// <param name="bottomRight">The colour of the sides at the bottom and on the right, if they have another one.</param>
+    private static void EmitFrame(List<DisplayItem> items, RoundBox outer, double width, BColor color, string style = "solid", BColor? bottomRight = null)
     {
         if (outer.IsRound)
             items.Add(outer.ToClip());
@@ -329,8 +331,8 @@ internal static partial class PaintWalker
             Bounds = outer.Rect,
             Widths = new BoxEdges(width, width, width, width),
             TopColor = color,
-            RightColor = color,
-            BottomColor = color,
+            RightColor = bottomRight ?? color,
+            BottomColor = bottomRight ?? color,
             LeftColor = color,
             Style = style,
             TopStyle = style,
@@ -390,12 +392,13 @@ internal static partial class PaintWalker
         }
     }
 
-    private static void EmitReplacedImage(Fragment fragment, List<DisplayItem> items)
+    /// <param name="clip">Where the box shows what is in it, if it clips that (<see cref="PaintPlan.ClipOf"/>).</param>
+    private static void EmitReplacedImage(Fragment fragment, List<DisplayItem> items, RoundBox? clip, Page page)
     {
-        // SVG content for <object data="...svg"> elements — render via SvgRenderer.
+        // An <svg>, or an <object> that shows an SVG file.
         if (!string.IsNullOrEmpty(fragment.SvgContent))
         {
-            EmitSvgContent(fragment, items);
+            EmitDrawing(fragment, items, clip, page);
             return;
         }
 
@@ -407,22 +410,10 @@ internal static partial class PaintWalker
         // height because CssBox.Size is not set for inline boxes during layout.
         // The correct dimensions are in InlineRects (from CssBox.Rectangles),
         // populated during line-box layout.
-        var rects = GetPaintRects(fragment);
-        var border = fragment.Border;
-        var padding = fragment.Padding;
-
-        foreach (var bounds in rects)
+        foreach (var content in ContentEdgesOf(fragment, clip))
         {
-            if (bounds.Width <= 0 || bounds.Height <= 0)
-                continue;
-
             // Image dest rect: inside border + padding (matching CssBoxImage.PaintImp)
-            var r = new RectangleF(
-                (float)Math.Floor(bounds.X + border.Left + padding.Left),
-                (float)Math.Floor(bounds.Y + border.Top + padding.Top),
-                bounds.Width - (float)(border.Left + border.Right + padding.Left + padding.Right),
-                bounds.Height - (float)(border.Top + border.Bottom + padding.Top + padding.Bottom));
-
+            var r = content.Rect;
             if (r.Width > 0 && r.Height > 0)
             {
                 // CSS Images 3 §5.5/§5.6: object-fit sizes the content against its intrinsic size
@@ -437,9 +428,11 @@ internal static partial class PaintWalker
                     continue;
 
                 // The concrete object size can leave the content box — `cover` always does on one
-                // axis — and CSS Images 3 clips the overflow to it rather than scaling it away.
-                if (placement.NeedsClip)
-                    items.Add(new ClipItem { Bounds = r, ClipRect = r });
+                // axis — and CSS Images 3 clips the overflow to it rather than scaling it away. Round corners
+                // cut away more of it (CSS Backgrounds 3 §5.3).
+                bool clips = placement.NeedsClip || content.IsRound;
+                if (clips)
+                    items.Add(content.ToClip());
 
                 items.Add(new DrawImageItem
                 {
@@ -449,40 +442,54 @@ internal static partial class PaintWalker
                     DestRect = placement.Dest,
                 });
 
-                if (placement.NeedsClip)
+                if (clips)
                     items.Add(new RestoreItem { Bounds = r });
             }
         }
     }
 
     /// <summary>
-    /// Renders SVG content stored on the fragment using <see cref="SvgRenderer"/>.
+    /// The content box of a picture, with round corners that run along those of its border: one for each part of it. Its
+    /// place is in whole pixels.
     /// </summary>
-    private static void EmitSvgContent(Fragment fragment, List<DisplayItem> items)
+    /// <remarks>
+    /// Without padding, a box that clips has cut the same corners already. Cut twice, less of a pixel at their edge would
+    /// show.
+    /// </remarks>
+    private static IEnumerable<RoundBox> ContentEdgesOf(Fragment fragment, RoundBox? clip)
     {
-        if (string.IsNullOrEmpty(fragment.SvgContent))
-            return;
-
-        var rects = GetPaintRects(fragment);
-        var border = fragment.Border;
-        var padding = fragment.Padding;
-
-        foreach (var bounds in rects)
+        bool isCut = clip is { IsRound: true } && fragment.Padding is { Top: 0, Right: 0, Bottom: 0, Left: 0 };
+        foreach (var part in PartsOf(fragment))
         {
-            if (bounds.Width <= 0 || bounds.Height <= 0)
+            var edge = ShapeOf(fragment, part).Inset(fragment.Border).Inset(fragment.Padding);
+            var place = WholePixels.Of(edge.Rect);
+            yield return isCut ? new RoundBox(place) : edge with { Rect = place };
+        }
+    }
+
+    /// <summary>
+    /// Shows an SVG that stands in the page. It is drawn as a picture in the size that it has in the image or the window, and the units in it are
+    /// those of the page, before that is zoomed.
+    /// </summary>
+    private static void EmitDrawing(Fragment fragment, List<DisplayItem> items, RoundBox? clip, Page page)
+    {
+        float zoom = (float)fragment.Style.EffectiveZoom;
+        bool isCut = fragment.Style.Overflow != "visible";
+        foreach (var content in ContentEdgesOf(fragment, clip))
+        {
+            var r = content.Rect;
+            if (r is not { Width: > 0, Height: > 0 } || page.Drawings.Of(fragment.SvgContent!, new SizeF(r.Width / zoom, r.Height / zoom), isCut) is not var (picture, area))
                 continue;
 
-            var r = new RectangleF(
-                (float)Math.Floor(bounds.X + border.Left + padding.Left),
-                (float)Math.Floor(bounds.Y + border.Top + padding.Top),
-                bounds.Width - (float)(border.Left + border.Right + padding.Left + padding.Right),
-                bounds.Height - (float)(border.Top + border.Bottom + padding.Top + padding.Bottom));
+            bool clips = isCut && content.IsRound;
+            if (clips)
+                items.Add(content.ToClip());
 
-            if (r.Width > 0 && r.Height > 0)
-                // Pass the box's effective CSS zoom so a view-box-less SVG's raw user-unit geometry scales
-                // with the box (a view-boxed SVG is unaffected — its scale derives from the zoomed bounds).
-                // 1.0 while the native-zoom engine is off, so this is inert by default.
-                items.AddRange(SvgRenderer.RenderSvgContent(fragment.SvgContent, r, fragment.Style.EffectiveZoom));
+            var place = new RectangleF(r.X + (area.X * zoom), r.Y + (area.Y * zoom), area.Width * zoom, area.Height * zoom);
+            items.Add(new DrawImageItem { Bounds = place, ImageHandle = picture, DestRect = place });
+
+            if (clips)
+                items.Add(new RestoreItem { Bounds = r });
         }
     }
 
@@ -635,31 +642,6 @@ internal static partial class PaintWalker
                     CornerSw = ring.BottomLeft.Width,
                 });
             }
-        }
-    }
-
-    private static bool HasOutline(ComputedStyle style) => style.OutlineWidth > 0
-        && !string.IsNullOrEmpty(style.OutlineStyle)
-        && !style.OutlineStyle.Equals("none", StringComparison.OrdinalIgnoreCase)
-        && !style.OutlineStyle.Equals("hidden", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// CSS UI §2: paints the element's outline just outside the border edge,
-    /// separated by <c>outline-offset</c>. The outline takes no layout space, so it
-    /// is drawn as a uniform border on the border-box inflated by
-    /// <c>outline-offset + outline-width</c> (the band between that rect's edge and
-    /// the offset gap is exactly the outline).
-    /// </summary>
-    private static void EmitOutline(Fragment fragment, List<DisplayItem> items)
-    {
-        var style = fragment.Style;
-
-        // 'auto' (focus ring) has no defined appearance here; render it solid.
-        string drawStyle = style.OutlineStyle.Equals("auto", StringComparison.OrdinalIgnoreCase) ? "solid" : style.OutlineStyle;
-        foreach (var part in PartsOf(fragment))
-        {
-            var inner = ShapeOf(fragment, part).Outset((float)style.OutlineOffset);
-            EmitFrame(items, inner.Grow((float)style.OutlineWidth, keepsSquare: true), style.OutlineWidth, style.ActualOutlineColor, drawStyle);
         }
     }
 

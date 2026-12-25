@@ -5,7 +5,6 @@ using System.Linq;
 using Broiler.HTML.Dom.Parse;
 using Broiler.HTML.Dom;
 using HtmlConstants = Broiler.HTML.Core.Utils.HtmlConstants;
-using Broiler.HTML.Core.Entities;
 using Broiler.HTML.Core;
 
 using HtmlTag = Broiler.Layout.HtmlTag;
@@ -150,6 +149,9 @@ internal sealed class LayoutTreeBuilder
                 GeneratesPseudoElements(styleSet, before: true),
                 GeneratesPseudoElements(styleSet, before: false));
             GenerateNativeBackdrops(root, engine, baseUrl);
+            CurrentColor.Resolve(root);
+            if (engine is not null)
+                SvgPresentation.Prepare(root, engine, _authorEngine);
             SetTextSelectionStyle(htmlContainer, root, engine);
         }
 
@@ -164,15 +166,16 @@ internal sealed class LayoutTreeBuilder
             // item ends up with: an <img> item blockified to `block` is wrapped by
             // CorrectImgBoxes, and a blockified item takes part in the inline/block corrections
             // as the block-level box it has become.
+            LooseText.Join(root);
             Broiler.Layout.Engine.FlexGridItemBlockification.Generate(root);
 
-            CorrectTextBoxes(root);
             CorrectImgBoxes(root, baseUrl);
             CorrectObjectBoxes(root);
             CorrectFramesetBoxes(root);
             CorrectIframeBoxes(root);
             CorrectVideoBoxes(root);
             CorrectCanvasBoxes(root);
+            CorrectVerticalPictures(root);
             CorrectProgressBoxes(root, baseUrl);
             CorrectSelectMultipleBoxes(root, baseUrl);
 
@@ -184,12 +187,14 @@ internal sealed class LayoutTreeBuilder
             // block-level box it is.
             Broiler.Layout.Engine.AnonymousTableBoxes.Generate(root, baseUrl);
 
+            KeptLines.Break(root);
+            Blanks.Collapse(root);
             bool isLineEmpty = true;
-            CorrectLineBreaksBlocks(root, ref isLineEmpty);
-            InlineRuns.WrapBesideImages(root, baseUrl);
-            CorrectInlineBoxesParent(root, baseUrl);
-            CorrectBlockInsideInline(root, baseUrl);
-            CorrectInlineBoxesParent(root, baseUrl);
+            var frames = new Dictionary<CssBox, InlineFrame>();
+            CorrectLines(root, baseUrl, frames, ref isLineEmpty);
+            InlineBreaker.BreakAll(root, baseUrl, frames);
+            foreach (var frame in frames.Values)
+                frame.Complete(baseUrl);
         }
 
         // Last, as the cascade makes boxes for pictures as well.
@@ -240,6 +245,8 @@ internal sealed class LayoutTreeBuilder
                 engine,
                 GeneratesPseudoElements(styleSet, before: true),
                 GeneratesPseudoElements(styleSet, before: false));
+            if (engine is not null)
+                SvgPresentation.Prepare(nestedRoot, engine, authorEngine);
         }
         finally
         {
@@ -343,6 +350,8 @@ internal sealed class LayoutTreeBuilder
 
         if (box.HtmlTag != null)
         {
+            CurrentColor.SetInitialBorders(box);
+
             // Presentation attributes are low-priority author hints. Project the shared
             // origin-aware stylesheet + inline cascade over them. Every element box carries
             // a SourceElement, so this is the only author/UA cascade path.
@@ -380,7 +389,9 @@ internal sealed class LayoutTreeBuilder
             }
             else if (isVideo || isAudio)
             {
-                box.Display = CssConstants.InlineBlock;
+                // Like an <svg> below it is a block, a float or hidden if the page says so.
+                if (box.Display == CssConstants.Inline)
+                    box.Display = CssConstants.InlineBlock;
 
                 // Honour explicit width/height HTML attributes; fall back to the
                 // default intrinsic size per the HTML spec.
@@ -413,9 +424,8 @@ internal sealed class LayoutTreeBuilder
             }
 
             // SVG §7.1: Inline <svg> elements are replaced elements rendered as
-            // inline-block boxes.  Their child elements (rect, circle, path, etc.)
-            // are not CSS-visible — the SVG subtree is serialised to markup and
-            // rendered later by SvgRenderer via PaintWalker.
+            // inline-block boxes. What is in them is drawn from its markup as one picture
+            // (PaintWalker.EmitDrawing), and has no boxes in the page (SvgPresentation.Prepare).
             if (!isVideo && !isAudio &&
                 box.HtmlTag.Name.Equals("svg", StringComparison.OrdinalIgnoreCase))
             {
@@ -429,21 +439,8 @@ internal sealed class LayoutTreeBuilder
                 // (css/compositing/line-with-svg-background is ten such block <svg>s and came
                 // out two to a row), and `svg { display: none }` was overridden into a visible
                 // box, so an author-hidden SVG painted.
-                //
-                // A *nested* <svg> is SVG content rather than a CSS box, and the loop below
-                // deliberately hides every child of the SVG it sits in. Reading the author's
-                // display off such a box would read that hiding back as `display: none` and
-                // drop the inner viewport for good, so only the outermost <svg> — the one that
-                // really is a replaced element in the host document — takes the cascaded value.
-                if (!HasSvgAncestor(box))
-                {
-                    if (box.Display == CssConstants.Inline)
-                        box.Display = CssConstants.InlineBlock;
-                }
-                else
-                {
+                if (box.Display == CssConstants.Inline)
                     box.Display = CssConstants.InlineBlock;
-                }
 
                 ApplySvgReplacedSizing(box);
 
@@ -468,6 +465,10 @@ internal sealed class LayoutTreeBuilder
         // check if the box has an animation-name that references a known
         // @keyframes rule and apply the computed animated values.
         CssAnimationResolver.ResolveAnimations(box, styleSet.AuthorStyleSheet);
+
+        // Blanks between the rows and cells of a table and between items are never shown, even if the page keeps all others.
+        if (HoldsItems(box) || box.Display is "table" or "inline-table" or "table-row" or "table-row-group" or "table-header-group" or "table-footer-group")
+            box.Boxes.RemoveAll(static child => !child.Text.IsEmpty && child.Text.Span.IndexOfAnyExcept(" \t\r\n\f") < 0);
 
         foreach (var childBox in box.Boxes)
         {
@@ -608,7 +609,7 @@ internal sealed class LayoutTreeBuilder
         if (style.TryGetValue("color", out var foreground))
             htmlContainer.SelectionForeColor = htmlContainer.ParseCssColor(foreground);
 
-        if (style.TryGetValue("background-color", out var background))
+        if (BackgroundShorthand.ColorOf(style) is { } background)
             htmlContainer.SelectionBackColor = htmlContainer.ParseCssColor(background);
     }
 
@@ -689,6 +690,7 @@ internal sealed class LayoutTreeBuilder
         }
 
         // Apply pseudo-element CSS declarations.
+        CurrentColor.SetInitialBorders(pseudoBox);
         foreach (var prop in properties)
         {
             var value = prop.Value;
@@ -698,7 +700,10 @@ internal sealed class LayoutTreeBuilder
                 CssUtils.SetPropertyValue(pseudoBox, prop.Key, value);
         }
 
+        BackgroundShorthand.Apply(pseudoBox, properties);
+        CurrentColor.Apply(pseudoBox, properties);
         IndividualTransforms.Apply(pseudoBox, properties);
+        OverflowDirections.Apply(pseudoBox, properties);
 
         // A floated pseudo-element is block-level, as a floated element is (CSS2.1 §9.7); left
         // inline, a floated ::after with text laid out no content and painted nothing.
@@ -907,7 +912,7 @@ internal sealed class LayoutTreeBuilder
             HtmlConstants.Font => BoxKind.Font,
             HtmlConstants.Input => BoxKind.Input,
             "h1" or "h2" or "h3" or "h4" or "h5" or "h6" => BoxKind.Heading,
-            "object" when box is CssBoxImage => BoxKind.ReplacedImage,
+            "object" or "embed" when box is CssBoxImage => BoxKind.ReplacedImage,
             _ => BoxKind.Anonymous,
         };
 
@@ -967,8 +972,10 @@ internal sealed class LayoutTreeBuilder
                         // previously supplied by a UA `table { border-color }`
                         // rule, removed because it blocked author shorthands
                         // (CssDefaults.cs). Apply the grey directly on the
-                        // attribute path so author CSS is unaffected.
-                        box.BorderLeftColor = box.BorderTopColor = box.BorderRightColor = box.BorderBottomColor = "#dfdfdf";
+                        // attribute path so author CSS is unaffected. Around a
+                        // picture the border has the colour of the text.
+                        if (tag.Name == HtmlConstants.Table)
+                            box.BorderLeftColor = box.BorderTopColor = box.BorderRightColor = box.BorderBottomColor = "#dfdfdf";
                     }
                     box.BorderLeftWidth = box.BorderTopWidth = box.BorderRightWidth = box.BorderBottomWidth = TranslateLength(value);
 
@@ -1386,50 +1393,6 @@ internal sealed class LayoutTreeBuilder
         }
     }
 
-    private static void CorrectTextBoxes(CssBox box)
-    {
-        for (int i = box.Boxes.Count - 1; i >= 0; i--)
-        {
-            var childBox = box.Boxes[i];
-            if (!childBox.Text.IsEmpty)
-            {
-                // is the box has text
-                var keepBox = !childBox.Text.Span.IsWhiteSpace();
-
-                // is the box is pre-formatted
-                keepBox = keepBox || childBox.WhiteSpace == CssConstants.Pre || childBox.WhiteSpace == CssConstants.PreWrap;
-
-                // is the box is only one in the parent
-                keepBox = keepBox || box.Boxes.Count == 1;
-
-                // is it a whitespace between two inline boxes
-                keepBox = keepBox || (i > 0 && i < box.Boxes.Count - 1 && box.Boxes[i - 1].IsInline && box.Boxes[i + 1].IsInline);
-
-                // is first/last box where is in inline box and it's next/previous box is inline
-                keepBox = keepBox || (i == 0 && box.Boxes.Count > 1 && box.Boxes[1].IsInline && box.IsInline) || (i == box.Boxes.Count - 1 && box.Boxes.Count > 1 && box.Boxes[i - 1].IsInline && box.IsInline);
-
-                // is it a whitespace between two words, with a float beside it
-                keepBox = keepBox || InlineRuns.PartsWords(box, i);
-
-                if (keepBox)
-                {
-                    // valid text box, parse it to words
-                    childBox.ParseToWords();
-                }
-                else
-                {
-                    // remove text box that has no 
-                    box.Boxes.RemoveAt(i);
-                }
-            }
-            else
-            {
-                // recursive
-                CorrectTextBoxes(childBox);
-            }
-        }
-    }
-
     private static void CorrectImgBoxes(CssBox box, Uri baseUrl)
     {
         for (int i = box.Boxes.Count - 1; i >= 0; i--)
@@ -1441,12 +1404,18 @@ internal sealed class LayoutTreeBuilder
             // keep the width it was declared with. See FlexGridItemBlockification.IsRowFlexItem,
             // which is where that decision and the blockification that creates this `block`
             // display live together.
-            //
-            // Nor is a float in text. The wrapper would be a block that parts the text, and the
-            // float would be on the next line.
-            if (childBox is CssBoxImage && childBox.Display == CssConstants.Block && !InlineRuns.IsFloatInText(childBox)
+            if (childBox is CssBoxImage && childBox.Display == CssConstants.Block
                 && !Broiler.Layout.Engine.FlexGridItemBlockification.IsRowFlexItem(childBox))
             {
+                // Out of the flow it needs no block, which would end the line that the picture is in.
+                if (childBox.Position is CssConstants.Absolute or CssConstants.Fixed)
+                    continue;
+                if (childBox.Float != CssConstants.None)
+                {
+                    childBox.Display = CssConstants.Inline;
+                    continue;
+                }
+
                 // Asked before the reparent, while the image is still the flex container's own
                 // child: the predicate reads the *element's* width, margins and alignment, which
                 // are what §9.4 step 11 turns on, and the wrapper about to be inserted has none of
@@ -1564,7 +1533,6 @@ internal sealed class LayoutTreeBuilder
         if (box.HtmlTag != null
             && box.HtmlTag.Name.Equals("video", StringComparison.OrdinalIgnoreCase))
         {
-            box.Display = CssConstants.InlineBlock;
             // Author CSS sizing wins; otherwise the width/height presentation attributes, then the CSS
             // replaced-element intrinsic default 300×150.
             if (box.Width == CssConstants.Auto)
@@ -1614,6 +1582,26 @@ internal sealed class LayoutTreeBuilder
 
         foreach (var child in box.Boxes)
             CorrectCanvasBoxes(child);
+    }
+
+    /// <summary>
+    /// Takes the vertical lines from pictures. There are none in them, but layout would turn such a box when it is through with it, and
+    /// then the width that the page gives it is its height. What stands in vertical text is turned with that.
+    /// </summary>
+    private static void CorrectVerticalPictures(CssBox box)
+    {
+        foreach (var child in box.Boxes)
+        {
+            if (PlacedPictures.IsPicture(child) && CssWritingMode.IsVertical(child.WritingMode))
+            {
+                child.WritingMode = "horizontal-tb";
+                (child.InlineSize, child.BlockSize) = (child.BlockSize, child.InlineSize);
+                (child.MinInlineSize, child.MinBlockSize) = (child.MinBlockSize, child.MinInlineSize);
+                (child.MaxInlineSize, child.MaxBlockSize) = (child.MaxBlockSize, child.MaxInlineSize);
+            }
+
+            CorrectVerticalPictures(child);
+        }
     }
 
     /// <summary>
@@ -2103,9 +2091,8 @@ internal sealed class LayoutTreeBuilder
                 childBox.HtmlTag != null &&
                 childBox.HtmlTag.Name.Equals("object", StringComparison.OrdinalIgnoreCase))
             {
-                // This <object> was promoted to CssBoxImage because its data
-                // attribute contains a data:image URI.  Remove fallback children
-                // so only the image renders.
+                // This <object> was promoted to CssBoxImage because its data is an image
+                // or an SVG file. Remove fallback children so only the image renders.
                 childBox.Boxes.Clear();
             }
 
@@ -2118,16 +2105,18 @@ internal sealed class LayoutTreeBuilder
     internal const string EmptyLineHeight = ".95em";
 
     /// <summary>
-    /// Makes blocks of line breaks, which part the lines around them. One with nothing before it on its line makes an empty line,
-    /// and gets the height of one.
+    /// Makes line breaks blocks, which part the lines around them. One that has nothing before it on its line makes an empty line,
+    /// and layout gives it the height of one by the mark that it gets here. What is positioned is taken off the lines.
     /// </summary>
-    /// <param name="isLineEmpty">Whether nothing is on the line that the box begins on, and then on the one it ends on.</param>
-    private static void CorrectLineBreaksBlocks(CssBox box, ref bool isLineEmpty)
+    /// <param name="frames">Gets the inline elements that something is placed in.</param>
+    /// <param name="isLineEmpty">Whether nothing stands on the line that the box begins on, and then on the one it ends on.</param>
+    private static void CorrectLines(CssBox box, Uri baseUrl, Dictionary<CssBox, InlineFrame> frames, ref bool isLineEmpty)
     {
-        for (int i = 0; i < box.Boxes.Count; i++)
+        bool hasLines = box.Display == CssConstants.Inline || (!HoldsItems(box) && box.Boxes.Exists(static child => child.IsInline));
+        Dictionary<CssBox, (bool IsInline, bool IsLineEmpty)>? positioned = null;
+        foreach (var childBox in box.Boxes)
         {
-            var childBox = box.Boxes[i];
-            if (childBox.Display == CssConstants.None)
+            if (IsNeverShown(childBox))
                 continue;
 
             if (childBox.IsBrElement)
@@ -2139,192 +2128,85 @@ internal sealed class LayoutTreeBuilder
                 continue;
             }
 
-            // A float or a positioned box is on none of the lines around it (CSS2.1 §9.5, §9.6). What is on one whole, as an
-            // inline block is, or below it, as a block is, has lines of its own like them.
-            bool isOutOfFlow = childBox.Float != CssConstants.None || childBox.Position is CssConstants.Absolute or CssConstants.Fixed;
-            bool isOnLineWhole = childBox.Words.Count > 0 || IsAtomicInlineLevel(childBox);
-            if (isOutOfFlow || isOnLineWhole || !childBox.IsInline)
+            // What is out of the flow is on no line around it, and all that stands on one like a letter has lines of its own.
+            bool isPositioned = childBox.Position is CssConstants.Absolute or CssConstants.Fixed;
+            bool isOutOfFlow = childBox.Float != CssConstants.None || isPositioned;
+            bool isLetter = childBox.Words.Count > 0 || IsAtomicInlineLevel(childBox);
+            if (isOutOfFlow || isLetter || !childBox.IsInline)
             {
-                bool isOwnLineEmpty = true;
-                CorrectLineBreaksBlocks(childBox, ref isOwnLineEmpty);
+                // What is positioned is a block (§9.7), even if its place is where the text has got to.
+                bool isInline = childBox.IsInline, isOwnLineEmpty = true;
+                if (isPositioned && (childBox.Display == CssConstants.Inline || childBox is CssBoxImage))
+                    childBox.Display = CssConstants.Block;
+                CorrectLines(childBox, baseUrl, frames, ref isOwnLineEmpty);
                 if (!isOutOfFlow)
-                    isLineEmpty = !isOnLineWhole;
+                    isLineEmpty = !isLetter || KeptLines.EndsLine(childBox);
 
-                // After a line break that white-space keeps, the line that the float is on is a new one.
-                else if (childBox.Float != CssConstants.None && i > 0 && InlineRuns.EndsInLine(box.Boxes[i - 1]) == false)
-                    isLineEmpty = true;
+                if (isPositioned)
+                    InlineFrame.Find(childBox, frames);
+                if (isPositioned && hasLines)
+                    (positioned ??= [])[childBox] = (isInline, isLineEmpty);
             }
             else
             {
-                CorrectLineBreaksBlocks(childBox, ref isLineEmpty);
+                CorrectLines(childBox, baseUrl, frames, ref isLineEmpty);
             }
         }
+
+        if (positioned is not null)
+            TakeOffLines(box, baseUrl, positioned);
     }
 
     /// <summary>
+    /// Keeps positioned boxes from having an effect on the lines that they stand in. To layout a block ends the line, unless it is in something
+    /// inline. A picture is a word on the line, which may need more room than there is. It is none in a float, and that has no size as
+    /// there is nothing else in it. All are left where they are in the order of the page, in which what is positioned is painted.
+    /// </summary>
+    /// <param name="positioned">For each, whether it would stand in the text without its position, and whether there is nothing before it on its line.</param>
+    private static void TakeOffLines(CssBox box, Uri baseUrl, Dictionary<CssBox, (bool IsInline, bool IsLineEmpty)> positioned)
+    {
+        // The children are collected in a list of their own. A box that changes its parent is searched for among those of the old one.
+        var children = box.Boxes.ToArray();
+        var placed = new List<CssBox>(children.Length);
+        box.Boxes.Clear();
+        foreach (var child in children)
+        {
+            if (!positioned.TryGetValue(child, out var place))
+            {
+                placed.Add(child);
+                continue;
+            }
+
+            if (child is { Top: CssConstants.Auto, Bottom: CssConstants.Auto } or { Left: CssConstants.Auto, Right: CssConstants.Auto })
+                _ = new TextPlace(box, baseUrl, child, place.IsInline, place.IsLineEmpty);
+            var onLine = CssBoxHelper.CreateBox(box, baseUrl);
+            if (child is CssBoxImage)
+                (onLine.Display, onLine.Float) = (CssConstants.Block, "left");
+            child.ParentBox = onLine;
+            placed.AddRange(box.Boxes);
+            box.Boxes.Clear();
+        }
+
+        box.Boxes.AddRange(placed);
+    }
+
+    /// <summary>
+    /// Whether nobody will see a box, as is the case for a script. The page in a frame is hidden as well, but only until it is laid out.
+    /// </summary>
+    internal static bool IsNeverShown(CssBox box) => box.Display == CssConstants.None && !box.IsNestedBrowsingContextRoot;
+
+    /// <summary>Whether the children of a box are the items of a flex or grid container, so that there are no lines between them.</summary>
+    internal static bool HoldsItems(CssBox box) => box.Display is "flex" or "inline-flex" or "grid" or "inline-grid";
+
+    /// <summary>
     /// Returns whether <paramref name="box"/> is an atomic inline-level box
-    /// (<c>inline-block</c>, <c>inline-flex</c>, or <c>inline-grid</c>).  Such a
+    /// (<c>inline-block</c>, <c>inline-flex</c>, <c>inline-grid</c> or <c>inline-table</c>).  Such a
     /// box participates in the inline formatting context — it occupies the
     /// current line — so for <c>&lt;br&gt;</c> empty-line accounting it counts
     /// as inline content, not as a preceding block.
     /// </summary>
-    private static bool IsAtomicInlineLevel(CssBox box)
-        => box.Display == CssConstants.InlineBlock
-           || box.Display == "inline-flex"
-           || box.Display == "inline-grid";
-
-    private static void CorrectBlockInsideInline(CssBox box, Uri baseUrl)
-    {
-        try
-        {
-            // CSS Flexbox §4 / CSS Grid §7: All direct children of a
-            // flex/grid container become flex/grid items — they must NOT
-            // be rearranged by the block-inside-inline correction (which
-            // wraps block children in anonymous boxes and merges them).
-            //
-            // CSS2.1 §9.2.1.1 / §10.3.9: Inline-block boxes establish a
-            // new block formatting context for their children.  Block-level
-            // children inside an inline-block are valid and must NOT be
-            // split out by the block-inside-inline correction.  Without
-            // this skip, <span style="display:inline-block"> containing a
-            // <span style="display:block"> is incorrectly unwrapped,
-            // causing the block child to expand to the full container width
-            // instead of being constrained by the inline-block's
-            // shrink-to-fit sizing (e.g. Google.de button wrappers).
-            if (box.Display is "flex" or "inline-flex" or "grid" or "inline-grid"
-                or CssConstants.InlineBlock)
-            {
-                // Still recurse into children — the children themselves
-                // may contain nested inline contexts that need correction.
-                foreach (var childBox in box.Boxes)
-                    CorrectBlockInsideInline(childBox, baseUrl);
-                return;
-            }
-
-            if (LayoutBoxUtils.LaysOutOnLines(box) && InlineBreaker.HoldsBlocks(box))
-                InlineBreaker.Break(box, baseUrl);
-
-            if (!LayoutBoxUtils.ContainsInlinesOnly(box))
-            {
-                foreach (var childBox in box.Boxes)
-                    CorrectBlockInsideInline(childBox, baseUrl);
-            }
-            else
-            {
-                // A box whose only children are floats reaches here: ContainsInlinesOnly counts
-                // a float as inline-compatible (CSS2.1 §9.5) so it answers true, and
-                // InlineBreaker.HoldsBlocks skips floats outright so the split never fires either
-                // -- the float's whole subtree was left uncorrected. A float establishes its own
-                // block formatting context, so correct it on its own. Acid1's <form> lives
-                // inside a floated <li> exactly like this, and the two block <p>s inside that
-                // inline form never got their anonymous blocks: the form's subtree -- both
-                // radio-button lines -- laid out at zero size and painted nothing.
-                //
-                // Absolutely positioned children are deliberately NOT descended into: both
-                // InlineBreaker.HoldsBlocks and ContainsVariantBoxes treat them as transparent to
-                // the inline context (their static position is resolved during inline layout),
-                // and correcting inside one changes the inline bounding box the anchor pass
-                // reads as its containing block.
-                var floats = new List<CssBox>();
-                foreach (var childBox in box.Boxes)
-                {
-                    if (childBox.Float != CssConstants.None)
-                        floats.Add(childBox);
-                }
-
-                foreach (var childBox in floats)
-                    CorrectBlockInsideInline(childBox, baseUrl);
-            }
-        }
-        catch (Exception ex)
-        {
-            ((IHtmlContainerInt)box.ContainerInt).ReportError(HtmlRenderErrorType.HtmlParsing, "Failed in block inside inline box correction", ex);
-        }
-    }
-
-    private static void CorrectInlineBoxesParent(CssBox box, Uri baseUrl)
-    {
-        // CSS Flexbox §4 / CSS Grid §7: All direct children of a
-        // flex/grid container are flex/grid items — do not wrap inline
-        // children in anonymous block boxes.
-        //
-        // CSS2.1 §9.2.1.1 / §10.3.9: Inline-block boxes establish a new
-        // block formatting context — their children (block or inline) are
-        // laid out internally and must not be rearranged by this
-        // correction.
-        if (box.Display is not ("flex" or "inline-flex" or "grid" or "inline-grid"
-                or CssConstants.InlineBlock)
-            && ContainsVariantBoxes(box))
-        {
-            InlineRuns.Wrap(box, baseUrl);
-        }
-
-        if (!LayoutBoxUtils.ContainsInlinesOnly(box))
-        {
-            foreach (var childBox in box.Boxes)
-            {
-                // An inline box is here only beside an inline table. If there are blocks in it, InlineBreaker breaks it.
-                if (!childBox.IsInline || childBox.Display == CssConstants.InlineTable)
-                    CorrectInlineBoxesParent(childBox, baseUrl);
-            }
-        }
-        else
-        {
-            // ContainsInlinesOnly counts a float as inline-compatible (CSS2.1 §9.5), so a box
-            // whose children are all floats answers true and the recursion above skipped its
-            // whole subtree. A float establishes its own block formatting context and needs the
-            // same correction as any other block, so descend into it. Acid1's <ul> holds nothing
-            // but floated <li>s, which is why the <form> two levels down never had its inline
-            // run wrapped -- and, without that wrapper, never reached the block-inside-inline
-            // split either, so both radio-button lines laid out at zero size. Absolutely
-            // positioned children stay untouched, for the reason given in
-            // CorrectBlockInsideInline's matching branch.
-            var floats = new List<CssBox>();
-            foreach (var childBox in box.Boxes)
-            {
-                if (childBox.Float != CssConstants.None)
-                    floats.Add(childBox);
-            }
-
-            foreach (var childBox in floats)
-                CorrectInlineBoxesParent(childBox, baseUrl);
-        }
-    }
-
-    internal static bool ContainsVariantBoxes(CssBox box)
-    {
-        bool hasBlock = false;
-        bool hasInline = false;
-
-        for (int i = 0; i < box.Boxes.Count && (!hasBlock || !hasInline); i++)
-        {
-            // CSS2.1 §9.2.4: A 'display:none' box generates no box at all, so it
-            // is transparent to the mixed-content test.  An invisible <style>,
-            // <script>, or display:none <span> between inline-level siblings is
-            // neither inline nor block ('none') and must not be counted as a
-            // block — otherwise a run of inline-blocks separated by such hidden
-            // boxes looks "mixed" and gets torn into stacked anonymous blocks
-            // (mirrors the skip already in LayoutBoxUtils.ContainsInlinesOnly).
-            if (box.Boxes[i].Display == CssConstants.None)
-                continue;
-
-            // CSS2.1 §9.5: Floats are out-of-flow — they do not create a
-            // mixed inline/block situation that requires anonymous block
-            // wrapping.
-            if (box.Boxes[i].Float != CssConstants.None)
-                continue;
-            // CSS2.1 §9.2.4: A 'display:none' box generates no box, so it does
-            // not create a mixed inline/block situation and must not trigger
-            // anonymous-block wrapping of surrounding inline siblings.
-            if (box.Boxes[i].Display == CssConstants.None)
-                continue;
-            var isBlock = !box.Boxes[i].IsInline;
-            hasBlock = hasBlock || isBlock;
-            hasInline = hasInline || !isBlock;
-        }
-
-        return hasBlock && hasInline;
-    }
+    internal static bool IsAtomicInlineLevel(CssBox box)
+        => box.Display is CssConstants.InlineBlock or "inline-flex" or "inline-grid" or "inline-table";
 
     /// <summary>
     /// SVG 2 §8.2 ("Establishing a new viewport"): sizes an outer
@@ -2392,28 +2274,6 @@ internal sealed class LayoutTreeBuilder
             box.Width = "300px";
         if (heightIsAuto && !hasRatio)
             box.Height = "150px";
-    }
-
-    /// <summary>
-    /// True when <paramref name="box"/> sits inside another <c>&lt;svg&gt;</c> — i.e. it is a
-    /// nested SVG viewport rather than the outermost <c>&lt;svg&gt;</c> the host document lays
-    /// out as a replaced element. The distinction matters because the outer element hides every
-    /// box beneath it (SVG internals are not CSS-visible here), so a nested <c>&lt;svg&gt;</c>
-    /// arrives at the cascade already carrying <c>display: none</c> from its ancestor rather
-    /// than from the stylesheet.
-    /// </summary>
-    private static bool HasSvgAncestor(CssBox box)
-    {
-        for (var ancestor = box.ParentBox; ancestor != null; ancestor = ancestor.ParentBox)
-        {
-            if (ancestor.HtmlTag != null &&
-                ancestor.HtmlTag.Name.Equals("svg", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>Reads an outer <c>&lt;svg&gt;</c>'s <c>width</c>/<c>height</c>

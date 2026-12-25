@@ -23,19 +23,24 @@ internal sealed partial class PaintPlan
 {
     private readonly HashSet<Fragment> _fragments = [];
     private readonly Dictionary<CssBox, Layer> _layers = [];
-    private readonly Dictionary<CssBox, Clip> _clips = [];
     private readonly Dictionary<Fragment, IReadOnlyList<LineFragment>> _lines = [];
     private readonly Dictionary<Fragment, Toggle> _toggles = [];
     private List<Layer> _topLayer = [];
 
-    private PaintPlan(CssBox box, Fragment root) =>
+    private PaintPlan(CssBox box, Fragment root, float? windowEnd)
+    {
         Root = new Layer(box, root, level: 0, clip: null, contentClip: null) { IsStackingContext = true };
+        _windowEnd = windowEnd;
+    }
 
     /// <summary>The page itself, which is a stacking context.</summary>
     public Layer Root { get; }
 
     /// <summary>The open dialogs and popovers, which are painted over everything else, from the bottom up.</summary>
     public IReadOnlyList<Layer> TopLayer => _topLayer;
+
+    /// <summary>Whether anything floats on the page.</summary>
+    public bool HasFloats { get; private set; }
 
     /// <summary>Whether <paramref name="fragment"/> is painted by itself, and so not with its parent.</summary>
     public bool IsLayer(Fragment fragment) => _fragments.Contains(fragment);
@@ -54,10 +59,13 @@ internal sealed partial class PaintPlan
     /// Draws up the plan for <paramref name="tree"/>, which has just been built from <paramref name="root"/>, and finds
     /// out where the rows and columns of its tables lie (<see cref="TableTrack"/>).
     /// </summary>
-    public static PaintPlan Of(CssBox root, Fragment tree)
+    /// <param name="windowEnd">Where the window ends when nothing is scrolled, if it has a height.</param>
+    /// <param name="hasWidth">Whether the page has a width, or was laid out to find one.</param>
+    public static PaintPlan Of(CssBox root, Fragment tree, float? windowEnd = null, bool hasWidth = true)
     {
-        var plan = new PaintPlan(root, tree);
-        plan.AddInside(root, tree, plan.Root, Surroundings.Viewport);
+        var plan = new PaintPlan(root, tree, windowEnd);
+        var viewport = Surroundings.Viewport with { HasWidth = hasWidth };
+        plan.AddInside(root, tree, plan.Root, viewport);
 
         // In print, fixed boxes appear on every page. After the fragments of the root's boxes come those for the second
         // and all further pages, first of one such box, then of the next.
@@ -65,7 +73,7 @@ internal sealed partial class PaintPlan
         if (repeated.Count > 0 && FixedBoxesIn(root).ToList() is { Count: > 0 } boxes)
         {
             for (int i = 0; i < repeated.Count; i++)
-                plan.Add(boxes[(int)((long)i * boxes.Count / repeated.Count)], repeated[i], plan.Root, Surroundings.Viewport);
+                plan.Add(boxes[(int)((long)i * boxes.Count / repeated.Count)], repeated[i], plan.Root, viewport);
         }
 
         plan.Root.Complete();
@@ -132,11 +140,23 @@ internal sealed partial class PaintPlan
         // What is in the top layer belongs to the viewport, wherever it stands.
         bool isInTopLayer = fragment.TopLayerOrder is not null;
         if (isInTopLayer)
-            around = Surroundings.Viewport;
+            around = Surroundings.Viewport with { HasWidth = around.HasWidth };
 
         // A box is clipped by those that contain it, and not by one between it and its containing block (CSS 2.1 §11.1.1).
         var clip = box.Position switch { "fixed" => around.Fixed, "absolute" => around.Absolute, _ => around.Flow };
-        var contentClip = PaintWalker.ClipsOverflow(fragment) ? _clips[box] = new Clip(fragment, clip) : clip;
+        var contentClip = clip;
+        bool hasWidth = around.HasWidth || HasOwnWidth(box);
+        if (ClipShapeOf(box, fragment, hasWidth) is { } shape)
+        {
+            _clipShapes[fragment] = shape;
+            contentClip = _clips[box] = new Clip(fragment, shape, clip);
+        }
+
+        if (PaintWalker.HasRadius(fragment.Style))
+            _roundBoxes[box] = fragment;
+        AddOutline(box, fragment);
+        HasFloats |= fragment.Style.Float is "left" or "right";
+
         bool isPositioned = box.Position is "relative" or "absolute" or "fixed" or "sticky";
         bool holdsFixed = HoldsFixedBoxes(box), hasClipPath = IsSet(fragment.Style.ClipPath);
         int? level = LevelOf(box, isPositioned);
@@ -168,6 +188,7 @@ internal sealed partial class PaintPlan
             Absolute: isPositioned || holdsFixed || IsPartOfPositionedInline(box) ? contentClip : around.Absolute,
             Fixed: holdsFixed ? contentClip : around.Fixed,
             ScrollsWithPage: around.ScrollsWithPage && !holdsFixed && layer?.IsFixed != true,
+            HasWidth: hasWidth,
             TextFilledBy: PaintWalker.IsClippedToText(fragment) ? [.. around.TextFilledBy, fragment] : around.TextFilledBy);
 
         int layersBefore = _fragments.Count;
@@ -295,34 +316,11 @@ internal sealed partial class PaintPlan
     /// <param name="Absolute">What clips <c>position: absolute</c> boxes.</param>
     /// <param name="Fixed">What clips <c>position: fixed</c> boxes.</param>
     /// <param name="ScrollsWithPage">Whether a fixed box in it has to be kept in its place when the page is scrolled.</param>
+    /// <param name="HasWidth">Whether there is a width for boxes that have none of their own.</param>
     /// <param name="TextFilledBy">The boxes whose background shows through the text, from the outside in.</param>
-    private readonly record struct Surroundings(Clip? Flow, Clip? Absolute, Clip? Fixed, bool ScrollsWithPage, Fragment[] TextFilledBy)
+    private readonly record struct Surroundings(Clip? Flow, Clip? Absolute, Clip? Fixed, bool ScrollsWithPage, bool HasWidth, Fragment[] TextFilledBy)
     {
-        public static readonly Surroundings Viewport = new(null, null, null, ScrollsWithPage: true, []);
-    }
-
-    /// <summary>A box that clips what overflows it, and the next one around that clips the same content.</summary>
-    internal sealed class Clip(Fragment box, Clip? outer)
-    {
-        private readonly int _depth = (outer?._depth ?? 0) + 1;
-
-        public Fragment Box { get; } = box;
-
-        public Clip? Outer { get; } = outer;
-
-        /// <summary>The innermost clip that two contents share.</summary>
-        public static Clip? Common(Clip? one, Clip? other)
-        {
-            while (one != other)
-            {
-                if ((one?._depth ?? 0) >= (other?._depth ?? 0))
-                    one = one!.Outer;
-                else
-                    other = other!.Outer;
-            }
-
-            return one;
-        }
+        public static readonly Surroundings Viewport = new(null, null, null, ScrollsWithPage: true, HasWidth: true, []);
     }
 
     /// <summary>One of the boxes that are painted by themselves.</summary>

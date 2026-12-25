@@ -40,7 +40,7 @@ internal static partial class PaintWalker
         if (!HasBackgroundImage(style))
             return [];
 
-        var images = SplitOnTopLevelCommas(style.BackgroundImage);
+        var images = ImagesOf(style.BackgroundImage);
         var pictures = NormalizeBackgroundImageHandles(fragment.BackgroundImageHandle, images.Count);
         var repeats = ValuesOf(style.BackgroundRepeat, "repeat");
         var attachments = ValuesOf(style.BackgroundAttachment, "scroll");
@@ -77,6 +77,13 @@ internal static partial class PaintWalker
 
         return layers;
     }
+
+    /// <summary>
+    /// The images in a list. Most have one, and the address of a picture may be a megabyte of data, in which there is no need to
+    /// look for commas.
+    /// </summary>
+    private static List<string> ImagesOf(string list) =>
+        list.StartsWith("url(", StringComparison.OrdinalIgnoreCase) && list.IndexOf(')') == list.Length - 1 ? [list] : SplitOnTopLevelCommas(list);
 
     /// <summary>The values of a property that has one for each image of a background: at least one.</summary>
     private static IReadOnlyList<string> ValuesOf(string? list, string initial)
@@ -118,7 +125,7 @@ internal static partial class PaintWalker
             return clips[0];
 
         // The images have to be counted only where it matters which one it is.
-        int images = SplitOnTopLevelCommas(style.BackgroundImage ?? "").Count;
+        int images = ImagesOf(style.BackgroundImage ?? "").Count;
         return clips[(Math.Max(1, images) - 1) % clips.Count];
     }
 
@@ -206,18 +213,18 @@ internal static partial class PaintWalker
         if (width <= 0 || height <= 0)
             return; // CSS Backgrounds 3 §3.9: an image sized to nothing is not displayed.
 
+        // `background-position` and `object-position` are the same <position> grammar, resolved by the same code.
         var tile = new SizeF(width, height);
+        var offset = CssPositionValue.Resolve(layer.Position, area.Size, tile, emSize);
+        var repetition = Repetition.Of(layer.Repeat);
+        tile = repetition.Fit(tile, area.Size, layer.Size);
         var gradient = layer.Gradient is { } function ? ParseGradientFunction(function, tile, emSize) : null;
         if (layer.Picture is null && gradient is not { Stops.Count: > 0 })
             return;
 
-        // `background-position` and `object-position` are the same <position> grammar, resolved by the same code.
-        var offset = CssPositionValue.Resolve(layer.Position, area.Size, tile, emSize);
-        var origin = new PointF(area.X + offset.X, area.Y + offset.Y);
-
         // Where one tile holds all that a border leaves to be seen, a gradient goes on under the border. The next tile
         // would shine through along the edge, if that lies within a pixel.
-        var first = new RectangleF(origin, tile);
+        var first = repetition.ToPixels(new RectangleF(new PointF(area.X + offset.X, area.Y + offset.Y), tile), area);
         if (gradient is not null && hidingBorder is { } border
             && !first.Contains(place) && first.Contains(RectangleF.Inflate(border.Inner, -0.05f, -0.05f)))
         {
@@ -242,6 +249,12 @@ internal static partial class PaintWalker
 
         void EmitTiles(RectangleF part)
         {
+            foreach (var start in repetition.StartsOf(first, area, place))
+                EmitTilesFrom(start, part);
+        }
+
+        void EmitTilesFrom(PointF start, RectangleF part)
+        {
             if (gradient is null)
             {
                 items.Add(new DrawTiledImageItem
@@ -251,10 +264,10 @@ internal static partial class PaintWalker
                     SourceRect = RectangleF.Empty,
                     FillRect = part,
                     PositioningArea = area,
-                    TileOrigin = origin,
-                    Repeat = layer.Repeat,
-                    TileWidth = width,
-                    TileHeight = height,
+                    TileOrigin = start,
+                    Repeat = repetition.Name,
+                    TileWidth = first.Width,
+                    TileHeight = first.Height,
                 });
                 return;
             }
@@ -266,8 +279,8 @@ internal static partial class PaintWalker
                 TileWidth = first.Width,
                 TileHeight = first.Height,
                 FillRect = part,
-                TileOrigin = first.Location,
-                Repeat = layer.Repeat,
+                TileOrigin = start,
+                Repeat = repetition.Name,
                 Stops = gradient.Stops,
                 Angle = gradient.Angle,
                 InterpolationSpace = gradient.InterpolationSpace,

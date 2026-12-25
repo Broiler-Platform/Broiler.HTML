@@ -1,26 +1,29 @@
-using System.Drawing;
 using System;
+using System.Drawing;
 using Broiler.Graphics.Adapters;
 using Broiler.Graphics.Color;
+using Broiler.HTML.Orchestration.IR;
 
 namespace Broiler.HTML.Image.Adapters;
 
-internal sealed class ImageAdapter(BBitmap bitmap, bool hasIntrinsicRatio = true, bool hasIntrinsicWidth = true, bool hasIntrinsicHeight = true,
-    double? intrinsicAspectRatio = null, double? intrinsicWidth = null, double? intrinsicHeight = null) : BImage
+internal class ImageAdapter(BBitmap? bitmap) : BImage, ISizedPicture
 {
-    public BBitmap Bitmap { get; } = bitmap;
+    /// <summary>The pixels of the picture. One that has none of its own overrides this.</summary>
+    public virtual BBitmap Bitmap => bitmap!;
 
     public override double Width => Bitmap.Width;
     public override double Height => Bitmap.Height;
-    public override double IntrinsicWidth { get; } = intrinsicWidth ?? bitmap.Width;
-    public override double IntrinsicHeight { get; } = intrinsicHeight ?? bitmap.Height;
-    public override bool HasIntrinsicRatio { get; } = hasIntrinsicRatio;
-    public override bool HasIntrinsicWidth { get; } = hasIntrinsicWidth;
-    public override bool HasIntrinsicHeight { get; } = hasIntrinsicHeight;
-    public override double IntrinsicAspectRatio { get; } =
-        intrinsicAspectRatio.HasValue && intrinsicAspectRatio.Value > 0
-            ? intrinsicAspectRatio.Value
-            : (bitmap.Height > 0 ? (double)bitmap.Width / bitmap.Height : 0);
+
+    /// <summary>The picture, halved as long as it is not smaller than what is shown. That is what browsers do.</summary>
+    public virtual BImage ForSize(SizeF shown, float scale)
+    {
+        int width = Math.Max(1, (int)MathF.Round(shown.Width)), height = Math.Max(1, (int)MathF.Round(shown.Height));
+        var picture = this;
+        while (picture.Bitmap.Width / 2 >= width && picture.Bitmap.Height / 2 >= height)
+            picture = picture.Bitmap.Half;
+
+        return picture;
+    }
 
     public override bool TryGetUniformColor(out BColor color)
     {
@@ -64,5 +67,5 @@ internal sealed class ImageAdapter(BBitmap bitmap, bool hasIntrinsicRatio = true
         return true;
     }
 
-    public override void Dispose() => Bitmap.Dispose();
+    public override void Dispose() => bitmap?.Dispose();
 }

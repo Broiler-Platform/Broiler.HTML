@@ -287,7 +287,7 @@ The following CSS background features and their corresponding WPT testcases were
 | background-clip box geometry (padding-box, content-box, border-box) | 35 | The painted shape of each box, with its rounded corners, is computed in `PaintWalker.BackgroundShapeOf`. |
 | background-clip: border-area | 9 | Border-area rendering is implemented via `PaintWalker.EmitBorderAreaBorder`. A bug in `GetEffectiveBackgroundClip` that incorrectly mapped `border-area` to `border-box` (making the border-area code path unreachable) was fixed as part of this change. |
 | background-clip: text | 21 | Text clip detection suppresses normal background painting and propagates the background color to descendant text shapes. |
-| background-repeat: space | 2 | Space repeat tiling is implemented in `RGraphicsRasterBackend.DrawSpace` with even gap distribution. |
+| background-repeat: space | 2 | Space repeat tiling is implemented in `Repetition.StartsOf` with even gap distribution. |
 | body-to-root background propagation | 2 | Canvas background propagation follows CSS2.1 §14.2 in `PaintWalker.EmitCanvasBackground`. |
 | rounded inline background painting | 1 | Inline elements use per-line-box paint rects with rounded-corner clipping. |
 | table-part background clipping | 1 | Table-part backgrounds are clipped using the standard background-clip pipeline. |

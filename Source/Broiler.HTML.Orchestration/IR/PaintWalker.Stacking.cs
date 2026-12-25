@@ -15,64 +15,6 @@ namespace Broiler.HTML.Orchestration.IR;
 internal static partial class PaintWalker
 {
     /// <summary>
-    /// Whether the box clips its overflowing content to its overflow clip edge.
-    /// True for the scroll/clip <c>overflow</c> values, and — CSS Containment
-    /// §3.1 — for paint containment (<c>contain: paint</c>, and the composite
-    /// keywords <c>strict</c> and <c>content</c> which both include paint
-    /// containment), which clips descendants to the box just like
-    /// <c>overflow: clip</c>. The rows and columns of a table clip nothing, and neither do inline
-    /// boxes of text: it does not apply to them.
-    /// </summary>
-    internal static bool ClipsOverflow(Fragment fragment)
-    {
-        if (TableTrack.IsOne(fragment) || IsInlineText(fragment))
-            return false;
-
-        var style = fragment.Style;
-        if (style.Overflow is "hidden" or "clip" or "auto" or "scroll")
-            return true;
-
-        var contain = style.Contain;
-        if (!string.IsNullOrEmpty(contain) && contain != "none"
-            && (contain.Contains("paint", StringComparison.OrdinalIgnoreCase)
-                || contain.Equals("strict", StringComparison.OrdinalIgnoreCase)
-                || contain.Equals("content", StringComparison.OrdinalIgnoreCase)))
-            return true;
-
-        return false;
-    }
-
-    /// <summary>
-    /// The overflow clip edge for a box that <see cref="ClipsOverflow"/> — the
-    /// padding box (border-box inset by the border widths). CSS Overflow §4:
-    /// <c>overflow-clip-margin</c> expands the edge outward for boxes that clip
-    /// without scrolling (<c>overflow: clip</c> or paint containment); it has no
-    /// effect on scroll containers (<c>overflow: hidden/scroll/auto</c>), whose
-    /// margin stays 0.
-    /// </summary>
-    internal static RectangleF OverflowClipRect(Fragment fragment, ComputedStyle style)
-    {
-        var bounds = fragment.Bounds;
-        var border = fragment.Border;
-        float left = bounds.X + (float)border.Left;
-        float top = bounds.Y + (float)border.Top;
-        float width = bounds.Width - (float)(border.Left + border.Right);
-        float height = bounds.Height - (float)(border.Top + border.Bottom);
-
-        if (style.OverflowClipMargin > 0
-            && style.Overflow is not ("hidden" or "auto" or "scroll"))
-        {
-            float m = (float)style.OverflowClipMargin;
-            left -= m;
-            top -= m;
-            width += 2 * m;
-            height += 2 * m;
-        }
-
-        return new RectangleF(left, top, width, height);
-    }
-
-    /// <summary>
     /// Whether a box paints itself: its background, border, shadow, outline and picture, and the words that
     /// are its own.
     /// </summary>
@@ -91,7 +33,8 @@ internal static partial class PaintWalker
     /// <param name="Viewport">The part of the page to paint. It is empty where that is not known.</param>
     /// <param name="PropagatedFrom">The element whose background went to the canvas. Its box does not paint it again.</param>
     /// <param name="Clips">What clips the boxes that are painted by themselves.</param>
-    private sealed record Page(PaintPlan Plan, RectangleF Viewport, Fragment? PropagatedFrom, ClipState Clips)
+    /// <param name="Drawings">The SVGs that stand in the page.</param>
+    private sealed record Page(PaintPlan Plan, RectangleF Viewport, Fragment? PropagatedFrom, ClipState Clips, PageDrawings Drawings)
     {
         /// <summary>
         /// Whether what is painted at the moment lets something through (<c>opacity</c>). A window fades each item by itself,
@@ -142,7 +85,7 @@ internal static partial class PaintWalker
                 return;
 
             Enter(clip!.Outer);
-            items.Add(new ClipItem { Bounds = clip.Box.Bounds, ClipRect = OverflowClipRect(clip.Box, clip.Box.Style) });
+            items.Add(clip.Shape.ToClip(clip.Box.Bounds));
             _current = clip;
         }
     }
@@ -152,8 +95,9 @@ internal static partial class PaintWalker
     /// it paints those that belong to it as well.
     /// </summary>
     /// <param name="layer">The box as one that is painted by itself, if it is.</param>
+    /// <param name="isPartOfTable">Whether the outlines in it are left to the table.</param>
     private static void PaintFragment(
-        Fragment fragment, List<DisplayItem> items, Page page, PaintPlan.Layer? layer = null, TextBackground? textBackground = null, bool asInlineContent = false)
+        Fragment fragment, List<DisplayItem> items, Page page, PaintPlan.Layer? layer = null, TextBackground? textBackground = null, bool asInlineContent = false, bool isPartOfTable = false)
     {
         var style = fragment.Style;
         var viewport = page.Viewport;
@@ -303,46 +247,23 @@ internal static partial class PaintWalker
         // Applied after background/borders so they remain visible.
         if (layer is not null)
             page.Clips.MoveTo(layer.ContentClip);
-        bool clipped = layer is null && ClipsOverflow(fragment);
-        if (clipped)
-            items.Add(new ClipItem { Bounds = bounds, ClipRect = OverflowClipRect(fragment, style) });
+        var clip = layer is null ? page.Plan.ClipOf(fragment) : null;
+        if (clip is { } shownIn)
+            items.Add(shownIn.ToClip(bounds));
 
         // Replaced image (e.g. <img> elements)
         if (isVisible)
-            EmitReplacedImage(fragment, items);
+            EmitReplacedImage(fragment, items, page.Plan.ClipOf(fragment), page);
 
-        // CSS2.1 Appendix E: backgrounds/borders of in-flow display:inline
-        // descendants paint behind this block's line text. Emit them before the
-        // text; the Step-7 inline paint suppresses re-emission (asInlineContent).
-        if (!asInlineContent)
-            EmitInlineLevelBoxDecorations(fragment, items, page);
-
-        // Selection highlights (before text so highlight is behind text)
-        EmitSelection(fragment, items, page);
-
-        // Text (inline fragments from line boxes)
-        EmitText(fragment, items, textBackground, page);
-
-        // Text decoration
-        EmitTextDecoration(fragment, items, textBackground, page);
-
-        // Child fragments
-        PaintChildren(fragment, items, page, textBackground);
+        PaintContent(fragment, items, page, textBackground, asInlineContent ? ContentPhase.Inline : ContentPhase.All);
 
         // Restore clip
-        if (clipped)
+        if (clip is not null)
             items.Add(new RestoreItem { Bounds = bounds });
 
-        // CSS UI §2: the outline is painted just outside the border edge, over the
-        // element's own content and in-flow descendants, and is not clipped by the
-        // element's own overflow — so emit it after children and the clip restore.
-        // A menu that hangs from the box lies over it, as in browsers.
-        if (paintsOwnBox && HasOutline(style))
-        {
-            if (layer is not null)
-                page.Clips.MoveTo(layer.Clip);
-            EmitOutline(fragment, items);
-        }
+        // A menu that hangs from the box lies over its outline, as in browsers.
+        if (!isPartOfTable && !(asInlineContent && IsInlineBox(fragment)))
+            EmitOutlines(fragment, items, page, layer);
 
         // Steps 8 and 9: the other boxes that are painted by themselves, by z-index and then in tree order.
         for (; next < layer?.Layers.Count; next++)
@@ -386,8 +307,11 @@ internal static partial class PaintWalker
     /// Whether this is an inline box of text, and not a picture or frame that stands on a line. Neither <c>overflow</c>
     /// nor <c>transform</c> applies to it (CSS 2.1 §11.1.1, CSS Transforms 1 §2).
     /// </summary>
-    private static bool IsInlineText(Fragment fragment) =>
-        fragment is { Style.Display: "inline", InlineRects.Count: > 0, ImageHandle: null, EmbeddedDocumentHtml: null }
+    internal static bool IsInlineText(Fragment fragment) => fragment.InlineRects is { Count: > 0 } && IsInlineBox(fragment);
+
+    /// <summary>The same, also for one that has nothing on any line, as when all that is in it floats.</summary>
+    internal static bool IsInlineBox(Fragment fragment) =>
+        fragment is { Style.Display: "inline", ImageHandle: null, EmbeddedDocumentHtml: null }
         && !string.Equals(fragment.Style.TagName, "img", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
@@ -408,15 +332,31 @@ internal static partial class PaintWalker
     }
 
     /// <summary>
-    /// Paints the children of a box that are not painted by themselves, in the three phases of CSS2.1 Appendix E: blocks
-    /// in the flow, floats, and inline-level boxes. Blocks are split across the first and the last, so that their inline
+    /// Whether a box is painted with everything in it before the next one (CSS2.1 Appendix E): floats, what stands on a line like
+    /// a letter, and the items of a flex box or grid.
+    /// </summary>
+    private static bool IsPaintedAtOnce(Fragment child, Fragment parent) =>
+        PaintsItems(parent) || child.Style.Float is "left" or "right" || (IsInlineLevel(child) && !IsInlineBox(child));
+
+    /// <summary>What there is still to paint in a box.</summary>
+    private enum ContentPhase
+    {
+        All,
+
+        /// <summary>All but the backgrounds of the blocks in it, and the floats.</summary>
+        Foreground,
+
+        /// <summary>All but the backgrounds and borders of the inline boxes in it, and the floats of an inline box.</summary>
+        Inline,
+    }
+
+    /// <summary>
+    /// Paints the text of a box, and its children that are not painted by themselves, in the three phases of CSS2.1 Appendix E:
+    /// blocks in the flow, floats, and what is on lines. Blocks are split across the first and the last, so that their inline
     /// content lies above floats.
     /// </summary>
-    private static void PaintChildren(Fragment fragment, List<DisplayItem> items, Page page, TextBackground? textBackground, bool skipBlockBackgrounds = false)
+    private static void PaintContent(Fragment fragment, List<DisplayItem> items, Page page, TextBackground? textBackground, ContentPhase phase)
     {
-        if (fragment.Children.Count == 0)
-            return;
-
         // CSS2.1 §17.5.1: Table elements use a six-layer painting model.
         // Backgrounds are painted in order: table → col-groups → cols →
         // row-groups → rows → cells.  Column/column-group backgrounds must
@@ -424,12 +364,12 @@ internal static partial class PaintWalker
         // through transparent areas.
         if (fragment.Style.Display is "table" or "inline-table")
         {
+            PaintLines();
             PaintTableChildren(fragment, items, page, textBackground);
             return;
         }
 
         List<Fragment>? blocks = null;
-        List<Fragment>? floats = null;
         List<Fragment>? inlineLevel = null;
         bool paintsItems = PaintsItems(fragment);
         foreach (var child in fragment.Children)
@@ -440,7 +380,7 @@ internal static partial class PaintWalker
             if (paintsItems)
                 (inlineLevel ??= []).Add(child);
             else if (child.Style.Float is "left" or "right")
-                (floats ??= []).Add(child);
+                continue;
             else if (IsInlineLevel(child))
                 (inlineLevel ??= []).Add(child);
             else
@@ -449,24 +389,19 @@ internal static partial class PaintWalker
 
         // Step 4: Block backgrounds, background images, borders, and replaced
         //         content only — inline content (text, children) is deferred.
-        // When called from PaintFragmentForegroundPhase, block backgrounds were
-        // already painted by the parent's PaintChildrenBackgroundPhase — skip
-        // them to avoid double-drawing semi-transparent backgrounds/borders.
-        if (blocks != null && !skipBlockBackgrounds)
+        if (blocks != null && phase != ContentPhase.Foreground)
         {
             foreach (var child in blocks)
                 PaintFragmentBackgroundPhase(child, items, page);
         }
 
         // Step 5: Paint non-positioned floats
-        if (floats != null)
-        {
-            foreach (var child in floats)
-                PaintFragment(child, items, page, textBackground: textBackground);
-        }
+        if (phase == ContentPhase.All || (phase == ContentPhase.Inline && !IsInlineBox(fragment)))
+            PaintFloats(fragment, items, page, textBackground);
 
         // Step 7: Inline content from blocks (text, inline children) plus
         //         direct inline-level children.
+        PaintLines();
         if (blocks != null)
         {
             foreach (var child in blocks)
@@ -483,6 +418,50 @@ internal static partial class PaintWalker
                 PaintFragment(child, items, page, textBackground: textBackground,
                     asInlineContent: string.Equals(child.Style.Display, "inline", StringComparison.Ordinal));
         }
+
+        // The backgrounds and borders of the inline boxes in it lie behind the text of a block, which paints that of all of
+        // them. They do not paint their own again.
+        void PaintLines()
+        {
+            if (phase != ContentPhase.Inline)
+                EmitInlineLevelBoxDecorations(fragment, items, page);
+            EmitSelection(fragment, items, page);
+            EmitText(fragment, items, textBackground, page);
+            EmitTextDecoration(fragment, items, textBackground, page);
+        }
+    }
+
+    /// <summary>Paints the floats of a box and of the blocks in it, which lie under the text of all of them.</summary>
+    private static void PaintFloats(Fragment fragment, List<DisplayItem> items, Page page, TextBackground? textBackground)
+    {
+        if (!page.Plan.HasFloats || PaintsItems(fragment) || fragment.Style.Display is "none" or "table" or "inline-table")
+            return;
+
+        foreach (var child in fragment.Children)
+        {
+            if (page.Plan.IsLayer(child))
+                continue;
+
+            if (child.Style.Float is "left" or "right")
+                PaintFragment(child, items, page, textBackground: textBackground);
+            else if (!IsPaintedAtOnce(child, fragment))
+                PaintInClip(child, items, page, () => PaintFloats(child, items, page, TextBackgroundOf(child, textBackground, page.Viewport)));
+        }
+    }
+
+    /// <summary>Paints something that a box cuts off, if it does. Without anything to paint there is no clip either.</summary>
+    private static void PaintInClip(Fragment? box, List<DisplayItem> items, Page page, Action paint)
+    {
+        var clip = box is null ? null : page.Plan.ClipOf(box);
+        int first = items.Count;
+        if (clip is { } shownIn)
+            items.Add(shownIn.ToClip(BoundsOf(box!)));
+
+        paint();
+        if (clip is not null && items.Count == first + 1)
+            items.RemoveAt(first);
+        else if (clip is not null)
+            items.Add(new RestoreItem { Bounds = BoundsOf(box!) });
     }
 
     /// <summary>
@@ -521,22 +500,18 @@ internal static partial class PaintWalker
 
         // Overflow clipping — paired with RestoreItem at the end.
         // Applied after background/borders so they remain visible.
-        bool clipped = false;
-        if (ClipsOverflow(fragment))
-        {
-            var clipRect = OverflowClipRect(fragment, style);
-            items.Add(new ClipItem { Bounds = bounds, ClipRect = clipRect });
-            clipped = true;
-        }
+        var clip = page.Plan.ClipOf(fragment);
+        if (clip is { } shownIn)
+            items.Add(shownIn.ToClip(bounds));
 
         if (isVisible)
-            EmitReplacedImage(fragment, items);
+            EmitReplacedImage(fragment, items, page.Plan.ClipOf(fragment), page);
 
         // Recursively visit block children for their backgrounds
         if (style.Display is not ("table" or "inline-table"))
             PaintChildrenBackgroundPhase(fragment, items, page);
 
-        if (clipped)
+        if (clip is not null)
             items.Add(new RestoreItem { Bounds = bounds });
     }
 
@@ -571,7 +546,7 @@ internal static partial class PaintWalker
     /// <summary>
     /// CSS2.1 Appendix E Step 7 — Foreground phase: paints the text,
     /// selection, and text-decoration of a block-level fragment, then
-    /// processes its children via <see cref="PaintChildren"/> which applies
+    /// processes its children via <see cref="PaintContent"/> which applies
     /// the three-phase split recursively.
     /// </summary>
     private static void PaintFragmentForegroundPhase(Fragment fragment, List<DisplayItem> items, Page page, TextBackground? textBackground)
@@ -589,42 +564,20 @@ internal static partial class PaintWalker
         var bounds = BoundsOf(fragment);
 
         // Overflow clipping — paired with RestoreItem at the end
-        bool clipped = false;
-        if (ClipsOverflow(fragment))
-        {
-            var clipRect = OverflowClipRect(fragment, style);
-            items.Add(new ClipItem { Bounds = bounds, ClipRect = clipRect });
-            clipped = true;
-        }
+        var clip = page.Plan.ClipOf(fragment);
+        if (clip is { } shownIn)
+            items.Add(shownIn.ToClip(bounds));
 
-        // Foreground content: selection, text, text-decoration.
-        // CSS2.1 Appendix E: in-flow display:inline descendants' backgrounds/
-        // borders paint behind this block's text — emit them first (Step-7 inline
-        // paint suppresses re-emission via asInlineContent).
-        EmitInlineLevelBoxDecorations(fragment, items, page);
-        EmitSelection(fragment, items, page);
-        EmitText(fragment, items, textBackground, page);
-        EmitTextDecoration(fragment, items, textBackground, page);
+        PaintContent(fragment, items, page, textBackground, ContentPhase.Foreground);
 
-        // Process children using the standard Appendix E ordering.
-        // Skip Step 4 (block backgrounds) because those were already painted
-        // by the corresponding PaintChildrenBackgroundPhase call.
-        PaintChildren(fragment, items, page, textBackground, skipBlockBackgrounds: true);
-
-        if (clipped)
+        if (clip is not null)
             items.Add(new RestoreItem { Bounds = bounds });
-
-        // CSS UI §2: the outline paints just outside the border edge, over the
-        // element's content and in-flow descendants, and is not clipped by the
-        // element's own overflow — emitted after children and the clip restore.
-        if (isVisible && HasOutline(style))
-            EmitOutline(fragment, items);
     }
 
     /// <summary>
     /// CSS2.1 §17.5.1: Paints table children in the six-layer order.
     /// Layer 1 (table background) is already painted by <see cref="PaintFragment"/>
-    /// via <see cref="EmitBackground"/> before calling <see cref="PaintChildren"/>.
+    /// via <see cref="EmitBackground"/> before calling <see cref="PaintContent"/>.
     /// Layers 2–3: column-group and column backgrounds.
     /// Layers 4–6: row-group, row, and cell backgrounds (tree order).
     /// </summary>
@@ -648,7 +601,7 @@ internal static partial class PaintWalker
         foreach (var child in table.Children)
         {
             if (!IsColumnOrGroup(child) && !page.Plan.IsLayer(child))
-                PaintFragment(child, items, page, textBackground: textBackground);
+                PaintFragment(child, items, page, textBackground: textBackground, isPartOfTable: true);
         }
 
         static bool IsColumnOrGroup(Fragment child) => child.Style.Display is "table-column" or "table-column-group";

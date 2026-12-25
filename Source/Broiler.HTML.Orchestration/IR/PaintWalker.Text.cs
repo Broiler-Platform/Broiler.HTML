@@ -80,11 +80,8 @@ internal static partial class PaintWalker
         {
             foreach (var inline in line.Inlines)
             {
-                if (string.IsNullOrEmpty(inline.Text))
-                    continue;
-
-                // Skip line-break placeholders (CssRect uses "\n" for <br> elements)
-                if (inline.Text == "\n")
+                // Blanks show nothing: those of a line break or of preformatted text, and the one that stands for a picture.
+                if (string.IsNullOrWhiteSpace(inline.Text))
                     continue;
 
                 // A line holds the words of every box on it, hidden ones among visible ones.
@@ -96,7 +93,7 @@ internal static partial class PaintWalker
                 var filling = boxes.Count > 0 ? TextBackgroundAt(inlineBounds, boxes, background) : background;
                 var textColor = ColorOver(ref filling, inlineStyle.ActualColor);
 
-                var (shadowX, shadowY, shadowColor) = ParseTextShadow(inlineStyle.TextShadow);
+                var (shadowX, shadowY, shadowColor) = ParseTextShadow(inlineStyle.TextShadow, inlineStyle.ActualColor);
                 // Paint-only used length (CSS zoom, increment 5): the text-shadow offsets are resolved here
                 // from the raw string rather than from the zoomed box geometry, so scale them by the box's
                 // effective zoom. 1.0 (the default) while the native-zoom engine is off, so this is inert.

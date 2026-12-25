@@ -52,6 +52,60 @@ public sealed class LinkAtPointTests
         Assert.Equal("/next", LinkAt($"<a id=\"next\" href=\"/next\" style=\"{Positioned}\">Next</a>", 20, 45));
     }
 
+    /// <summary>
+    /// A link that a block or a line break in it breaks leads from all of its parts, and from the whole row of the block. What
+    /// comes after it does not.
+    /// </summary>
+    [Theory]
+    [InlineData("<a href=\"/1\">LINE<br>LINE</a>LINE", 2)]
+    [InlineData("<a href=\"/1\"><b>LINE<br>LINE</b>LINE</a>", 3)]
+    [InlineData("<a href=\"/1\">LINEBLOCKLINE</a><br>LINE", 3)]
+    [InlineData("<a href=\"/1\"><b>LINEBLOCKLINE</b></a><br>LINE", 3)]
+    [InlineData("<a href=\"/1\">BLOCK</a>LINE", 1)]
+    [InlineData("<a href=\"/1\">BLOCK</a><a href=\"/2\">BLOCK</a>LINE", 1)]
+    [InlineData("<b><a href=\"/1\">LINEBLOCK</a></b>LINE", 2)]
+    public void A_Broken_Link_Leads_From_All_Of_Its_Parts(string body, int lines)
+    {
+        body = $"<div style=\"width:90px;font-size:0\">{body.Replace("LINE", "<i style=\"display:inline-block;width:60px;height:20px\"></i>").Replace("BLOCK", "<div style=\"width:60px;height:20px\"></div>")}</div>";
+
+        for (int line = 0; line < lines; line++)
+            Assert.Equal("/1", LinkAt(body, 5, (line * 20) + 10));
+        Assert.NotEqual("/1", LinkAt(body, 5, (lines * 20) + 10));
+        Assert.Equal(body.Contains("<a href=\"/1\"><div") ? "/1" : null, LinkAt(body, 80, 10));
+    }
+
+    /// <summary>It is listed with each of these parts, and with nothing else.</summary>
+    [Theory]
+    [InlineData("<a href=\"/1\">text<div>block</div>text</a>", 3)]
+    [InlineData("<a href=\"/1\"><div>block</div>text</a>", 2)]
+    [InlineData("<a href=\"/1\"><div>block</div></a>text", 1)]
+    public void A_Broken_Link_Is_Listed_With_Its_Parts(string body, int parts)
+    {
+        using var container = TiledPaint.Lay(body, 200, 100);
+
+        var links = container.GetLinks();
+        Assert.Equal(parts, links.Count);
+        Assert.All(links, static link => Assert.True(link.Rectangle is { Width: > 0, Height: > 0 }, $"{link.Rectangle} is empty."));
+    }
+
+    /// <summary>
+    /// It is found by its <c>id</c> where the first of its parts is that has something in it, and not before the block, on a line
+    /// without anything.
+    /// </summary>
+    [Theory]
+    [InlineData("<a id=\"x\" href=\"/1\"><div style=\"height:30px\"></div>text</a>", 0, 200, 30)]
+    [InlineData("<a id=\"x\" href=\"/1\" style=\"position:relative\"><div style=\"height:30px\"></div>text</a>", 0, 200, 30)]
+    [InlineData("<div style=\"height:9px\"></div><a id=\"x\"><b><div style=\"height:30px\"></div></b></a>text", 9, 200, 30)]
+    [InlineData("<div style=\"height:80px\"><a id=\"x\" style=\"border-left:3px solid\"><div style=\"height:50%\"></div></a>text</div>", 0, 0, 0)]
+    [InlineData("<a><b id=\"x\" style=\"display:none\">hidden</b><div>text</div>text</a>", 0, 0, 0)]
+    public void A_Broken_Element_Is_Found_Where_Its_Content_Is(string body, int top, int width, int height)
+    {
+        using var container = TiledPaint.Lay(body, 200, 100);
+
+        var place = Assert.NotNull(container.GetElementRectangle("x"));
+        Assert.Equal((top, width, height), ((int)place.Y, (int)place.Width, (int)place.Height));
+    }
+
     /// <summary>An <c>a</c> without an <c>href</c> is no link. It was one, with an empty target: the page's own URL.</summary>
     [Fact]
     public void An_A_Without_Href_Is_No_Link()

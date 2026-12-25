@@ -59,6 +59,14 @@ public sealed class BlockInInlineTests
     [InlineData("<div style=\"background:#9cf\"><span style=\"mix-blend-mode:multiply\">one<div style=\"background:#fc0\">two</div></span></div>", "<div style=\"background:#9cf\"><span style=\"mix-blend-mode:multiply\">one</span><div style=\"mix-blend-mode:multiply;background:#fc0\">two</div></div>")]
     // The frame of the element is open where it goes on, and there is none around the block.
     [InlineData("<span style=\"FRAME;padding:0 9px\">one<div>two</div>three<div>four</div>five</span>", "<span style=\"FRAME;border-right:0;padding-left:9px\">one</span><div>two</div><span style=\"FRAME;border-width:2px 0\">three</span><div>four</div><span style=\"FRAME;border-left:0;padding-right:9px\">five</span>")]
+    [InlineData("<span style=\"FRAME;padding:0 9px\"><div>one</div>two</span>", "<div>one</div><span style=\"FRAME;border-left:0;padding-right:9px\">two</span>")]
+    [InlineData("one<span style=\"FRAME;padding:0 9px\"><div>two</div></span>", "one<span style=\"FRAME;border-right:0;padding-left:9px\"></span><div>two</div>")]
+    [InlineData("<span style=\"FRAME;padding:0 9px\">one<div>two</div></span>", "<span style=\"FRAME;border-right:0;padding-left:9px\">one</span><div>two</div>")]
+    // It is closed on the line of a line break, if nothing comes after that.
+    [InlineData("<span style=\"FRAME;padding:0 9px\">one<br></span>two", "<span style=\"FRAME;padding:0 9px\">one</span><br>two")]
+    [InlineData("<span style=\"FRAME;margin:0 9px\">one<br><b style=\"display:none\">two</b></span>three", "<span style=\"FRAME;margin:0 9px\">one</span><br>three")]
+    [InlineData("<span style=\"FRAME;padding:0 9px\"><b style=\"FRAME;margin:0 5px\">one<br></b>two</span>", "<span style=\"FRAME;border-right:0;padding-left:9px\"><b style=\"FRAME;margin:0 5px\">one</b></span><br><span style=\"FRAME;border-left:0;padding-right:9px\">two</span>")]
+    [InlineData("<span style=\"FRAME;padding:0 9px\">one<br><div>two</div></span>", "<span style=\"FRAME;border-right:0;padding-left:9px\">one</span><br><div>two</div>")]
     [InlineData("<div dir=\"rtl\"><span style=\"FRAME;margin:0 9px\">one<div>two</div>three</span></div>", "<div dir=\"rtl\"><span style=\"FRAME;border-left:0;margin-right:9px\">one</span><div>two</div><span style=\"FRAME;border-right:0;margin-left:9px\">three</span></div>")]
     public void It_Is_Painted_As_If_The_Element_Ended_Before_It(string page, string same)
     {

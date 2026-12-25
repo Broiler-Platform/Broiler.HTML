@@ -605,13 +605,13 @@ public sealed class RoundCornerTests
     private static string Block(RectangleF place, string style) => FormattableString.Invariant(
         $"<div style=\"{style};position:absolute;box-sizing:border-box;padding:0;font-size:20px;left:{place.X:R}px;top:{place.Y:R}px;width:{place.Width:R}px;height:{place.Height:R}px\"></div>");
 
-    private static BBitmap Paint(string body)
+    internal static BBitmap Paint(string body)
     {
         using var container = TiledPaint.Lay(body, Width, Height);
         return TiledPaint.Of(container, Width, Height, tiles: 1).Image;
     }
 
-    private static void AssertSame(string expectedBody, string actualBody, int tolerance = 0, Func<int, int, bool>? isLeftOut = null)
+    internal static void AssertSame(string expectedBody, string actualBody, int tolerance = 0, Func<int, int, bool>? isLeftOut = null)
     {
         using var expected = Paint(expectedBody);
         using var actual = Paint(actualBody);

@@ -124,6 +124,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// <summary>The order in which <see cref="LatestFragmentTree"/> is painted.</summary>
     private PaintPlan? _paintPlan;
 
+    private PageDrawings? _drawings;
+
     internal void InvalidateSelectionPaint() => _selectionPaintDirty = true;
 
     /// <summary>
@@ -1670,35 +1672,44 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         // in case the width is not restricted we need to double layout, first will find the width so second can layout by it (center alignment)
         if (MaxSize.Width <= 0.1)
-            LayOut((int)Math.Ceiling(ActualSize.Width), 0);
+        {
+            float width = ActualSize.Width;
+            if (PaintPlan.HidesSideways(Root!))
+            {
+                // What is hidden in a box that scrolls does not make the page wider.
+                var plan = PaintPlan.Of(Root!, FragmentTreeBuilder.Build(Root!), hasWidth: false);
+                width = Math.Min(width, plan.SizeOfPage(ActualSize, Location, windowWidth: 0).Width);
+            }
+
+            LayOut((int)Math.Ceiling(width), 0);
+        }
 
         void LayOut(float width, float rootHeight)
         {
             _laidOutWidth = width;
-            Root!.Size = new SizeF(width, rootHeight);
-            ActualSize = SizeF.Empty;
-            LayoutPassCounter.Record();
-            Root.PerformLayout(Root.LayoutEnvironment);
+            var environment = (HtmlLayoutEnvironment)Root!.LayoutEnvironment;
+            environment.RoomFor.Clear();
+            LayOutOnce();
+            if (ShapedPictures.FindRoom(Root, environment))
+                LayOutOnce();
+
+            void LayOutOnce()
+            {
+                Root.Size = new SizeF(width, rootHeight);
+                ActualSize = SizeF.Empty;
+                LayoutPassCounter.Record();
+                Grids.Grids.LayOut(Root, environment);
+                PlacedPictures.LayOut(Root, environment, moves: PlacesAnchoredBoxes);
+            }
         }
     }
 
-    /// <summary>Takes over what has been laid out, with the boxes where their transforms move them.</summary>
+    /// <summary>Takes over what has been laid out. The page is as large as what shows on it.</summary>
     internal PaintPlan LookAtPage()
     {
         BuildFragmentTree(Root!);
-        MakeRoomForMovedBoxes();
-        return _paintPlan!;
-    }
-
-    /// <summary>
-    /// Lets the page go on as far as the boxes that a transform has moved, so that their end is not cut off. It does not get
-    /// wider than it may be for that.
-    /// </summary>
-    private void MakeRoomForMovedBoxes()
-    {
-        var reach = _paintPlan!.ReachOfMovedBoxes(Location);
-        float width = MaxSize.Width > 0 ? Math.Min(reach.X - Location.X, MaxSize.Width) : reach.X - Location.X;
-        ActualSize = new SizeF(Math.Max(ActualSize.Width, width), Math.Max(ActualSize.Height, reach.Y - Location.Y));
+        ActualSize = _paintPlan!.SizeOfPage(ActualSize, Location, MaxSize.Width);
+        return _paintPlan;
     }
 
     /// <summary>Takes over what has been laid out for painting.</summary>
@@ -1706,7 +1717,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     {
         TableCaptions.RaiseIn(root);
         LatestFragmentTree = FragmentTreeBuilder.Build(root);
-        _paintPlan = PaintPlan.Of(root, LatestFragmentTree);
+        _paintPlan = PaintPlan.Of(root, LatestFragmentTree, windowEnd: MaxSize.Height > 0 ? Location.Y + MaxSize.Height : null);
     }
 
     /// <summary>
@@ -1803,7 +1814,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         // Paint path: Fragment tree → DisplayList. Raster backends can replay this
         // into RGraphics, or other frontends can translate it into their own command list.
-        var displayList = PaintWalker.Paint(_paintPlan, paintViewport);
+        var displayList = PaintWalker.Paint(_paintPlan, paintViewport, _drawings ??= new PageDrawings(Adapter));
 
         // Apply scroll offset: shift all display items so that content scrolls
         // within the fixed viewport clip.

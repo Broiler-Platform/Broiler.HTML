@@ -1,6 +1,7 @@
 using System.Drawing;
 using Broiler.HTML.Image;
 using Broiler.Layout.IR;
+using static Broiler.HTML.Tests.ShownBoxes;
 
 namespace Broiler.HTML.Tests;
 
@@ -14,16 +15,8 @@ namespace Broiler.HTML.Tests;
 /// </remarks>
 public sealed class PositionedBoxTests
 {
-    private const int Width = 200, Height = 120;
-
     /// <summary>A menu, hanging from the box it is in.</summary>
     private const string Menu = "<div style=\"position:absolute;left:10px;top:20px;width:70px;height:50px;background:#c33\"></div>";
-
-    private static string Box(string size, string colour, string style = "", string content = "")
-    {
-        string[] sides = size.Split('x');
-        return $"<div style=\"width:{sides[0]}px;height:{sides[1]}px;background:{colour};{style}\">{content}</div>";
-    }
 
     /// <summary>Pages, and what is to be seen on each: boxes with left, top, width, height and colour, from the bottom up.</summary>
     public static TheoryData<string, string> Clips => new()
@@ -269,16 +262,4 @@ public sealed class PositionedBoxTests
         Assert.Equal(clips, items.OfType<ClipItem>().Count());
         Assert.Equal(clips, items.OfType<RestoreItem>().Count());
     }
-
-    private static void AssertShows(string page, string boxes)
-    {
-        using var expected = TestContent.Paint(Boxes(boxes), Width, Height);
-        using var actual = TestContent.Paint(page, Width, Height);
-
-        TestContent.AssertSame(expected, actual);
-    }
-
-    /// <summary>The same boxes in one stacking context, each on top of those before it.</summary>
-    private static string Boxes(string boxes) => string.Concat(boxes.Split(", ").Select(static box => box.Split(' ')).Select(static box =>
-        $"<div style=\"position:absolute;left:{box[0]}px;top:{box[1]}px;width:{box[2]}px;height:{box[3]}px;background:{box[4]}\"></div>"));
 }
