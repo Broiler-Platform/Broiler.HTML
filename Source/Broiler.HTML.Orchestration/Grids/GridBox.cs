@@ -53,7 +53,6 @@ internal sealed partial class GridBox : CssBox
     private bool _saysWidth;
 
     /// <summary>How far down the grid was when the boxes were placed in it that are not in the flow.</summary>
-    private double _placedAt;
 
     /// <summary>How wide the grid is if everything in it breaks wherever it can, and if nothing has to.</summary>
     public OwnWidth? Own { get; private set; }
@@ -78,7 +77,13 @@ internal sealed partial class GridBox : CssBox
             if (child.Display == CssConstants.None)
                 child.ParentBox = grid;
             else if (child.Position is CssConstants.Absolute or CssConstants.Fixed)
+            {
+                // Layout resolves grid lines for a direct child of the positioning grid.
+                // Keep the child in this wrapper's layout order without changing that relationship.
+                child.ParentBox = grid;
+                grid.Boxes.Remove(child);
                 _placed.Add((child, child.JustifySelf, child.AlignSelf));
+            }
             else
                 _items.Add(new GridItem(child, grid));
         }
@@ -221,7 +226,6 @@ internal sealed partial class GridBox : CssBox
         }
 
         Location = new PointF((float)_grid.ClientLeft, (float)_grid.ClientTop);
-        _placedAt = Location.Y;
         Size = new SizeF((float)width, (float)Math.Max(tall, 0));
         Height = CssConstants.Auto;
         foreach (var (box, justifySelf, alignSelf) in _placed)

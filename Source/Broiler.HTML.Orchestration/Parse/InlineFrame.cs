@@ -177,7 +177,7 @@ internal sealed class InlineFrame(CssBox element)
         protected override void PerformLayoutImp(ILayoutEnvironment g)
         {
             if (InlineStaticPosition is { } place)
-                Location = place;
+                Location = new PointF((float)place.X, (float)place.Y);
             InlineStaticPosition = null;
         }
     }

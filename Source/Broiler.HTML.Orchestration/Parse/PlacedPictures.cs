@@ -35,7 +35,7 @@ internal static class PlacedPictures
                 if (child.Position is not (CssConstants.Absolute or CssConstants.Fixed) || !IsPicture(child))
                     Visit(child, isScrolled);
                 else if (!(moves && EndlessWindow.IsAnchored(child)))
-                    LayOutAgain(child, environment, isScrolled || child.GridAreaContainingBlock is not null);
+                    LayOutAgain(child, environment, isScrolled || child.AbsposGridLines is not null);
             }
         }
     }

@@ -29,11 +29,15 @@ internal sealed class TextPlace : CssBox
     {
         // From now on this moves with the lines. What is around them may still grow, so that it would be another place the next time.
         if (InlineStaticPosition is { } place)
-            Location = _isInline ? place : new PointF((float)ContainingBlock.ClientLeft, (float)(_isLineEmpty ? place.Y : BottomOfLine(place.Y)));
+            Location = new PointF(
+                (float)(_isInline ? place.X : ContainingBlock.ClientLeft),
+                (float)(_isInline || _isLineEmpty ? place.Y : BottomOfLine(place.Y)));
         InlineStaticPosition = null;
 
         // Layout comes back to an inline block when that has been put on its line, which may have moved it down.
-        _box.InlineStaticPosition = Location;
+        var block = ContainingBlock;
+        _box.InlineStaticPosition = new InlineStaticPosition(
+            block, Location.X - block.Location.X, Location.Y - block.Location.Y, 0, IsRightToLeft: false, IsAligned: false);
 
         // A picture is in a float, which has been laid out with the lines.
         if (_box is CssBoxImage)

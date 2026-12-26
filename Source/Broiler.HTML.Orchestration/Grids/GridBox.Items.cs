@@ -4,6 +4,7 @@ using Broiler.CSS;
 using Broiler.HTML.Orchestration.Parse;
 using Broiler.Layout;
 using Broiler.Layout.Engine;
+using GridItemWidth = Broiler.HTML.Orchestration.Grids.OwnWidth;
 
 namespace Broiler.HTML.Orchestration.Grids;
 
@@ -73,7 +74,7 @@ internal sealed partial class GridBox
                 // It is a part of the area, and not of the block around it, which is as wide as the picture.
                 double part = LengthOf(pictureWidth!, area);
                 picture.Width = Pixels(part, picture);
-                box.Width = Pixels(part + OwnWidth.Around(picture), box);
+                box.Width = Pixels(part + GridItemWidth.Around(picture), box);
             }
             else if (WidthOf(item, area, g) is { } own)
             {
@@ -191,14 +192,15 @@ internal sealed partial class GridBox
     {
         foreach (var (box, _, _) in _placed)
         {
-            if (box.GridAreaContainingBlock is not { } area || !box.IsSpecifiedMarginTopAuto || !box.IsSpecifiedMarginBottomAuto
+            if (box.AbsposGridLines is not { Top: { } start, Bottom: { } end } || !box.IsSpecifiedMarginTopAuto || !box.IsSpecifiedMarginBottomAuto
                 || GridItem.IsAuto(box.Top) || GridItem.IsAuto(box.Bottom) || !(GridItem.IsAuto(box.Height) || GridItem.IsOfContent(box.Height)))
             {
                 continue;
             }
 
-            double top = LengthOf(box.Top, area.Height), between = Math.Max(0, area.Height - top - LengthOf(box.Bottom, area.Height));
-            box.OffsetTop(area.Top + Location.Y - _placedAt + top + ((between - box.Size.Height) / 2) - box.Location.Y);
+            double height = end - start;
+            double top = LengthOf(box.Top, height), between = Math.Max(0, height - top - LengthOf(box.Bottom, height));
+            box.OffsetTop(_grid.Location.Y + start + top + ((between - box.Size.Height) / 2) - box.Location.Y);
         }
     }
 
@@ -222,8 +224,11 @@ internal sealed partial class GridBox
         }
 
         var area = new RectangleF((float)(_grid.ClientLeft + left), (float)(_grid.ClientTop + top), (float)(right - left), (float)(bottom - top));
-        box.GridAreaContainingBlock = isInGrid ? area : null;
-        box.InlineStaticPosition = area.Location;
+        var origin = _grid.Location;
+        box.AbsposGridLines = isInGrid
+            ? new GridAreaLines(area.Left - origin.X, area.Top - origin.Y, area.Right - origin.X, area.Bottom - origin.Y)
+            : null;
+        box.InlineStaticPosition = StaticPositionAt(area.Location);
 
         // Layout knows how a box is aligned between two distances that are given, but not in a grid if there are none.
         bool isFreeAcross = GridItem.IsAuto(box.Left) && GridItem.IsAuto(box.Right), isFreeDown = GridItem.IsAuto(box.Top) && GridItem.IsAuto(box.Bottom);
@@ -241,11 +246,14 @@ internal sealed partial class GridBox
         var place = new PointF(
             (float)(area.Left + FromLeft(GridAlignment.Of(justifySelf, _grid.JustifyItems), beside, box)),
             (float)(area.Top + GridAlignment.Of(alignSelf, _grid.AlignItems).OffsetIn(below)));
-        box.InlineStaticPosition = place;
+        box.InlineStaticPosition = StaticPositionAt(place);
         if (isFreeAcross)
             box.OffsetLeft(place.X + box.ActualMarginLeft - box.Location.X);
         if (isFreeDown)
             box.OffsetTop(place.Y + box.ActualMarginTop - box.Location.Y);
+
+        InlineStaticPosition StaticPositionAt(PointF point) => new(
+            _grid, point.X - origin.X, point.Y - origin.Y, 0, IsRightToLeft: false, IsAligned: false);
 
         static (double, double) Between(int? from, int? to, (double Start, double End)[] edges, double start, double end) => (
             from is { } first ? first < edges.Length ? edges[first].Start : edges[^1].End : start,

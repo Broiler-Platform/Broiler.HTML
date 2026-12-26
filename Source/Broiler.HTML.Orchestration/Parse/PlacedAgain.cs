@@ -60,16 +60,44 @@ internal sealed class PlacedAgain : CssBox
         var frame = _frame?.Place();
         foreach (var box in _placed)
         {
-            if (frame is not null)
-                box.GridAreaContainingBlock = frame;
-
             // Where the page does not say where a box is, it is in the text, and stays there, as that may have been moved.
             var place = box.Location;
-            box.PerformLayout(g);
+            if (frame is { } area && box.ParentBox is { } parent && parent.Boxes.IndexOf(box) is >= 0 and var index)
+            {
+                var containingBox = new CssBox(parent, null, BaseUrl)
+                {
+                    Display = CssConstants.Block,
+                    Position = CssConstants.Relative,
+                    Location = area.Location,
+                    Size = area.Size,
+                };
+                parent.Boxes.Remove(containingBox);
+                box.ParentBox = containingBox;
+                try
+                {
+                    LayOut(box);
+                }
+                finally
+                {
+                    box.ParentBox = parent;
+                    parent.Boxes.Remove(box);
+                    parent.Boxes.Insert(index, box);
+                }
+            }
+            else
+            {
+                LayOut(box);
+            }
+
             if (box is { Left: CssConstants.Auto, Right: CssConstants.Auto })
                 box.OffsetLeft(place.X - box.Location.X);
             if (box is { Top: CssConstants.Auto, Bottom: CssConstants.Auto })
                 box.OffsetTop(place.Y - box.Location.Y);
+        }
+
+        void LayOut(CssBox box)
+        {
+            box.PerformLayout(g);
             if (PlacedPictures.IsPicture(box))
                 PlacedPictures.LayOutAgain(box, g);
         }
