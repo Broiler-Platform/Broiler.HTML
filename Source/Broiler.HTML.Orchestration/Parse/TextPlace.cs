@@ -29,9 +29,19 @@ internal sealed class TextPlace : CssBox
     {
         // From now on this moves with the lines. What is around them may still grow, so that it would be another place the next time.
         if (InlineStaticPosition is { } place)
+        {
+            double left = place.X;
+            if (_isInline)
+            {
+                for (var parent = ParentBox; parent is { Display: CssConstants.Inline }; parent = parent.ParentBox)
+                    if (parent.Position == CssConstants.Relative)
+                        left += parent.RelativePositionOffset().X;
+            }
+
             Location = new PointF(
-                (float)(_isInline ? place.X : ContainingBlock.ClientLeft),
+                (float)(_isInline ? left : ContainingBlock.ClientLeft),
                 (float)(_isInline || _isLineEmpty ? place.Y : BottomOfLine(place.Y)));
+        }
         InlineStaticPosition = null;
 
         // Layout comes back to an inline block when that has been put on its line, which may have moved it down.
@@ -51,7 +61,7 @@ internal sealed class TextPlace : CssBox
 
         // The last line ends with the box, unless that ends in the middle of its text.
         return number >= 0 && (number < lines.Count - 1 || IsCutOff(ContainingBlock)) && lines[number].FlowBottom is { } bottom
-            ? bottom + lines[number].RestackBottom
+            ? lines[number].SettledBottom ?? bottom + lines[number].RestackBottom
             : ContainingBlock.ClientBottom;
     }
 

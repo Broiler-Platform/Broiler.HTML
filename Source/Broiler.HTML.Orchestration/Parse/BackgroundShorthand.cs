@@ -12,6 +12,7 @@ namespace Broiler.HTML.Orchestration.Parse;
 /// </summary>
 internal static class BackgroundShorthand
 {
+    private const string CascadePrefix = "-broiler-";
     private static readonly HashSet<string> ForAll = new(["inherit", "initial", "unset", "revert", "revert-layer"], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -37,10 +38,9 @@ internal static class BackgroundShorthand
         string? whole = ForAll.Contains(value) ? value : BackgroundSyntax.HasVariable(value) ? $"{name}({value})" : null;
         var parts = whole is null ? BackgroundSyntax.Read(name, value) : properties.ToDictionary(static property => property, _ => whole);
 
-        // One property is mostly fine as it stands.
+        // Keep the renderer's pending background values out of the standard longhand grammar.
         return parts is null ? []
-            : parts.Count == 1 && parts[name] == value ? null
-            : [.. parts.Select(part => new CssDeclaration(part.Key, new CssValue(part.Value), declaration.Important))];
+            : [.. parts.Select(part => new CssDeclaration(CascadePrefix + part.Key, new CssValue(part.Value), declaration.Important))];
     }
 
     /// <summary>Gives a box what its <paramref name="style"/> says about its background in another way than layout.</summary>
@@ -49,20 +49,22 @@ internal static class BackgroundShorthand
         Dictionary<string, Dictionary<string, string>?> known = [];
         foreach (string name in BackgroundSyntax.Initial.Keys)
         {
-            if (style.TryGetValue(name, out string? value) && ReadPart(value, name, known) is { } part)
-                CssUtils.SetPropertyValue(box, name, part);
+            if (style.TryGetValue(CascadePrefix + name, out string? value) && value.Length != 0)
+                CssUtils.SetPropertyValue(box, name, ReadPart(value, name, known) ?? value);
         }
 
         string? across = DirectionOf(BackgroundSyntax.Across), down = DirectionOf(BackgroundSyntax.Down);
         if (across is not null || down is not null)
             box.BackgroundPosition = Join(across ?? "0%", down ?? "0%");
 
-        string? DirectionOf(string name) => style.TryGetValue(name, out string? value) ? ReadPart(value, name, known) ?? value : null;
+        string? DirectionOf(string name) => style.TryGetValue(CascadePrefix + name, out string? value) && value.Length != 0
+            ? ReadPart(value, name, known) ?? value : null;
     }
 
     /// <summary>The colour of the background in a style, or <see langword="null"/> if it has none.</summary>
     public static string? ColorOf(IReadOnlyDictionary<string, string> style) =>
-        style.TryGetValue(BackgroundSyntax.Color, out string? value) ? ReadPart(value, BackgroundSyntax.Color, []) ?? value : null;
+        style.TryGetValue(CascadePrefix + BackgroundSyntax.Color, out string? value) && value.Length != 0
+            ? ReadPart(value, BackgroundSyntax.Color, []) ?? value : null;
 
     /// <summary>
     /// Reads the value of a property from the declaration that went through the cascade in its place, or returns

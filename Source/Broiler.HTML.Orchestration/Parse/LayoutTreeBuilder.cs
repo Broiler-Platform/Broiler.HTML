@@ -694,6 +694,9 @@ internal sealed class LayoutTreeBuilder
         CurrentColor.SetInitialBorders(pseudoBox);
         foreach (var prop in properties)
         {
+            if (DeclarationRewriter.IsRendererProperty(prop.Key))
+                continue;
+
             var value = prop.Value;
             if (value == CssConstants.Inherit)
                 value = CssUtils.GetPropertyValue(parentBox, prop.Key);

@@ -9,6 +9,7 @@ using Broiler.CSS;
 using Broiler.CSS.Dom;
 using Broiler.Dom;
 using Broiler.Dom.Html;
+using Broiler.HTML.Core;
 
 namespace Broiler.HTML.Image.Svg;
 
@@ -25,6 +26,15 @@ internal sealed class SvgDocument
     private SvgDocument(DomElement root, bool isFile)
     {
         Root = root;
+        var parser = new CssParser();
+        _styles.SetInlineStyleSource(static element =>
+        {
+            string? style = element.GetAttribute("style");
+            if (style?.Contains("-spacing", StringComparison.OrdinalIgnoreCase) != true)
+                return style;
+
+            return CssSerializer.Serialize(WithTextSpacing(new CssParser().ParseDeclarations(style)));
+        });
         Box = ViewBoxOf(root)?.Size;
         string sheet = string.Empty;
         foreach (var element in root.InclusiveDescendants().OfType<DomElement>())
@@ -44,8 +54,22 @@ internal sealed class SvgDocument
 
         _hasSheet = sheet.Length > 0;
         if (_hasSheet)
-            _styles.AddStyleSheet(new CssParser().ParseStyleSheet(sheet));
+        {
+            var parsed = parser.ParseStyleSheet(sheet);
+            _styles.AddStyleSheet(new CssStyleSheet(parsed.Rules.Select(WithTextSpacing), parsed.Diagnostics));
+        }
     }
+
+    private static CssDeclarationBlock WithTextSpacing(CssDeclarationBlock declarations) =>
+        new(declarations.Declarations.SelectMany(declaration => SvgTextSpacing.Preserve(declaration) ?? [declaration]));
+
+    private static CssRule WithTextSpacing(CssRule rule) => rule switch
+    {
+        CssStyleRule style => new CssStyleRule(style.Selectors, WithTextSpacing(style.Declarations), style.Range),
+        CssAtRule group when group.Rules.Count > 0 =>
+            new CssAtRule(group.Name, group.Prelude, group.BlockText, group.Declarations, group.Rules.Select(WithTextSpacing), group.Range),
+        _ => rule,
+    };
 
     /// <summary>The <c>svg</c> element that all others are in.</summary>
     public DomElement Root { get; }
@@ -162,7 +186,9 @@ internal sealed class SvgDocument
     public Func<string, string?> ValuesOf(DomElement element)
     {
         var style = StyleOf(element);
-        return name => style?.GetValueOrDefault(name)?.Trim() ?? element.GetAttribute(name)?.Trim();
+        return name =>
+            (SvgTextSpacing.IsSpacing(name) ? style?.GetValueOrDefault(SvgTextSpacing.Property(name))?.Trim() : null)
+            ?? style?.GetValueOrDefault(name)?.Trim() ?? element.GetAttribute(name)?.Trim();
     }
 
     /// <summary>What style sheets and the <c>style</c> of an element say, without its attributes.</summary>

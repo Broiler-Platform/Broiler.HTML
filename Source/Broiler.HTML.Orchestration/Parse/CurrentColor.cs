@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Broiler.CSS;
+using Broiler.CSS.Dom;
 using Broiler.Layout.Engine;
 
 namespace Broiler.HTML.Orchestration.Parse;
@@ -27,6 +28,8 @@ internal static partial class CurrentColor
     /// It takes this for a colour.
     /// </summary>
     private const string ThatOfParent = "#inherit";
+    private const string BorderColorPrefix = "-broiler-";
+    private static readonly string[] BorderColors = ["border-top-color", "border-right-color", "border-bottom-color", "border-left-color"];
 
     /// <summary>The shorthands for borders and outlines, and the ones that they are written as.</summary>
     private static readonly Dictionary<string, string[]> Shorthands = new(StringComparer.OrdinalIgnoreCase)
@@ -54,6 +57,37 @@ internal static partial class CurrentColor
     /// colour of another rule. If there is a variable, that is mostly the colour. Later versions of the engine turn down a shorthand that has two.
     /// </summary>
     public static CssDeclaration[]? NameIn(CssDeclaration declaration)
+    {
+        var rewritten = RewriteBorder(declaration);
+        if (!declaration.Name.StartsWith("border", StringComparison.OrdinalIgnoreCase))
+            return rewritten;
+
+        var colors = new List<CssDeclaration>();
+        foreach (var item in rewritten ?? [declaration])
+        {
+            if (item.Value.Text != ThatOfParent && !CssDeclarationValidator.IsAcceptableDeclarationValue(item.Name, item.Value.Text))
+                continue;
+
+            var parts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [item.Name] = item.Value.Text };
+            CssStyleEngine.ExpandShorthands(parts);
+            foreach (string property in BorderColors)
+            {
+                if (!parts.TryGetValue(property, out var color))
+                    continue;
+
+                if (color.Equals("inherit", StringComparison.OrdinalIgnoreCase))
+                    color = ThatOfParent;
+                else if (Resets.Contains(color) && color is not ("revert" or "revert-layer"))
+                    color = Keyword;
+
+                colors.Add(new CssDeclaration(BorderColorPrefix + property, new CssValue(color), item.Important));
+            }
+        }
+
+        return colors.Count == 0 ? rewritten : [.. rewritten ?? [declaration], .. colors];
+    }
+
+    private static CssDeclaration[]? RewriteBorder(CssDeclaration declaration)
     {
         string name = declaration.Name, value = declaration.Value.Text;
         bool isReset = Resets.Contains(value), isInherited = value.Equals("inherit", StringComparison.OrdinalIgnoreCase);
@@ -88,10 +122,10 @@ internal static partial class CurrentColor
     public static void Apply(CssBox box, IReadOnlyDictionary<string, string> style)
     {
         var parent = box.ParentBox;
-        box.BorderTopColor = Inherited(box.BorderTopColor, parent?.BorderTopColor);
-        box.BorderRightColor = Inherited(box.BorderRightColor, parent?.BorderRightColor);
-        box.BorderBottomColor = Inherited(box.BorderBottomColor, parent?.BorderBottomColor);
-        box.BorderLeftColor = Inherited(box.BorderLeftColor, parent?.BorderLeftColor);
+        box.BorderTopColor = ColorOf(BorderColors[0], box.BorderTopColor, parent?.BorderTopColor);
+        box.BorderRightColor = ColorOf(BorderColors[1], box.BorderRightColor, parent?.BorderRightColor);
+        box.BorderBottomColor = ColorOf(BorderColors[2], box.BorderBottomColor, parent?.BorderBottomColor);
+        box.BorderLeftColor = ColorOf(BorderColors[3], box.BorderLeftColor, parent?.BorderLeftColor);
 
         // In a colour of the text the keyword cannot stand for that.
         string around = parent?.Color ?? InLayout;
@@ -108,7 +142,13 @@ internal static partial class CurrentColor
         ResolveIn(box);
         box.Color = Resolve(fill, box.Color);
 
-        static string Inherited(string color, string? around) => color == ThatOfParent ? around ?? Keyword : color;
+        string ColorOf(string property, string fallback, string? inherited)
+        {
+            string color = style.GetValueOrDefault(BorderColorPrefix + property) ?? fallback;
+            if (color == ThatOfParent)
+                return inherited ?? Keyword;
+            return CssDeclarationValidator.IsAcceptableDeclarationValue(property, color) ? color : fallback;
+        }
     }
 
     /// <summary>

@@ -67,7 +67,7 @@ public sealed class CurrentColorTests
     [InlineData("border-top:0 none currentColor")]
     [InlineData("outline:auto 5px color-mix(in srgb, red, blue)")]
     [InlineData("border:inherit")]
-    public void A_Border_With_A_Variable_Or_A_Colour_Stays_As_It_Is(string style) => Assert.Same(style, DeclarationRewriter.Rewrite(style));
+    public void A_Border_With_A_Variable_Or_A_Colour_Keeps_Its_Declaration(string style) => Assert.Equal(style, StandardDeclarations(style));
 
     [Theory]
     [InlineData("border:2px solid", "border:2px solid currentcolor")]
@@ -75,7 +75,10 @@ public sealed class CurrentColorTests
     [InlineData("outline:auto", "outline:auto currentcolor")]
     [InlineData("border-block:1px solid red", "border-top:1px solid red;border-bottom:1px solid red")]
     [InlineData("border-inline:1px solid", "border-left:1px solid currentcolor;border-right:1px solid currentcolor")]
-    public void One_Without_Gets_The_Keyword(string style, string written) => Assert.Equal(written, DeclarationRewriter.Rewrite(style));
+    public void One_Without_Gets_The_Keyword(string style, string written) => Assert.Equal(written, StandardDeclarations(style));
+
+    private static string StandardDeclarations(string style) => string.Join(';', DeclarationRewriter.Rewrite(style)!
+        .Split(';').Where(static declaration => !DeclarationRewriter.IsRendererProperty(declaration.Split(':', 2)[0])));
 
     /// <summary>Where it comes from: rules that win or lose, the parent, or the box itself.</summary>
     [Theory]

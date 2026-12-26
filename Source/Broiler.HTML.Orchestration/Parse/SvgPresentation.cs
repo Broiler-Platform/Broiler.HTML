@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Broiler.CSS;
 using Broiler.CSS.Dom;
 using Broiler.Dom;
+using Broiler.HTML.Core;
 using Broiler.HTML.Dom.Utils;
 using Broiler.Layout;
 using Broiler.Layout.Engine;
@@ -93,16 +94,22 @@ internal static partial class SvgPresentation
         // That links are blue and have a line below them goes for those of HTML.
         var style = engine.GetCascadedStyle(element, includeInlineStyle: true);
         var said = element.LocalName == "a" ? authorEngine?.GetCascadedStyle(element, includeInlineStyle: true) : null;
-        string own = string.Concat(style.Where(own => (Inherited.Contains(own.Key) || Others.Contains(own.Key)) && said?.ContainsKey(own.Key) != false).Select(Written));
+        string own = string.Concat(style.Where(own => (Inherited.Contains(own.Key) || Others.Contains(own.Key)) && said?.ContainsKey(own.Key) != false)
+            .Select(own => Written(SpacingForSvg(style, own))));
         return OverflowOf(style) is { } overflow ? own + Written(new("overflow", overflow)) : own;
     }
 
     /// <summary>What a style says about both directions, in which an SVG is cut unless it says so for the two of them (<see cref="OverflowDirections"/>).</summary>
     private static string? OverflowOf(IReadOnlyDictionary<string, string> style)
     {
-        string? across = style.GetValueOrDefault("overflow-x"), down = style.GetValueOrDefault("overflow-y");
+        var (across, down) = OverflowDirections.Specified(style);
         return (across ?? down) is null ? null : across == down ? across : CssConstants.Hidden;
     }
+
+    private static KeyValuePair<string, string> SpacingForSvg(IReadOnlyDictionary<string, string> style, KeyValuePair<string, string> property) =>
+        SvgTextSpacing.IsSpacing(property.Key) && style.TryGetValue(SvgTextSpacing.Property(property.Key), out string? spacing)
+            ? new(property.Key, spacing)
+            : property;
 
     /// <summary>
     /// The style of a drawing. To the page it is a box like any other, so that a style that moves, fades or clips it has been applied there.
@@ -127,8 +134,9 @@ internal static partial class SvgPresentation
         var open = Inherited.Where(property => !tag.HasAttribute(property) || style.ContainsKey(property)).ToHashSet();
         for (var around = box.SourceElement; around is not null && open.Count > 0; around = around.ParentElement)
         {
-            foreach (var said in engine.GetCascadedStyle(around, includeInlineStyle: true).Where(said => open.Remove(said.Key)))
-                all.Append(Written(said));
+            var inherited = engine.GetCascadedStyle(around, includeInlineStyle: true);
+            foreach (var said in inherited.Where(said => open.Remove(said.Key)))
+                all.Append(Written(SpacingForSvg(inherited, said)));
 
             // It can be in the page inside of another drawing.
             if (around.NamespaceUri == DomNamespaces.Svg)

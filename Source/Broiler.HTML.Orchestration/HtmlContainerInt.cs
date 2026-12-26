@@ -1700,6 +1700,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
                 LayoutPassCounter.Record();
                 Grids.Grids.LayOut(Root, environment);
                 PlacedPictures.LayOut(Root, environment, moves: PlacesAnchoredBoxes);
+                PlacedAgain.LayOutInlineFrames(Root, environment);
             }
         }
     }

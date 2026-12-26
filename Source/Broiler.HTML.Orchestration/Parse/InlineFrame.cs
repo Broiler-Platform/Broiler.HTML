@@ -156,7 +156,7 @@ internal sealed class InlineFrame(CssBox element)
     private double OffsetOf(CssBox part)
     {
         double offset = 0;
-        for (var box = part; _brokenIn is not null && box is { Display: CssConstants.Inline }; box = box.ParentBox)
+        for (var box = part; box is { Display: CssConstants.Inline }; box = box.ParentBox)
         {
             if (box.Position == CssConstants.Relative)
                 offset += box.RelativePositionOffset().Y;

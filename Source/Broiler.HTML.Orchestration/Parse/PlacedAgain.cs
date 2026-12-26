@@ -53,6 +53,21 @@ internal sealed class PlacedAgain : CssBox
 
     protected override void PerformLayoutImp(ILayoutEnvironment g)
     {
+        if (_frame is null)
+            LayOutPlaced(g);
+    }
+
+    internal static void LayOutInlineFrames(CssBox root, ILayoutEnvironment g)
+    {
+        if (root is PlacedAgain { _frame: not null } marker)
+            marker.LayOutPlaced(g);
+
+        for (int i = 0; i < root.Boxes.Count; i++)
+            LayOutInlineFrames(root.Boxes[i], g);
+    }
+
+    private void LayOutPlaced(ILayoutEnvironment g)
+    {
         // The first time, an inline block is not on its line yet, and has no height.
         if (_frame is null && ParentBox is { Size.Height: 0 })
             return;
@@ -72,13 +87,16 @@ internal sealed class PlacedAgain : CssBox
                     Size = area.Size,
                 };
                 parent.Boxes.Remove(containingBox);
+                var previousLines = box.AbsposGridLines;
                 box.ParentBox = containingBox;
+                box.AbsposGridLines = new GridAreaLines(0, 0, area.Width, area.Height);
                 try
                 {
                     LayOut(box);
                 }
                 finally
                 {
+                    box.AbsposGridLines = previousLines;
                     box.ParentBox = parent;
                     parent.Boxes.Remove(box);
                     parent.Boxes.Insert(index, box);

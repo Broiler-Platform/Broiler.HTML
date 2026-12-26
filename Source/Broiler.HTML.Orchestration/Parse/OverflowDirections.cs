@@ -14,7 +14,7 @@ namespace Broiler.HTML.Orchestration.Parse;
 /// </summary>
 internal static class OverflowDirections
 {
-    private const string Across = "overflow-x", Down = "overflow-y", Visible = "visible", Clip = "clip";
+    private const string Across = "-broiler-overflow-x", Down = "-broiler-overflow-y", Visible = "visible", Clip = "clip";
 
     /// <summary>The boxes that clip in one direction only, and which one that is.</summary>
     /// <remarks><see cref="CssBox"/> has no place for this. One there would be cleaner.</remarks>
@@ -23,9 +23,13 @@ internal static class OverflowDirections
     /// <summary>
     /// Writes an <c>overflow</c> as its two directions. So the cascade can weigh a rule for one of them against a rule for both.
     /// </summary>
-    public static CssDeclaration[]? Expand(CssDeclaration declaration) => declaration.Name.Equals("overflow", StringComparison.OrdinalIgnoreCase)
-        ? [new(Across, declaration.Value, declaration.Important), new(Down, declaration.Value, declaration.Important)]
-        : null;
+    public static CssDeclaration[]? Expand(CssDeclaration declaration) => declaration.Name.ToLowerInvariant() switch
+    {
+        "overflow" => [new(Across, declaration.Value, declaration.Important), new(Down, declaration.Value, declaration.Important)],
+        "overflow-x" => [new(Across, declaration.Value, declaration.Important)],
+        "overflow-y" => [new(Down, declaration.Value, declaration.Important)],
+        _ => null,
+    };
 
     /// <summary>What a box does sideways and downwards.</summary>
     /// <param name="overflow">What it does as far as layout knows, which is the same in both directions.</param>
@@ -33,6 +37,9 @@ internal static class OverflowDirections
         ClippedOneWay.TryGetValue(box, out string? direction)
             ? (direction == Across ? Clip : Visible, direction == Down ? Clip : Visible)
             : (overflow, overflow);
+
+    internal static (string? Across, string? Down) Specified(IReadOnlyDictionary<string, string> style) =>
+        (style.GetValueOrDefault(Across), style.GetValueOrDefault(Down));
 
     /// <summary>Gives a box the overflow of its <paramref name="style"/>.</summary>
     public static void Apply(CssBox box, IReadOnlyDictionary<string, string> style)

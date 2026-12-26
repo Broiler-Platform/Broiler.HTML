@@ -413,12 +413,25 @@ internal sealed class InlineBreaker
     {
         PlaceWaiting(_box);
         var begun = _around.FindAll(static inline => !inline.HadLine);
+        bool isEmptyBeforeBlock = _line is null && before is not null;
         if (begun.Count > 0)
             InLine(isNamed: before is null || !HasCopiesAround(before));
 
         // There is nothing in these that an outline could go around.
         foreach (var inline in begun)
-            inline.InLine!.OutlineStyle = CssConstants.None;
+        {
+            var piece = inline.InLine!;
+            piece.OutlineStyle = CssConstants.None;
+            if (!isEmptyBeforeBlock || inline.IsBody || inline.Frame is not null)
+                continue;
+
+            CutOff(piece, left: true);
+            CutOff(piece, left: false);
+            piece.BorderTopStyle = piece.BorderBottomStyle = CssConstants.None;
+            piece.PaddingTop = piece.PaddingBottom = "0";
+            piece.BackgroundColor = "transparent";
+            piece.BackgroundImage = CssConstants.None;
+        }
 
         (_line, _isLineOver) = (null, false);
         foreach (var inline in _around)

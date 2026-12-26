@@ -115,6 +115,9 @@ internal static class SharedRendererCascade
         var style = engine.GetCascadedStyle(element, includeInlineStyle: true);
         foreach (var pair in style)
         {
+            if (DeclarationRewriter.IsRendererProperty(pair.Key))
+                continue;
+
             // The cascade winner here merges UA + author. When a presentation hint
             // set this property and no author rule claims it, the winner is a UA
             // default that must not clobber the hint — skip it.

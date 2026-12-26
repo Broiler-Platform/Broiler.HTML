@@ -92,6 +92,8 @@ internal sealed partial class GridBox : CssBox
         _isOnLine = _display == "inline-grid" && grid.Float == CssConstants.None && grid.Position is not (CssConstants.Absolute or CssConstants.Fixed);
         if (!_isOnLine)
             grid.Display = "flow-root";
+        else if (grid.VerticalAlign is CssConstants.Top or CssConstants.Bottom)
+            grid.Display = CssConstants.InlineBlock;
         grid.AlignContent = CssConstants.Normal;
         grid.GridTemplateColumns = grid.GridTemplateRows = CssConstants.None;
         grid.GridAutoColumns = grid.GridAutoRows = CssConstants.Auto;
@@ -145,6 +147,8 @@ internal sealed partial class GridBox : CssBox
 
         const int most = 1000;
         var (narrow, rest) = Own.Value;
+        if (_grid.Width == "min-content")
+            rest = narrow;
 
         // In a flex row, layout adds the border of an item to its least width twice.
         if (isInRow)

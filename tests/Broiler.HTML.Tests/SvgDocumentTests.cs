@@ -196,7 +196,8 @@ public sealed class SvgDocumentTests
         File.WriteAllText(secret, "#ff0000");
         try
         {
-            AssertShows(Image($"<!DOCTYPE svg [<!ENTITY secret SYSTEM \"file://{secret}\">]>" + Svg($"{Rect} fill=\"#36c\"/><g>&secret;</g>")), Blue);
+            string fileUri = new Uri(secret).AbsoluteUri;
+            AssertShows(Image($"<!DOCTYPE svg [<!ENTITY secret SYSTEM \"{fileUri}\">]>" + Svg($"{Rect} fill=\"#36c\"/><g>&secret;</g>")), Blue);
         }
         finally
         {

@@ -217,11 +217,12 @@ public sealed class BackgroundShorthandTests
         AssertSameIfEmpty(Page(plain), Page("", $":root{{--word:nonsense}}.a{{background:#36c PICTURE no-repeat}}div.a{{{declaration}}}"));
 
     [Theory]
-    [InlineData("background-color:#36c;color:red")]
-    [InlineData("background-image:url(a.png), linear-gradient(red, blue);background-size:cover")]
-    [InlineData("background-position-x:right 5px;background-position-y:50%")]
-    [InlineData("background-blend-mode:multiply")]
-    public void What_Is_Fine_As_It_Stands_Is_Not_Written_Again(string style) => Assert.Same(style, DeclarationRewriter.Rewrite(style));
+    [InlineData("background-color:#36c;color:red", "-broiler-background-color:#36c;color:red")]
+    [InlineData("background-image:url(a.png), linear-gradient(red, blue);background-size:cover", "-broiler-background-image:url(a.png), linear-gradient(red, blue);-broiler-background-size:cover")]
+    [InlineData("background-position-x:right 5px;background-position-y:50%", "-broiler-background-position-x:right 5px;-broiler-background-position-y:50%")]
+    [InlineData("background-blend-mode:multiply", "background-blend-mode:multiply")]
+    public void The_Renderer_Keeps_Background_Longhand_Values(string style, string rewritten) =>
+        Assert.Equal(rewritten, DeclarationRewriter.Rewrite(style));
 
     /// <summary>The shorthand takes the place of all of its properties, and later ones or stronger ones that of its parts.</summary>
     [Theory]
