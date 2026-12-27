@@ -10,6 +10,7 @@ using Broiler.HTML.Core;
 using HtmlTag = Broiler.Layout.HtmlTag;
 using BoxKind = Broiler.Layout.BoxKind;
 using Broiler.CSS;
+using Broiler.Dom;
 using CssConstants = Broiler.CSS.CssConstants;
 using Broiler.Layout.Engine;
 using Broiler.Graphics;
@@ -1094,7 +1095,7 @@ internal sealed class LayoutTreeBuilder
                         value.Split(',')[0].Trim().Trim('"', '\''));
                     break;
                 case HtmlConstants.Height:
-                    box.Height = TranslateLength(value);
+                    box.Height = TranslateDimension(box, value) ?? box.Height;
                     break;
                 case HtmlConstants.Hspace:
                     box.MarginRight = box.MarginLeft = TranslateLength(value);
@@ -1117,7 +1118,7 @@ internal sealed class LayoutTreeBuilder
                     break;
                 case HtmlConstants.Width:
                     if (!tag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase) || !IsZeroDimension(value))
-                        box.Width = TranslateLength(value);
+                        box.Width = TranslateDimension(box, value) ?? box.Width;
                     break;
             }
         }
@@ -1362,6 +1363,39 @@ internal sealed class LayoutTreeBuilder
         var number = end < 0 ? text : text[..end];
 
         return !number.IsEmpty && !number.ContainsAnyInRange('1', '9');
+    }
+
+    /// <summary>What a <c>width</c> or <c>height</c> attribute says in CSS, or null when it says nothing.</summary>
+    /// <remarks>
+    /// These are dimension values, except in SVG, where they are CSS lengths. An empty one, or one that
+    /// does not start with a digit, used to make a box of no size: <c>iframe.width = ''</c> left a frame that nothing
+    /// was in.
+    /// </remarks>
+    private static string TranslateDimension(CssBox box, string value) =>
+        box.SourceElement is { NamespaceUri: DomNamespaces.Svg } ? TranslateLength(value) : ParseDimensionValue(value);
+
+    /// <summary>
+    /// The rules of the HTML Standard for parsing dimension values (§2.3.4.4): a number without a sign, then a percent
+    /// sign or anything else, which does not count. The answer is null when there is no number.
+    /// </summary>
+    private static string ParseDimensionValue(string value)
+    {
+        const string Digits = "0123456789";
+
+        var text = value.AsSpan().TrimStart(" \t\n\f\r");
+        int end = text.IndexOfAnyExcept(Digits);
+        if (end < 0)
+            end = text.Length;
+        if (end == 0)
+            return null;
+
+        if (end + 1 < text.Length && text[end] == '.' && char.IsAsciiDigit(text[end + 1]))
+        {
+            int fraction = text[(end + 1)..].IndexOfAnyExcept(Digits);
+            end = fraction < 0 ? text.Length : end + 1 + fraction;
+        }
+
+        return $"{text[..end]}{(end < text.Length && text[end] == '%' ? "%" : "px")}";
     }
 
     private static string TranslateLength(string htmlLength)
@@ -1698,10 +1732,7 @@ internal sealed class LayoutTreeBuilder
     private static string PresentationLengthPx(CssBox box, string attribute, string fallback)
     {
         var raw = box.HtmlTag?.TryGetAttribute(attribute);
-        return !string.IsNullOrWhiteSpace(raw)
-               && double.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _)
-            ? raw + "px"
-            : fallback;
+        return raw is not null && ParseDimensionValue(raw) is { } length && !length.EndsWith('%') ? length : fallback;
     }
 
     private const string DefaultProgressTrackLengthPx = "120px";
