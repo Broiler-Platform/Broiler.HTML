@@ -393,8 +393,6 @@ internal sealed class InlineBreaker
                 inline.Frame?.Add(inline.InLine);
                 if (inline.HadLine)
                     CutOff(inline.InLine, left: !inline.IsRightToLeft);
-                if (inline.IsPositioned)
-                    inline.Box.AddSplitFragment(inline.InLine);
                 inline.HadLine = true;
             }
 
@@ -460,6 +458,10 @@ internal sealed class InlineBreaker
         // An automatic outline goes around the block as well, and any outline has the corners of the element on all lines.
         (copy.OutlineStyle, copy.OutlineWidth, copy.OutlineColor, copy.OutlineOffset) = (inline.OutlineStyle, inline.OutlineWidth, inline.OutlineColor, inline.OutlineOffset);
         (copy.CornerNwRadius, copy.CornerNeRadius, copy.CornerSeRadius, copy.CornerSwRadius) = (inline.CornerNwRadius, inline.CornerNeRadius, inline.CornerSeRadius, inline.CornerSwRadius);
+
+        // Layout has to know that they belong together: they contain what is positioned in them, and stick, as one.
+        if (inline.Position is CssConstants.Relative or "sticky")
+            inline.AddSplitFragment(copy);
         return copy;
     }
 
@@ -490,7 +492,7 @@ internal sealed class InlineBreaker
         /// </summary>
         public CssBox Box => box;
 
-        public bool IsPositioned => box.Position == CssConstants.Relative;
+        public bool IsPositioned => box.IsPositioned;
 
         public bool IsRightToLeft => box.Direction == "rtl";
 

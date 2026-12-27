@@ -33,7 +33,7 @@ internal static partial class PaintWalker
         if (viewport.Width > 0 && viewport.Height > 0)
             propagatedFrom = EmitCanvasBackground(plan.Root.Fragment, viewport, items);
 
-        var page = new Page(plan, viewport, propagatedFrom, new ClipState(items), drawings);
+        var page = new Page(plan, viewport, propagatedFrom, new ClipState(items, new PaintPlan.Scrolled(viewport)), drawings);
         PaintLayer(plan.Root, items, page);
 
         // CSS Position 4 §top-layer: modal dialogs, open popovers, and their ::backdrops paint

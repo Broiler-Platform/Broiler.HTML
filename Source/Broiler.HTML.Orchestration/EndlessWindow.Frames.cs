@@ -32,20 +32,18 @@ internal sealed partial class EndlessWindow
                 continue;
 
             bool holdsAll = around.EstablishesNonPositionAbsPosContainingBlock() && around.Display != CssConstants.Inline;
-            if (isFixed ? holdsAll : IsPositioned(around) || (page.PlacesAnchoredBoxes && holdsAll))
+            if (isFixed ? holdsAll : around.IsPositioned || (page.PlacesAnchoredBoxes && holdsAll))
             {
                 frame = around;
                 return around.Display != CssConstants.Inline;
             }
 
             // The text around the box has been split since there is a block in it.
-            if (!isFixed && around.SplitPositionedAncestor is { } text && IsPositioned(text))
+            if (!isFixed && around.SplitPositionedAncestor is { IsPositioned: true })
                 return false;
         }
 
         return true;
-
-        static bool IsPositioned(CssBox box) => box.Position is CssConstants.Relative or CssConstants.Absolute or CssConstants.Fixed;
     }
 
     /// <summary>Whether a box has its place beside another one (CSS Anchor Positioning), wherever that is.</summary>
