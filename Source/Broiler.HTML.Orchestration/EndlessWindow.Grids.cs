@@ -14,15 +14,9 @@ namespace Broiler.HTML.Orchestration;
 // as the window does not, and the page would go on for several times as long as there is anything on it. So each row of that is as
 // tall as what is in it, until the grid gets a height to share. A single one keeps its share: it is no taller than that by itself,
 // and if a menu beside all the rows is, it gets what is left of the height of that, and not the header above it.
-//
-// Layout up to Broiler.Layout 0.1.0-preview.28 does not lay a grid out in columns if a line in a row that goes by its content would
-// be longer than the column. So a grid is laid out with the rows of the page first, which shows how wide everything in it is. That
-// is held then.
 internal sealed partial class EndlessWindow
 {
     private static readonly Property
-        Width = new(static box => box.Width, static (box, value) => box.Width = value),
-        MinWidth = new(static box => box.MinWidth, static (box, value) => box.MinWidth = value),
         FlexBasis = new(static box => box.FlexBasis, static (box, value) => box.FlexBasis = value),
         GridTemplateRows = new(static box => box.GridTemplateRows, static (box, value) => box.GridTemplateRows = value),
         GridAutoRows = new(static box => box.GridAutoRows, static (box, value) => box.GridAutoRows = value);
@@ -67,13 +61,6 @@ internal sealed partial class EndlessWindow
         _waiting.AddRange(_sharing.Where(one => HasNothingToShare(one.Grid))
             .Select(static one => (one.Grid, one.Place, one.Grid.GridTemplateRows, one.Grid.GridAutoRows)));
         ShareOut();
-        foreach (var (grid, place, _, _) in _waiting)
-        {
-            _place = place;
-            HoldWidths(grid);
-            _place = null;
-        }
-
         return _waiting.Count > 0;
     }
 
@@ -95,45 +82,6 @@ internal sealed partial class EndlessWindow
                 ? Shares().Replace(rows ?? string.Empty, "minmax(min-content, ${share})")
                 : RowsThatCount(grid, rows, hasSeveral);
         }
-    }
-
-    /// <summary>Gives the boxes in a grid the width that they have got, if they would be too wide for their column otherwise.</summary>
-    private void HoldWidths(CssBox grid)
-    {
-        bool isAny = false;
-        foreach (var box in grid.Boxes.Where(MayGetWider))
-        {
-            // Layout adds the padding to the width that is given when it asks how wide a box would be, whatever that includes.
-            isAny = true;
-            Change(box, Width, Pixels(Math.Max(0, box.Size.Width - SidesOf(box))));
-            if (IsBorderBox(box))
-                Change(box, MinWidth, Pixels(box.Size.Width));
-        }
-
-        // The grid itself may be as wide as what is in it.
-        if (isAny && (Given(grid.Width) is not { } width || width.Contains('%')))
-            Change(grid, Width, Pixels(grid.Size.Width - (IsBorderBox(grid) ? 0 : SidesOf(grid))));
-    }
-
-    /// <summary>The borders and the padding beside the content of a box.</summary>
-    private static double SidesOf(CssBox box) =>
-        box.ActualBorderLeftWidth + box.ActualPaddingLeft + box.ActualPaddingRight + box.ActualBorderRightWidth;
-
-    /// <summary>Whether a box in a grid would be wider if its column did not hold it: it has a line in it that is broken there.</summary>
-    private static bool MayGetWider(CssBox box)
-    {
-        if (box.Display == CssConstants.None || box.Position is CssConstants.Absolute or CssConstants.Fixed
-            || IsVertical(box) || IsPicture(box))
-        {
-            return false;
-        }
-
-        double most;
-        if (box.Width?.Contains('%') == true)
-            box.GetContentMinMaxWidth(out _, out most);
-        else
-            box.GetMinMaxWidth(out _, out most);
-        return most > box.Size.Width + 0.5;
     }
 
     /// <summary>

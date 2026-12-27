@@ -85,15 +85,22 @@ public sealed class WindowRoundBoxTests
     private static double[] ScalesFor(string style) =>
         style.Contains("url(", StringComparison.Ordinal) || style.Contains("groove", StringComparison.Ordinal) ? [1, 2] : [1, 1.25, 1.5, 1.75, 2];
 
-    /// <summary>Moved by a part of a pixel, the parts of a box meet within one.</summary>
+    /// <summary>Moved by a part of a pixel or scaled, the parts of a box would meet within one, and turned they do anywhere.</summary>
     [Theory]
     [InlineData("background:#c33;border-radius:12px 12px 0 0")]
+    [InlineData("background:rgba(0,0,0,.8);border-radius:12px 12px 0 0")]
+    [InlineData("background:linear-gradient(red,blue);border-radius:12px")]
+    [InlineData("background:linear-gradient(90deg,#000,#246);border-radius:17px 4px")]
     [InlineData("border:9px solid #c33;border-left-color:#26a;border-radius:12px")]
+    [InlineData("border:9px solid rgba(0,0,0,.8);border-left-width:20px;border-radius:12px")]
     public void No_Seam_Shows_In_A_Box_That_Is_Moved(string style)
     {
-        using var window = new WindowPaint($"<div style=\"{Place};{style};transform:translate(-3.5px,2.5px)\"></div>", new SmoothingRenderer());
-        foreach (double scale in new[] { 1, 1.25, 1.5 })
-            window.AssertNearAnImage(scale);
+        foreach (string transform in new[] { "translate(-3.5px,2.5px)", "translate(.3px,-.6px)", "scale(1.1)", "scale(.7,1.3)", "rotate(7deg)", "scaleX(-1)" })
+        {
+            using var window = new WindowPaint($"<div style=\"{Place};{style};transform:{transform}\"></div>", new SmoothingRenderer());
+            foreach (double scale in new[] { 1, 1.25, 1.5 })
+                window.AssertNearAnImage(scale);
+        }
     }
 
     /// <summary>What there are commands for needs no image, and most boxes need no more than one or two commands.</summary>
@@ -311,8 +318,9 @@ public sealed class WindowRoundBoxTests
                 Assert.Equal(expected.GetPixel(x, y), actual.GetPixel(x, y));
         }
 
+        // Direct2D does turn images. The parts of a turned box would not end between two pixels: it is not divided.
         using var direct = new WindowPaint($"<div style=\"{Box};transform:{transform};border-radius:15px\"></div>", new SmoothingRenderer());
-        Assert.Equal(4, direct.Images.Count());
+        Assert.Single(direct.Images);
     }
 
     /// <summary>

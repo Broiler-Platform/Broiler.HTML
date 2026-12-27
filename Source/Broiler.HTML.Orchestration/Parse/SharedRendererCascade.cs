@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Broiler.HTML.Core;
+using Broiler.HTML.Orchestration.Grids;
 using Broiler.Layout.Engine;
 
 
@@ -44,10 +45,11 @@ internal static class SharedRendererCascade
             return null;
 
         var engine = new Broiler.CSS.Dom.CssStyleEngine(stateProvider);
+        engine.SetInlineStyleSource(static element => DeclarationRewriter.Rewrite(element.GetAttribute("style")));
         if (styleSet.UserAgentStyleSheet.Rules.Count > 0)
-            engine.AddStyleSheet(styleSet.UserAgentStyleSheet, CSS.Dom.CssOrigin.UserAgent);
+            engine.AddStyleSheet(DeclarationRewriter.Rewrite(styleSet.UserAgentStyleSheet), CSS.Dom.CssOrigin.UserAgent);
         if (styleSet.AuthorStyleSheet.Rules.Count > 0)
-            engine.AddStyleSheet(styleSet.AuthorStyleSheet, CSS.Dom.CssOrigin.Author);
+            engine.AddStyleSheet(DeclarationRewriter.Rewrite(styleSet.AuthorStyleSheet), CSS.Dom.CssOrigin.Author);
 
         if (hints is not null)
             engine.AddStyleSheet(hints, CSS.Dom.CssOrigin.User);
@@ -113,6 +115,9 @@ internal static class SharedRendererCascade
         var style = engine.GetCascadedStyle(element, includeInlineStyle: true);
         foreach (var pair in style)
         {
+            if (DeclarationRewriter.IsRendererProperty(pair.Key))
+                continue;
+
             // The cascade winner here merges UA + author. When a presentation hint
             // set this property and no author rule claims it, the winner is a UA
             // default that must not clobber the hint — skip it.
@@ -124,7 +129,11 @@ internal static class SharedRendererCascade
             CssUtils.SetPropertyValue(box, pair.Key, pair.Value);
         }
 
+        BackgroundShorthand.Apply(box, style);
+        CurrentColor.Apply(box, style);
         IndividualTransforms.Apply(box, style);
+        OverflowDirections.Apply(box, style);
+        GridAreas.Apply(box, style);
     }
 
     /// <summary>Finds the canonical <see cref="Broiler.Dom.DomDocument"/> behind a box tree, if any.</summary>

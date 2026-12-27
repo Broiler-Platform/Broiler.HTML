@@ -91,7 +91,40 @@ internal readonly record struct RoundBox(RectangleF Rect, SizeF TopLeft = defaul
         SizeF More(SizeF corner) => keepsSquare && !IsCorner(corner) ? default : new(Math.Max(0f, corner.Width + by), Math.Max(0f, corner.Height + by));
     }
 
+    /// <summary>The same box with corners at least this round, even if there is not enough room.</summary>
+    public RoundBox Rounder(float least)
+    {
+        return new RoundBox(Rect, More(TopLeft), More(TopRight), More(BottomRight), More(BottomLeft));
+
+        SizeF More(SizeF corner) => new(Math.Max(least, corner.Width), Math.Max(least, corner.Height));
+    }
+
+    /// <summary>The same box with only those corners round that a rectangle reaches into, beyond where they are cut away.</summary>
+    public RoundBox WithCornersReachedBy(RectangleF rect)
+    {
+        var part = RectangleF.Intersect(Rect, rect);
+        if (part is not { Width: > 0f, Height: > 0f })
+            return new RoundBox(Rect);
+
+        float left = part.Left - Rect.Left, top = part.Top - Rect.Top, right = Rect.Right - part.Right, bottom = Rect.Bottom - part.Bottom;
+        return new(Rect, Reached(TopLeft, left, top), Reached(TopRight, right, top), Reached(BottomRight, right, bottom), Reached(BottomLeft, left, bottom));
+
+        static SizeF Reached(SizeF radii, float fromSide, float fromEnd) => IsCutAway(radii, fromSide, fromEnd) ? radii : default;
+    }
+
     public RoundBox Offset(float x, float y) => this with { Rect = new RectangleF(Rect.X + x, Rect.Y + y, Rect.Width, Rect.Height) };
+
+    /// <summary>
+    /// Whether a point is in the box, and not where a corner is cut away. As in browsers it counts as a pixel, which begins
+    /// there, and it is enough if the edge of the corner runs through that.
+    /// </summary>
+    public bool Contains(PointF point)
+    {
+        float left = point.X + 1f - Rect.Left, top = point.Y + 1f - Rect.Top, right = Rect.Right - point.X, bottom = Rect.Bottom - point.Y;
+        return Rect.Contains(point)
+            && !IsCutAway(TopLeft, left, top) && !IsCutAway(TopRight, right, top)
+            && !IsCutAway(BottomRight, right, bottom) && !IsCutAway(BottomLeft, left, bottom);
+    }
 
     /// <summary>
     /// How much of a pixel the box covers, for a box whose edges lie between two pixels: all or nothing, but at a round
@@ -115,6 +148,9 @@ internal readonly record struct RoundBox(RectangleF Rect, SizeF TopLeft = defaul
             fromSide < radii.Width && fromEnd < radii.Height ? DistanceToCorner(radii, fromSide, fromEnd) : float.NegativeInfinity;
     }
 
+    private static bool IsCutAway(SizeF radii, float fromSide, float fromEnd) =>
+        fromSide < radii.Width && fromEnd < radii.Height && DistanceToCorner(radii, fromSide, fromEnd) > 0f;
+
     /// <summary>
     /// How far a point lies outside a round corner, less than 0 if inside. For a circle that is the distance to its centre
     /// less the radius, and for an ellipse nearly so: how much larger the one through the point is, by how fast they grow
@@ -131,18 +167,54 @@ internal readonly record struct RoundBox(RectangleF Rect, SizeF TopLeft = defaul
     }
 
     /// <summary>
-    /// The first and the last pixel of a row between the round corners, which the box covers whole. The last lies before
-    /// the first if there are none.
+    /// The pixels of a row that the box covers, and those that it covers whole. A last one lies before the first if there are
+    /// none.
     /// </summary>
-    public (int First, int Last) WholeAt(int row)
-    {
-        float top = row + 0.5f - Rect.Top, bottom = Rect.Bottom - row - 0.5f;
-        if (top < 0f || bottom <= 0f)
-            return (0, -1);
+    public readonly record struct Row(int First, int FirstWhole, int LastWhole, int Last);
 
-        float left = Math.Max(top < TopLeft.Height ? TopLeft.Width : 0f, bottom < BottomLeft.Height ? BottomLeft.Width : 0f);
-        float right = Math.Max(top < TopRight.Height ? TopRight.Width : 0f, bottom < BottomRight.Height ? BottomRight.Width : 0f);
-        return ((int)MathF.Ceiling(Rect.Left + left - 0.5f), (int)MathF.Ceiling(Rect.Right - right - 0.5f) - 1);
+    /// <summary>What the box covers of a row. It is right for the pixels from one column to another, and no others.</summary>
+    public Row RowAt(int y, int from, int to)
+    {
+        float top = y + 0.5f - Rect.Top, bottom = Rect.Bottom - y - 0.5f;
+        if (top < 0f || bottom <= 0f)
+            return new Row(0, 0, -1, -1);
+
+        float left = Rect.Left, right = Rect.Right;
+        int first = (int)MathF.Ceiling(left - 0.5f), last = (int)MathF.Ceiling(right - 0.5f) - 1;
+        var (leftGone, leftCut) = Farther(CutBy(TopLeft, top, first, 1), CutBy(BottomLeft, bottom, first, 1));
+        var (rightGone, rightCut) = Farther(CutBy(TopRight, top, last, -1), CutBy(BottomRight, bottom, last, -1));
+        return new Row(first + leftGone, first + leftCut, last - rightCut, last - rightGone);
+
+        // How many pixels from the side on a corner covers nothing of, and how many not whole. The farther a pixel is from the
+        // side, the more of it is covered.
+        (int Gone, int Cut) CutBy(SizeF radii, float fromEnd, int start, int step)
+        {
+            int size = (int)MathF.Ceiling(radii.Width) + 1;
+            if (radii.Width <= 0f || fromEnd >= radii.Height || (step > 0 ? from - start : start - to) >= size)
+                return default;
+
+            int gone = FirstWith(0, isWhole: false);
+            return (gone, FirstWith(gone, isWhole: true));
+
+            int FirstWith(int least, bool isWhole)
+            {
+                int most = size;
+                while (least < most)
+                {
+                    int middle = (least + most) / 2;
+                    float x = start + (middle * step) + 0.5f, fromSide = step > 0 ? x - left : right - x;
+                    float covered = fromSide >= radii.Width ? 1f : 0.5f - DistanceToCorner(radii, fromSide, fromEnd);
+                    if (isWhole ? covered >= 1f : covered > 0f)
+                        most = middle;
+                    else
+                        least = middle + 1;
+                }
+
+                return least;
+            }
+        }
+
+        static (int Gone, int Cut) Farther((int Gone, int Cut) one, (int Gone, int Cut) other) => (Math.Max(one.Gone, other.Gone), Math.Max(one.Cut, other.Cut));
     }
 
     /// <summary>
@@ -168,9 +240,10 @@ internal readonly record struct RoundBox(RectangleF Rect, SizeF TopLeft = defaul
         new SizeF((float)clip.CornerSe, (float)clip.CornerSeY),
         new SizeF((float)clip.CornerSw, (float)clip.CornerSwY));
 
-    public ClipItem ToClip() => new()
+    /// <param name="bounds">The box that clips, if this is not its outer edge.</param>
+    public ClipItem ToClip(RectangleF? bounds = null) => new()
     {
-        Bounds = Rect,
+        Bounds = bounds ?? Rect,
         ClipRect = Rect,
         CornerNw = TopLeft.Width,
         CornerNwY = TopLeft.Height,

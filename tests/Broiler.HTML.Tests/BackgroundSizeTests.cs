@@ -32,14 +32,17 @@ public sealed class BackgroundSizeTests
     public void A_Gradient_Is_Sized_By_Any_Value(string size, string inPixels) =>
         Assert.Equal(Paint(Gradient, inPixels), Paint(Gradient, size));
 
-    /// <summary>The image is 30 by 10 pixels, so a width alone gives a third of it as the height.</summary>
+    /// <summary>
+    /// The image is 30 by 10 pixels, so a width alone gives a third of it as the height. What fits into the box ends with a whole
+    /// pixel, as in browsers.
+    /// </summary>
     [Theory]
     [InlineData("3em", "60px 20px")]
     [InlineData("auto 1em", "60px 20px")]
     [InlineData("3em 2em", "60px 40px")]
     [InlineData("calc(50% - 40px)", "60px 20px")]
     [InlineData("auto", "30px 10px")]
-    [InlineData("contain", "200px 66.66667px")]
+    [InlineData("contain", "200px 67px")]
     [InlineData("cover", "300px 100px")]
     public void An_Image_Is_Sized_By_Any_Value(string size, string inPixels) =>
         Assert.Equal(Paint(Image, inPixels), Paint(Image, size));

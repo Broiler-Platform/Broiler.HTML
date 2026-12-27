@@ -57,10 +57,18 @@ public sealed class PresentationalAlignmentTests
     }
 
     [Theory]
-    [InlineData("<table><tr><th align=\"left\">cell-marker</th></tr></table>", "th", "left")]
-    [InlineData("<table><tr><td ALIGN=RIGHT>cell-marker</td></tr></table>", "td", "right")]
-    [InlineData("<DIV ALIGN=CENTER>cell-marker</DIV>", "div", "center")]
+    // These align the blocks in them, too, and have the values that browsers have for that.
+    [InlineData("<table><tr><th align=\"left\">cell-marker</th></tr></table>", "th", "-webkit-left")]
+    [InlineData("<table><tr><td ALIGN=RIGHT>cell-marker</td></tr></table>", "td", "-webkit-right")]
+    [InlineData("<table><tr><td align=\"middle\">cell-marker</td></tr></table>", "td", "-webkit-center")]
+    [InlineData("<DIV ALIGN=CENTER>cell-marker</DIV>", "div", "-webkit-center")]
+    [InlineData("<p align=\"right\">cell-marker</p>", "p", "-webkit-right")]
+    [InlineData("<h1 align=\"center\">cell-marker</h1>", "h1", "center")]
+    [InlineData("<p align=\"justify\">cell-marker</p>", "p", "justify")]
     [InlineData("<table><tr><th align=\"left\" style=\"text-align: right\">cell-marker</th></tr></table>", "th", "right")]
+    // An alignment for blocks stays outside a table, and any other reaches the cells.
+    [InlineData("<center><table><tr><td>cell-marker</td></tr></table></center>", "td", "")]
+    [InlineData("<div style=\"text-align: center\"><table><tr><td>cell-marker</td></tr></table></div>", "td", "center")]
     // Without an attribute a header cell keeps the user-agent default.
     [InlineData("<table><tr><th>cell-marker</th></tr></table>", "th", "center")]
     public void A_Horizontal_Align_Is_Text_Align(string body, string tag, string expected)
@@ -73,11 +81,7 @@ public sealed class PresentationalAlignmentTests
     /// <summary>
     /// A centred table's attribute moves the table, not its text: its cells are not centred with it.
     /// </summary>
-    /// <remarks>
-    /// The table's auto margins are what centre it, and Broiler.Layout does not yet resolve auto
-    /// margins on a table — <c>margin: 0 auto</c> leaves one at the left edge too — so where the
-    /// table lands is that component's to test.
-    /// </remarks>
+    /// <remarks>The table's auto margins are what centre it. Where that puts it is in <see cref="AlignedBlocksTests"/>.</remarks>
     [Fact]
     public void A_Centred_Tables_Cells_Are_Not_Centred()
     {
@@ -101,6 +105,18 @@ public sealed class PresentationalAlignmentTests
         var box = Flatten(tree).First(f => f.Style.TagName == tag);
 
         Assert.Equal(expected, box.Style.Float);
+    }
+
+    /// <summary>In the middle of the line, and not of the page: <c>center</c> says how high it is there.</summary>
+    [Theory]
+    [InlineData("<p>cell-marker <img align=\"center\" width=\"40\" height=\"40\" src=\"data:,\"></p>")]
+    [InlineData("<p>cell-marker <IMG ALIGN=MIDDLE width=\"40\" height=\"40\" src=\"data:,\"></p>")]
+    public void A_Centred_Image_Is_Aligned_With_The_Text_Beside_It(string body)
+    {
+        var image = Flatten(Layout(body)).First(static f => f.Style.TagName == "img");
+
+        Assert.Equal("middle", image.Style.VerticalAlign);
+        Assert.NotEqual("center", image.Style.TextAlign);
     }
 
     private static Fragment Layout(string body)

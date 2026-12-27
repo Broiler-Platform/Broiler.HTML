@@ -1,5 +1,6 @@
 using Broiler.Graphics.Adapters;
 using Broiler.Graphics.Text;
+using System.Drawing;
 using System.IO;
 
 namespace Broiler.HTML.Core;
@@ -40,6 +41,11 @@ internal interface IAdapter : IColorResolver
     /// before may be copied rather than decoded again.
     /// </summary>
     BImage? ImageFromBody(byte[] body);
+
+    /// <summary>The picture of an SVG that stands in a page, in a box of a size there.</summary>
+    /// <param name="isCut">Whether it shows only what is in the box.</param>
+    /// <param name="area">The place that the picture takes, seen from the corner of the box.</param>
+    BImage? ImageFromMarkup(string svg, SizeF size, bool isCut, out RectangleF area);
 
     /// <summary>
     /// Loads a font from a file path and registers it as an available font family.
