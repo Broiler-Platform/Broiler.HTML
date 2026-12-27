@@ -118,10 +118,6 @@ Exit gate:
 `Broiler.HTML.Core/CssDefaults.cs` departs from the HTML Standard's rendering section
 where the parser or layout cannot yet support the spec rule, or where legacy rules remain:
 
-- **Line feed after `pre`, `listing` and `textarea` start tags.** Broiler.Dom.Html drops it
-  (§13.2.6.4.7 "in body") since 0.1.0-preview.18, so it no longer paints as an empty first
-  line. Add a `layout` case whose `pre`, `listing` and `textarea` content starts on the
-  line after the tag.
 - **`pre` legacy sizing.** `pre` keeps `font-size: 10pt; margin-top: 15px` and has no
   bottom margin. §15.3.3 gives `listing`, `plaintext`, `pre` and `xmp` the same rule
   (`margin-block: 1em`, no font size), and the other three follow it. Align `pre` and triage

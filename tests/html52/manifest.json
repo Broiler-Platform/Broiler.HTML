@@ -616,6 +616,34 @@
       "status": "active"
     },
     {
+      "id": "html52-layout-leading-line-feed-001",
+      "title": "Lay out pre, listing and textarea content that starts on the line after the tag",
+      "cluster": "elements",
+      "subcluster": "phase2-visual",
+      "featureId": "elements-grouping-content",
+      "spec": [
+        {
+          "section": "8.2.5.4.7",
+          "url": "https://www.w3.org/TR/2017/REC-html52-20171214/syntax.html#the-in-body-insertion-mode"
+        }
+      ],
+      "input": "cases/elements/leading-line-feed.html",
+      "assertions": [
+        "A line feed right after a pre, listing or textarea start tag is dropped, so the text is on the first line, as it is without one.",
+        "Only one is dropped: after two, the first line is empty and the text is on the second."
+      ],
+      "expectations": {
+        "layout": "references/layout/leading-line-feed.json"
+      },
+      "requires": [
+        "html-parser",
+        "css",
+        "layout"
+      ],
+      "scripts": "not-required",
+      "status": "active"
+    },
+    {
       "id": "html52-visual-figure-figcaption-001",
       "title": "Render figure and figcaption layout",
       "cluster": "elements",
