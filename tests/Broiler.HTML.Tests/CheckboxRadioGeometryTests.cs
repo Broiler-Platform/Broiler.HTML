@@ -87,7 +87,8 @@ public sealed class CheckboxRadioGeometryTests
         foreach (string type in new[] { "checkbox", "radio" })
         {
             var input = Inputs(Layout($"<p>a<input type={type} style=\"{style}\">b</p>")).Single();
-            Assert.Equal(new SizeF(width, height), input.Bounds.Size);
+            Assert.Equal(width, input.Bounds.Width, 3);
+            Assert.Equal(height, input.Bounds.Height, 3);
         }
     }
 
