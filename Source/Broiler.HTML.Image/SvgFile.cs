@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using System.Runtime.CompilerServices;
 using Broiler.HTML.Image.Adapters;
@@ -15,12 +16,23 @@ internal sealed class SvgFile
     private readonly SvgDrawings _drawings;
     private readonly SizeF _share;
 
+    /// <summary>The sides as the file has them, whatever it is embedded as.</summary>
+    private readonly float? _width, _height;
+
     private SvgFile(SvgDocument document)
     {
         (_document, _drawings) = (document, new SvgDrawings(Draw));
-        (Width, Height, _share) = (LengthOf("width"), LengthOf("height"), new SizeF(ShareOf("width"), ShareOf("height")));
-        Ratio = Width / Height ?? (document.Box is { Width: > 0, Height: > 0 } box ? box.Width / box.Height : null);
-        OwnSize = new SizeF(Width ?? (document.Box is { Width: > 0 } wide ? wide.Width : 300), Height ?? (document.Box is { Height: > 0 } high ? high.Height : 150));
+        (_width, _height, _share) = (LengthOf("width"), LengthOf("height"), new SizeF(ShareOf("width"), ShareOf("height")));
+
+        // A file that can be stretched has no shape, and Blink takes no side from it then, unless it has both.
+        bool isStretched = document.Root.GetAttribute("preserveAspectRatio")?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) is ["none", ..];
+        if (!isStretched || (_width is not null && _height is not null))
+        {
+            (Width, Height) = (_width, _height);
+            Ratio = Width / Height ?? (document.Box is { Width: > 0, Height: > 0 } box ? box.Width / box.Height : null);
+        }
+
+        OwnSize = new SizeF(_width ?? (document.Box is { Width: > 0 } wide ? wide.Width : 300), _height ?? (document.Box is { Height: > 0 } high ? high.Height : 150));
 
         float? LengthOf(string name) => document.Root.GetAttribute(name) is { } length && !length.Contains('%') && SvgLength.Parse(length, 0) is > 0 and var pixels ? pixels : null;
 
@@ -61,7 +73,7 @@ internal sealed class SvgFile
     {
         // Without a box, a file is scaled with its own size (Blink does the same). A side that it leaves open is as long as that of its place,
         // so that it is not scaled that way, and shows as much as there is room for.
-        SizeF? own = _document.Box is null ? new SizeF(Width ?? (shown.Width * _share.Width), Height ?? (shown.Height * _share.Height)) : null;
+        SizeF? own = _document.Box is null ? new SizeF(_width ?? (shown.Width * _share.Width), _height ?? (shown.Height * _share.Height)) : null;
 
         var drawing = new BBitmap(pixels.Width, pixels.Height);
         SvgPainter.Paint(_document, drawing, shown, new RectangleF(PointF.Empty, shown), own);
