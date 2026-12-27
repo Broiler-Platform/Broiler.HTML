@@ -145,8 +145,6 @@ where the parser or layout cannot yet support the spec rule, or where legacy rul
   `line-height` of all but `button`.
   Compared with Chromium, resetting `text-transform` and `text-indent` moved no control
   further from it. The `line-height` of a `button` can go with them now that its content is centred.
-- **Text of the html52 case `phase5-text-fonts`.** Broiler.Layout stands every text on a baseline
-  at 0.8 of its font's height. The one of Vazirmatn is at 0.66, so its text is 4px too low. The reference keeps what is right, and the case fails until then.
 - **Lines of a text.** Without a `text-decoration-thickness`, an underline is as thick as 0.07em. In Chromium it is 0.1em, and leaves
   room for the letters that reach through it (`text-decoration-skip-ink`). In vertical text, `text-underline-offset` does nothing.
 - **Lines of `text-wrap: balance`.** They are as narrow as they can be without another line. Chromium also weighs how much room each

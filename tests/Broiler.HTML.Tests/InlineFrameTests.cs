@@ -10,7 +10,7 @@ namespace Broiler.HTML.Tests;
 /// </summary>
 /// <remarks>
 /// Layout knows neither the blocks nor an element with nothing else in it. The badge of a card that is a link was at the top of the page. All places are
-/// those in Chromium.
+/// those in Chromium with the same font.
 /// </remarks>
 public sealed class InlineFrameTests
 {
@@ -49,8 +49,8 @@ public sealed class InlineFrameTests
     [InlineData("W*", "0 25, 40 56, 0 64", "33 25, 40 56, 33 64")]
     [InlineData("*<br>A", "0 25, 20 56, 0 64", "33 25, 20 56, 33 64")]
     [InlineData("<b><i>A</i></b>*C", "0 25, 180 67, 0 75", "33 25, 180 67, 33 75")]
-    [InlineData("*H", "0 46, 0 57, 0 65", "33 46, 33 57, 33 65")]
-    [InlineData("H*", "0 46, 0 57, 0 65", "33 46, 33 57, 33 65")]
+    [InlineData("*H", "0 48, 0 58, 0 66", "33 48, 33 58, 33 66")]
+    [InlineData("H*", "0 48, 0 58, 0 66", "33 48, 33 58, 33 66")]
     [InlineData("*I", "0 25, 0 36, 0 44", "33 25, 33 36, 33 44")]
     [InlineData(" *A", "0 25, 20 36, 0 44", "33 25, 62 36, 33 44")]
     [InlineData("<span style=\"display:inline-block\">*<div>A</div></span>", "0 25, 20 36, 0 44", "33 25, 53 36, 33 44")]
@@ -138,8 +138,8 @@ public sealed class InlineFrameTests
     /// <summary>An inline block that the element is in is put on its line later. Here that is beside a high word.</summary>
     [Theory]
     [InlineData("<div style=\"display:inline-block\">*</div>", "*", "9 60, -11 52, 9 60")]
-    [InlineData("<div style=\"display:inline-block\">*</div>", "abcd*", "9 45, 27 56, 9 64")]
-    [InlineData("<div style=\"display:inline-block\">x<div>x</div>*</div>", "abcd*", "9 45, 27 56, 9 64")]
+    [InlineData("<div style=\"display:inline-block\">*</div>", "abcd*", "9 47, 27 57, 9 65")]
+    [InlineData("<div style=\"display:inline-block\">x<div>x</div>*</div>", "abcd*", "9 47, 27 57, 9 65")]
     public void It_Is_On_The_Line_Of_An_Inline_Block(string page, string content, string places) =>
         AssertPlaces(Word(9, 60) + page, "position:relative", content, places);
 
@@ -190,7 +190,7 @@ public sealed class InlineFrameTests
     {
         const string picture = "<img id=p src=\"data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2220%22 height=%2210%22/%3E\" style=\"position:absolute;{0}\">";
 
-        Assert.Equal(new RectangleF(49, 34, 20, 10), Rounded(PlaceOf("<div style=\"height:25px\"></div>" + $"<a style=\"position:relative;left:9px;top:4px\">{Contents['A']}{string.Format(picture, "top:5px")}{Contents['C']}</a>")));
+        Assert.Equal(new RectangleF(49, 35, 20, 10), Rounded(PlaceOf("<div style=\"height:25px\"></div>" + $"<a style=\"position:relative;left:9px;top:4px\">{Contents['A']}{string.Format(picture, "top:5px")}{Contents['C']}</a>")));
         Assert.Equal(new RectangleF(100, 25, 100, 50), Rounded(PlaceOf("<div style=\"height:25px\"></div>" + $"<a style=\"position:relative\">{string.Format(picture, "right:0;top:0;width:50%")}{Contents['C']}</a>")));
         Assert.Equal(new RectangleF(100, 45, 75, 38), Rounded(PlaceOf(
             "<div style=\"display:flex;height:120px;align-items:center;justify-content:center\"><div style=\"width:150px\">" + $"<a style=\"position:relative\">{Contents['C']}{string.Format(picture, "right:0;top:0;width:50%")}</a></div></div>")));
@@ -285,7 +285,7 @@ public sealed class InlineFrameTests
     private static HtmlContainer LaidOut(string body, int width)
     {
         var container = new HtmlContainer { AvoidAsyncImagesLoading = true, AvoidImagesLateLoading = true, MaxSize = new SizeF(width, Height) };
-        container.SetHtmlWithStyleSet($"<!DOCTYPE html><html><body style=\"margin:0;font:16px/20px monospace\">{body}</body></html>");
+        container.SetHtmlWithStyleSet($"<!DOCTYPE html><html><body style=\"margin:0;font:16px/20px 'Courier New','Liberation Mono',monospace\">{body}</body></html>");
         container.PerformLayout();
         return container;
     }
