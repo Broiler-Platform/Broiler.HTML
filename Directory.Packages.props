@@ -8,8 +8,8 @@
     <PackageVersion Include="Broiler.CSS.Dom" Version="0.1.0-preview.27" />
     <PackageVersion Include="Broiler.Dom.Html" Version="0.1.0-preview.19" />
     <!-- BFontStyle.Face, the web-font program a render list carries to the backend; it must reach nuget.org before this pin ships. -->
-    <PackageVersion Include="Broiler.Graphics" Version="0.1.0-preview.23" />
-    <PackageVersion Include="Broiler.Graphics.Windows" Version="0.1.0-preview.23" />
+    <PackageVersion Include="Broiler.Graphics" Version="0.1.0-preview.24" />
+    <PackageVersion Include="Broiler.Graphics.Windows" Version="0.1.0-preview.24" />
     <PackageVersion Include="Broiler.Native.Windows" Version="0.1.0-preview.12" />
     <PackageVersion Include="Broiler.Layout" Version="0.1.0-preview.35" />
     <!-- The version of the Broiler.Media.Image that Broiler.Graphics brings along. With another one, images fail to load at run time. -->
