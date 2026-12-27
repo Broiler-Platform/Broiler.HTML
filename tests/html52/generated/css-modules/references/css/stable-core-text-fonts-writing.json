@@ -1,40 +1,4 @@
 {
-  "fontFaces": [],
-  "fontFeatureValues": {},
-  "keyframes": {},
-  "mediaBlocks": {
-    "all": {
-      ".phase2-text": [
-        {
-          "attributeConditions": null,
-          "hover": false,
-          "importantProperties": [],
-          "isUserAgent": false,
-          "properties": {
-            "direction": "rtl",
-            "font-family": "phase2face",
-            "font-size": "16px",
-            "font-style": "italic",
-            "font-variant": "small-caps",
-            "font-weight": "700",
-            "line-height": "1.25",
-            "text-align": "end",
-            "text-decoration": "underline dotted red",
-            "text-decoration-thickness": "2px",
-            "text-indent": "2em",
-            "text-orientation": "mixed",
-            "unicode-bidi": "bidi-override",
-            "white-space": "pre-wrap",
-            "word-break": "break-word",
-            "writing-mode": "vertical-rl"
-          },
-          "pseudoClass": null,
-          "selector": ".phase2-text",
-          "selectors": null,
-          "sourceOrder": 0,
-          "specificity": 1000
-        }
-      ]
-    }
-  }
+  "cssText": "@font-face {\n  font-family: Phase2Face;\n  src: local(\u0022Arial\u0022);\n  font-weight: 400;\n}\n.phase2-text {\n  font-family: Phase2Face, serif;\n  font-size: 16px;\n  font-style: italic;\n  font-weight: 700;\n  font-variant: small-caps;\n  line-height: 1.25;\n  white-space: pre-wrap;\n  word-break: break-word;\n  text-align: end;\n  text-indent: 2em;\n  text-decoration: underline dotted red;\n  text-decoration-thickness: 2px;\n  writing-mode: vertical-rl;\n  text-orientation: mixed;\n  direction: rtl;\n  unicode-bidi: bidi-override;\n}",
+  "diagnostics": []
 }

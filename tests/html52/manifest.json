@@ -1145,7 +1145,7 @@
     },
     {
       "id": "html52-table-dom-anonymous-cells-001",
-      "title": "Parser exposes loose table cells for layout recovery",
+      "title": "Parser wraps loose table cells in tbody and tr",
       "cluster": "tables",
       "subcluster": "phase3-tables-dom",
       "featureId": "cluster-tables",
@@ -1157,7 +1157,7 @@
       ],
       "input": "cases/tables/anonymous-cells-dom.html",
       "assertions": [
-        "Loose td children are visible in the DOM dump before the layout layer creates anonymous table rows."
+        "Loose td children of a table are wrapped in implied tbody and tr elements by the parser."
       ],
       "expectations": {
         "dom": "references/dom/table-anonymous-cells.json"

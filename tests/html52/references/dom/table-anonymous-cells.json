@@ -46,57 +46,75 @@
                 },
                 {
                   "kind": "element",
-                  "name": "td",
+                  "name": "tbody",
                   "text": null,
                   "isSingle": false,
-                  "attributes": {
-                    "id": "loose-a"
-                  },
+                  "attributes": {},
                   "children": [
                     {
-                      "kind": "text",
-                      "name": null,
-                      "text": "A",
+                      "kind": "element",
+                      "name": "tr",
+                      "text": null,
                       "isSingle": false,
                       "attributes": {},
-                      "children": []
+                      "children": [
+                        {
+                          "kind": "element",
+                          "name": "td",
+                          "text": null,
+                          "isSingle": false,
+                          "attributes": {
+                            "id": "loose-a"
+                          },
+                          "children": [
+                            {
+                              "kind": "text",
+                              "name": null,
+                              "text": "A",
+                              "isSingle": false,
+                              "attributes": {},
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "kind": "text",
+                          "name": null,
+                          "text": "\n  ",
+                          "isSingle": false,
+                          "attributes": {},
+                          "children": []
+                        },
+                        {
+                          "kind": "element",
+                          "name": "td",
+                          "text": null,
+                          "isSingle": false,
+                          "attributes": {
+                            "id": "loose-b"
+                          },
+                          "children": [
+                            {
+                              "kind": "text",
+                              "name": null,
+                              "text": "B",
+                              "isSingle": false,
+                              "attributes": {},
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "kind": "text",
+                          "name": null,
+                          "text": "\n",
+                          "isSingle": false,
+                          "attributes": {},
+                          "children": []
+                        }
+                      ]
                     }
                   ]
-                },
-                {
-                  "kind": "text",
-                  "name": null,
-                  "text": "\n  ",
-                  "isSingle": false,
-                  "attributes": {},
-                  "children": []
-                },
-                {
-                  "kind": "element",
-                  "name": "td",
-                  "text": null,
-                  "isSingle": false,
-                  "attributes": {
-                    "id": "loose-b"
-                  },
-                  "children": [
-                    {
-                      "kind": "text",
-                      "name": null,
-                      "text": "B",
-                      "isSingle": false,
-                      "attributes": {},
-                      "children": []
-                    }
-                  ]
-                },
-                {
-                  "kind": "text",
-                  "name": null,
-                  "text": "\n",
-                  "isSingle": false,
-                  "attributes": {},
-                  "children": []
                 }
               ]
             },
