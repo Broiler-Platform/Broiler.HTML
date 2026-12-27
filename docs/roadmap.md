@@ -141,9 +141,6 @@ where the parser or layout cannot yet support the spec rule, or where legacy rul
 - **Broiler.CSS.Dom has no `box-sizing` for controls.** `button`, `select` and the `search`, `submit`,
   `reset` and `button` inputs are `border-box` here, as in browsers. Broiler.CSS.Dom's
   `CssUserAgentDefaults` has to say so, too.
-- **A button of several lines stands on its first line.** Its content is centred as the item of a
-  flex container (`FieldContent`), and Broiler.Layout takes the baseline of one from its first
-  line. Browsers take that of a button from its last.
 - **Controls inherit text properties of the page.** §15.3.10 resets `letter-spacing`,
   `line-height`, `text-transform`, `text-indent` and `text-shadow` of `button`, `input`,
   `select` and `textarea` with their `word-spacing`. Only that one is reset here, and the

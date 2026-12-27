@@ -162,12 +162,13 @@ internal static class CssDefaults
         :link, :visited { color: #0055BB; text-decoration: underline }
         :focus-visible  { outline: thin dotted invert }
 
-        /* Begin bidirectionality settings (do not change) */
-        BDO[DIR=""ltr""]  { direction: ltr; unicode-bidi: bidi-override }
-        BDO[DIR=""rtl""]  { direction: rtl; unicode-bidi: bidi-override }
-
-        *[DIR=""ltr""]    { direction: ltr; unicode-bidi: embed }
-        *[DIR=""rtl""]    { direction: rtl; unicode-bidi: embed }
+        /* HTML Standard 15.3.5, Bidirectional text. The CSS 2.1 sample sheet has bidi-override and embed for these,
+           which let the text around take part in the order of theirs. */
+        bdi, output,
+        *[DIR=""ltr""], *[DIR=""rtl""] { unicode-bidi: isolate }
+        bdo, bdo[DIR]   { unicode-bidi: isolate-override }
+        *[DIR=""ltr""]    { direction: ltr }
+        *[DIR=""rtl""]    { direction: rtl }
 
         /* CSS 2.1 Appendix D's sample sheet also starts every h1 on a new page in print. No
            browser's UA sheet does, and a page whose first element is an h1 then printed a blank
