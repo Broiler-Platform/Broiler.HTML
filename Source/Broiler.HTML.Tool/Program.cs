@@ -22,6 +22,8 @@ internal static partial class HtmlImageRendererCli
 
     public static int Run(string[] args)
     {
+        // A field shows a date as the user's culture has it. The output of this tool is the same on every machine.
+        CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo("en-US");
         Broiler.HTML.Image.Compat.StubCompatBootstrapper.EnsureRegistered();
         try
         {

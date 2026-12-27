@@ -5,6 +5,7 @@ using Broiler.Layout;
 using Broiler.Layout.IR;
 using Broiler.CSS;
 using Broiler.HTML.Dom;
+using Broiler.HTML.Dom.Parse;
 using CommonUtils = Broiler.HTML.Core.Utils.CommonUtils;
 using Broiler.HTML.Dom.Utils;
 using Broiler.HTML.Orchestration.Handlers;
@@ -2214,7 +2215,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
             FormState.SetDirtyValue(element, value);
 
         // With the first character a placeholder goes, and after the last one it comes back.
-        if (!FieldContent.TrySetText(box, value))
+        string type = IsTextArea(box) ? "textarea" : box.HtmlTag?.TryGetAttribute("type")?.ToLowerInvariant() ?? "text";
+        if (!FieldContent.TrySetText(box, FieldText.Of(type, value)))
             RestyleDocument();
     }
 

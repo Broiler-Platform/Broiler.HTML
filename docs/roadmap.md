@@ -138,19 +138,19 @@ where the parser or layout cannot yet support the spec rule, or where legacy rul
   parentheses are the only separator between an `rt` and its base text; hiding them
   changes the ruby references. Broiler.CSS.Dom's `CssUserAgentDefaults.DisplayValues`
   leaves both out for the same reasons, so change both sheets together.
-- **Buttons are `content-box`.** Chromium's sheet gives `button` `box-sizing: border-box`
-  (measured: a `<button style="height: 30px">` is 30px tall in Chromium and 34px here, its
-  padding and border added). Nothing here sets it, so every author height or width on a
-  button measures its content. Check the button-like `input` types and `select` in the same
-  pass, and change Broiler.CSS.Dom's `CssUserAgentDefaults` with it.
+- **Broiler.CSS.Dom has no `box-sizing` for controls.** `button`, `select` and the `search`, `submit`,
+  `reset` and `button` inputs are `border-box` here, as in browsers. Broiler.CSS.Dom's
+  `CssUserAgentDefaults` has to say so, too.
+- **A button of several lines stands on its first line.** Its content is centred as the item of a
+  flex container (`FieldContent`), and Broiler.Layout takes the baseline of one from its first
+  line. Browsers take that of a button from its last.
 - **Controls inherit text properties of the page.** §15.3.10 resets `letter-spacing`,
   `line-height`, `text-transform`, `text-indent` and `text-shadow` of `button`, `input`,
   `select` and `textarea` with their `word-spacing`. Only that one is reset here, and the
   `line-height` of all but `button`.
   Compared with Chromium, resetting `text-transform` and `text-indent` moved no control
-  further from it. The `line-height` of a `button` has to wait until it centres its content:
-  with a page's `line-height: 2`, the text of a 30px tall button is in its middle now, and
-  would be 5px higher. Broiler.Layout has no `letter-spacing`.
+  further from it. The `line-height` of a `button` can go with them now that its content is centred.
+  Broiler.Layout has no `letter-spacing`.
 - **Checkboxes and radio buttons have a size.** Chromium's sheet gives them none. They are 13px
   there if nothing else says how large they are, and a grid or a flex container stretches them
   (WPT `css-grid/stretch-grid-item-checkbox-input`,

@@ -223,7 +223,7 @@
                     {
                       "kind": "text",
                       "name": null,
-                      "text": "hidden",
+                      "text": "••••••",
                       "isSingle": false,
                       "attributes": {},
                       "children": []
@@ -248,7 +248,16 @@
                     "type": "date",
                     "value": "2026-06-20"
                   },
-                  "children": []
+                  "children": [
+                    {
+                      "kind": "text",
+                      "name": null,
+                      "text": "06/20/2026",
+                      "isSingle": false,
+                      "attributes": {},
+                      "children": []
+                    }
+                  ]
                 },
                 {
                   "kind": "text",
@@ -268,7 +277,16 @@
                     "type": "month",
                     "value": "2026-06"
                   },
-                  "children": []
+                  "children": [
+                    {
+                      "kind": "text",
+                      "name": null,
+                      "text": "June 2026",
+                      "isSingle": false,
+                      "attributes": {},
+                      "children": []
+                    }
+                  ]
                 },
                 {
                   "kind": "text",
@@ -288,7 +306,16 @@
                     "type": "week",
                     "value": "2026-W25"
                   },
-                  "children": []
+                  "children": [
+                    {
+                      "kind": "text",
+                      "name": null,
+                      "text": "Week 25, 2026",
+                      "isSingle": false,
+                      "attributes": {},
+                      "children": []
+                    }
+                  ]
                 },
                 {
                   "kind": "text",
@@ -308,7 +335,16 @@
                     "type": "time",
                     "value": "12:34"
                   },
-                  "children": []
+                  "children": [
+                    {
+                      "kind": "text",
+                      "name": null,
+                      "text": "12:34 PM",
+                      "isSingle": false,
+                      "attributes": {},
+                      "children": []
+                    }
+                  ]
                 },
                 {
                   "kind": "text",
@@ -328,7 +364,16 @@
                     "type": "datetime-local",
                     "value": "2026-06-20T12:34"
                   },
-                  "children": []
+                  "children": [
+                    {
+                      "kind": "text",
+                      "name": null,
+                      "text": "06/20/2026 12:34 PM",
+                      "isSingle": false,
+                      "attributes": {},
+                      "children": []
+                    }
+                  ]
                 },
                 {
                   "kind": "text",
