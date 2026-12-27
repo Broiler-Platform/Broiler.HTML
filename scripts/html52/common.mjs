@@ -86,6 +86,16 @@ function resolveFrom(basePath, possiblyRelativePath) {
   return path.resolve(path.dirname(path.resolve(basePath)), possiblyRelativePath);
 }
 
+/**
+ * The reference that a system compares with: the file of the same name in a folder called
+ * after the system (process.platform) beside the reference if there is one, for output that
+ * depends on the installed fonts, and the reference itself otherwise.
+ */
+async function resolvePlatformReference(referencePath, platform = process.platform) {
+  const platformPath = path.join(path.dirname(referencePath), platform, path.basename(referencePath));
+  return await fileExists(platformPath) ? platformPath : referencePath;
+}
+
 function toRepositoryRelative(filePath) {
   return path.relative(repositoryRoot, path.resolve(filePath)).split(path.sep).join('/');
 }
@@ -144,6 +154,7 @@ export {
   readManifestWithGenerated,
   repositoryRoot,
   resolveFrom,
+  resolvePlatformReference,
   toRepositoryRelative,
   writeJson,
   writeText

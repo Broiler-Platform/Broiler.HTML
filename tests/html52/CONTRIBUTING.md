@@ -52,6 +52,27 @@ fixtures, WPT references, or JavaScript-dependent tests into this directory.
    npm run html52:dashboard
    ```
 
+## References For One System
+
+Text looks slightly different on each system because the fonts differ. When only
+that makes a case miss its reference, add a second reference for the system
+instead of a wider tolerance: a file of the same name in a folder called after
+Node's `process.platform`, beside the reference.
+
+```text
+references/images/headings-paragraph.png
+references/images/linux/headings-paragraph.png
+```
+
+The runner prefers that file on that system. The manifest names only the common
+reference, which comes from Windows. The `linux` files come from the
+`html52-suite-artifacts` of the `HTML 5.2 suite` workflow, not from another
+Linux machine, whose fonts can differ.
+
+Before adding one, compare the two images: only the pixels of text may differ.
+When a common reference changes, renew its `linux` file too. `html52:validate`
+reports a system's reference whose common reference no case uses.
+
 ## Baseline Review Workflow
 
 Every render baseline update needs enough evidence for reviewers to understand

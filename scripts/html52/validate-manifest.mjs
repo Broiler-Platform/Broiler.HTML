@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -16,6 +17,7 @@ import {
 const idPattern = /^[a-z0-9][a-z0-9-]*$/;
 const caseStatuses = new Set(['planned', 'active', 'optional', 'quarantined', 'blocked', 'out-of-scope']);
 const scriptPolicies = new Set(['not-required', 'markup-only', 'forbidden']);
+const platformFolders = ['darwin', 'linux', 'win32'];
 const executableStatuses = new Set(['active', 'optional', 'quarantined']);
 
 async function main(argv = process.argv.slice(2)) {
@@ -166,11 +168,41 @@ async function validateManifest(manifest, options = {}) {
     await validateCase(testCase, index, manifestPath, seenIds, checkFiles, errors, warnings);
   }
 
+  if (checkFiles) {
+    const references = manifest.cases
+      .flatMap((testCase) => Object.values(testCase?.expectations ?? {}))
+      .filter((reference) => typeof reference === 'string')
+      .map((reference) => resolveFrom(manifestPath, reference));
+    for (const unused of await findUnusedPlatformReferences(references)) {
+      errors.push(`No case uses the common reference of ${normalizePathForDisplay(unused)}`);
+    }
+  }
+
   return {
     errors,
     warnings,
     caseCount: manifest.cases.length
   };
+}
+
+/** The references of one system (see resolvePlatformReference) that belong to none of the given common ones. */
+async function findUnusedPlatformReferences(references) {
+  const used = new Set(references);
+  const unused = [];
+  for (const directory of new Set(references.map((reference) => path.dirname(reference)))) {
+    for (const platform of platformFolders) {
+      const platformDirectory = path.join(directory, platform);
+      if (!(await fileExists(platformDirectory))) {
+        continue;
+      }
+      for (const name of await fs.readdir(platformDirectory)) {
+        if (!used.has(path.join(directory, name))) {
+          unused.push(path.join(platformDirectory, name));
+        }
+      }
+    }
+  }
+  return unused;
 }
 
 async function validateCase(testCase, index, manifestPath, seenIds, checkFiles, errors, warnings) {
@@ -436,6 +468,7 @@ Options:
 }
 
 export {
+  findUnusedPlatformReferences,
   parseArguments,
   validateManifest
 };
