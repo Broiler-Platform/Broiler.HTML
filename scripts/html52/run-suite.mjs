@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   countBy,
@@ -436,7 +436,7 @@ async function executeJsonExpectation(testCase, expectationName, expectationPath
     '--output', actualPath
   ];
   if (expectationName === 'dom' || expectationName === 'resourceLog' || expectationName === 'computedStyle' || expectationName === 'layout' || expectationName === 'displayList') {
-    args.push('--base-url', new URL(`file:///${inputPath.replaceAll(path.sep, '/')}`).href);
+    args.push('--base-url', pathToFileURL(inputPath).href);
   }
   if (expectationName === 'computedStyle' || expectationName === 'layout' || expectationName === 'displayList') {
     const viewport = (testCase.viewports ?? defaults?.viewports ?? [{ width: 800, height: 600, deviceScaleFactor: 1 }])[0];

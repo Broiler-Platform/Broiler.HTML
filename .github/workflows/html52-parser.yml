@@ -42,6 +42,7 @@ jobs:
         run: npm run html52:coverage -- --output "${RUNNER_TEMP}/html52-coverage" --fail-on-uncovered
 
       - name: Check HTML 5.2 compliance dashboard
+        id: dashboard
         timeout-minutes: 2
         run: npm run html52:dashboard:check
 
@@ -50,8 +51,11 @@ jobs:
         timeout-minutes: 20
         run: npm run html52:smoke -- --output "${RUNNER_TEMP}/html52-smoke"
 
+      # Runs after a red smoke suite too, so that its results cover every case.
       - name: Run full HTML 5.2 suite
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: >-
+          !cancelled() && steps.dashboard.outcome == 'success' &&
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         timeout-minutes: 35
         run: npm run html52:run -- --output "${RUNNER_TEMP}/html52-full"
 
