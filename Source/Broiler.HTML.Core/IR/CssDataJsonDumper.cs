@@ -14,7 +14,8 @@ public static class CssStyleSheetJsonDumper
         ArgumentNullException.ThrowIfNull(styleSheet);
         var model = new CssStyleSheetJsonModel
         {
-            cssText = CssSerializer.Serialize(styleSheet),
+            // The serializer ends lines as the platform does; the dump has to be the same on all of them.
+            cssText = CssSerializer.Serialize(styleSheet).ReplaceLineEndings("\n"),
             diagnostics = styleSheet.Diagnostics.Select(static diagnostic => new CssDiagnosticJsonModel
             {
                 Code = diagnostic.Code,

@@ -1,25 +1,4 @@
 {
-  "fontFaces": [],
-  "fontFeatureValues": {},
-  "keyframes": {},
-  "mediaBlocks": {
-    "all": {
-      ".phase4-sentinel": [
-        {
-          "attributeConditions": null,
-          "hover": false,
-          "importantProperties": [],
-          "isUserAgent": false,
-          "properties": {
-            "color": "purple"
-          },
-          "pseudoClass": null,
-          "selector": ".phase4-sentinel",
-          "selectors": null,
-          "sourceOrder": 0,
-          "specificity": 1000
-        }
-      ]
-    }
-  }
+  "cssText": "@layer phase4.reset, phase4.theme;\n@layer phase4.theme {\n  .phase4-layer {\n    color: revert-layer;\n  }\n}\n@scope (.phase4-scope) to (.phase4-boundary) {\n  .child {\n    color: green;\n  }\n}\n@when media(width \u003E= 10px) {\n  .phase4-when {\n    color: blue;\n  }\n}\n@else {\n  .phase4-when {\n    color: gray;\n  }\n}\n@mixin --phase4-tone($tone: red) {\n  color: $tone;\n}\n.phase4-nesting {\n  color: red;\n}\n.phase4-nesting \u003E .child:is(:has(a), :nth-child(2 of .item)) {\n  color: blue;\n}\n:nth-child(2 of .phase4-item), :has(\u003E .phase4-child) {\n  outline: 1px solid currentColor;\n}\n.phase4-sentinel {\n  color: purple;\n}",
+  "diagnostics": []
 }

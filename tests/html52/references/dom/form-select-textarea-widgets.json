@@ -323,25 +323,25 @@
                           "isSingle": false,
                           "attributes": {},
                           "children": []
-                        },
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "element",
+                      "name": "option",
+                      "text": null,
+                      "isSingle": false,
+                      "attributes": {
+                        "value": "green"
+                      },
+                      "children": [
                         {
-                          "kind": "element",
-                          "name": "option",
-                          "text": null,
+                          "kind": "text",
+                          "name": null,
+                          "text": "\n  ",
                           "isSingle": false,
-                          "attributes": {
-                            "value": "green"
-                          },
-                          "children": [
-                            {
-                              "kind": "text",
-                              "name": null,
-                              "text": "\n  ",
-                              "isSingle": false,
-                              "attributes": {},
-                              "children": []
-                            }
-                          ]
+                          "attributes": {},
+                          "children": []
                         }
                       ]
                     }

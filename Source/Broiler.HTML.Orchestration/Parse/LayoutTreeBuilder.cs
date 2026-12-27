@@ -15,6 +15,7 @@ using Broiler.Layout.Engine;
 using Broiler.Graphics;
 using Broiler.Graphics.Color;
 using Broiler.HTML.Core.Utils;
+using Broiler.HTML.Dom.Utils;
 namespace Broiler.HTML.Orchestration.Parse;
 
 /// <summary>
@@ -1686,7 +1687,8 @@ internal sealed class LayoutTreeBuilder
                 box.Display = CssConstants.InlineBlock;
             if (string.IsNullOrEmpty(box.BoxSizing) || box.BoxSizing.Equals("content-box", StringComparison.OrdinalIgnoreCase))
                 box.BoxSizing = "border-box";
-            if (string.IsNullOrEmpty(box.Position) || box.Position.Equals("static", StringComparison.OrdinalIgnoreCase))
+            bool isPlaced = IsPlaced(box);
+            if (!isPlaced)
                 box.Position = CssConstants.Relative;
             if (string.IsNullOrEmpty(box.Overflow) || box.Overflow == CssConstants.Visible)
                 box.Overflow = CssConstants.Hidden;
@@ -1718,8 +1720,7 @@ internal sealed class LayoutTreeBuilder
             // is the track's padding box (CSS2.1 §10.1), so a percentage follows whatever used size
             // the track ends up with, where the constant left a 300px track with a 120px bar.
             var fillExtent = FormatPercent(ratio * 100);
-            var fill = CssBoxHelper.CreateBlock(box, baseUrl);
-            fill.Position = CssConstants.Absolute;
+            var fill = ControlPart.AddTo(box, baseUrl, isPlaced);
             fill.BackgroundColor = isMeter ? "#4caf50" : "#0a84ff";
             if (vertical)
             {
@@ -1741,6 +1742,10 @@ internal sealed class LayoutTreeBuilder
         foreach (var child in box.Boxes)
             CorrectProgressBoxes(child, baseUrl);
     }
+
+    /// <summary>Whether the page gives a box a <c>position</c> other than <c>static</c>.</summary>
+    private static bool IsPlaced(CssBox box) =>
+        !string.IsNullOrEmpty(box.Position) && !box.Position.Equals("static", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Whether the cascade left every side of <paramref name="box"/> at the initial
@@ -1835,6 +1840,7 @@ internal sealed class LayoutTreeBuilder
                 : visibleTracks * SelectMultipleTrackThicknessPx;
 
             // Host (list box) — forced geometry/appearance, matching the string fallback.
+            bool isPlaced = IsPlaced(box);
             box.Display = CssConstants.InlineBlock;
             box.Position = CssConstants.Relative;
             box.BoxSizing = "border-box";
@@ -1855,8 +1861,7 @@ internal sealed class LayoutTreeBuilder
             {
                 var background = i == 0 ? "#3875d7" : (i % 2 == 0 ? "#ffffff" : "#f7f7f7");
                 int offset = 1 + (i * SelectMultipleTrackThicknessPx);
-                var track = CssBoxHelper.CreateBlock(box, baseUrl);
-                track.Position = CssConstants.Absolute;
+                var track = ControlPart.AddTo(box, baseUrl, isPlaced);
                 track.BackgroundColor = background;
                 if (vertical)
                 {
@@ -1880,8 +1885,7 @@ internal sealed class LayoutTreeBuilder
             // Scrollbar-chrome strip along the block-end edge — native appearance only.
             if (nativeAppearance)
             {
-                var chrome = CssBoxHelper.CreateBlock(box, baseUrl);
-                chrome.Position = CssConstants.Absolute;
+                var chrome = ControlPart.AddTo(box, baseUrl, isPlaced);
                 chrome.BackgroundColor = "#dcdcdc";
                 if (vertical)
                 {

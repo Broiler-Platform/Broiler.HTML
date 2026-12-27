@@ -1145,7 +1145,7 @@
     },
     {
       "id": "html52-table-dom-anonymous-cells-001",
-      "title": "Parser exposes loose table cells for layout recovery",
+      "title": "Parser wraps loose table cells in tbody and tr",
       "cluster": "tables",
       "subcluster": "phase3-tables-dom",
       "featureId": "cluster-tables",
@@ -1157,7 +1157,7 @@
       ],
       "input": "cases/tables/anonymous-cells-dom.html",
       "assertions": [
-        "Loose td children are visible in the DOM dump before the layout layer creates anonymous table rows."
+        "Loose td children of a table are wrapped in implied tbody and tr elements by the parser."
       ],
       "expectations": {
         "dom": "references/dom/table-anonymous-cells.json"
@@ -2097,7 +2097,7 @@
       ],
       "input": "cases/resources/picture-source-fallback.html",
       "assertions": [
-        "Picture source candidates are inert in the current static renderer while the img fallback paints."
+        "The first picture source whose media query matches paints in place of the img src."
       ],
       "expectations": {
         "render": "references/images/resource-picture-source-fallback.png"
@@ -2183,7 +2183,7 @@
       ],
       "input": "cases/resources/iframe-static.html",
       "assertions": [
-        "Iframe content is not navigated, but its static replaced-content placeholder box is painted."
+        "A local document in an iframe paints in its replaced-content box."
       ],
       "expectations": {
         "render": "references/images/resource-iframe-static.png"
@@ -2270,7 +2270,7 @@
       ],
       "input": "cases/resources/embed-static.html",
       "assertions": [
-        "Embed paints a static placeholder box while its src is tracked through resource-log cases."
+        "Embed paints a local SVG image in its box."
       ],
       "expectations": {
         "render": "references/images/resource-embed-static.png"
@@ -3181,7 +3181,7 @@
       "input": "cases/css/ua-defaults-text-only-elements.html",
       "assertions": [
         "noembed, noframes and datalist compute display: none, so their fallback text never paints.",
-        "xmp, listing and plaintext compute display: block, font-family: monospace, white-space: pre and 16px top and bottom margins.",
+        "xmp, listing and plaintext compute display: block, font-family: monospace, white-space: pre, a 13px font size and 1em (13px) top and bottom margins.",
         "textarea computes white-space: pre-wrap."
       ],
       "expectations": {

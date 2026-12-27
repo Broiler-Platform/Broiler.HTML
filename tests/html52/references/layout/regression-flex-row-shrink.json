@@ -60,6 +60,19 @@
                   "children": []
                 }
               ]
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "width": 0,
+              "height": 0,
+              "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "border": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "stackLevel": 0,
+              "createsStackingContext": false,
+              "lines": [],
+              "children": []
             }
           ]
         },
@@ -97,16 +110,7 @@
                   "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
                   "stackLevel": 0,
                   "createsStackingContext": false,
-                  "lines": [
-                    {
-                      "x": 0,
-                      "y": 0,
-                      "width": 0,
-                      "height": 0,
-                      "baseline": 0,
-                      "inlines": []
-                    }
-                  ],
+                  "lines": [],
                   "children": []
                 },
                 {
@@ -119,16 +123,7 @@
                   "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
                   "stackLevel": 0,
                   "createsStackingContext": false,
-                  "lines": [
-                    {
-                      "x": 0,
-                      "y": 0,
-                      "width": 0,
-                      "height": 0,
-                      "baseline": 0,
-                      "inlines": []
-                    }
-                  ],
+                  "lines": [],
                   "children": []
                 },
                 {
@@ -141,16 +136,7 @@
                   "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
                   "stackLevel": 0,
                   "createsStackingContext": false,
-                  "lines": [
-                    {
-                      "x": 0,
-                      "y": 0,
-                      "width": 0,
-                      "height": 0,
-                      "baseline": 0,
-                      "inlines": []
-                    }
-                  ],
+                  "lines": [],
                   "children": []
                 }
               ]

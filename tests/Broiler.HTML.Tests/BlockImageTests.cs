@@ -89,10 +89,6 @@ public sealed class BlockImageTests
     /// A column takes the block around the picture for its item, so that still has its width and margins. A grid reads them from the
     /// picture in it.
     /// </summary>
-    /// <remarks>
-    /// Not in an <c>inline-grid</c> with <c>width: 100%</c>: with Broiler.Layout 0.1.0-preview.32, nothing in that is laid out, not even
-    /// a block of text.
-    /// </remarks>
     [Theory]
     [InlineData("margin:0 auto;width:100px", 150, 100)]
     [InlineData("margin:0 auto;width:100px;padding:10px", 140, 120)]
@@ -107,6 +103,7 @@ public sealed class BlockImageTests
             AssertPlace($"display:flex;flex-direction:column;align-items:{align}", image, left, width);
             AssertPlace($"display:inline-flex;width:100%;flex-direction:column;align-items:{align}", image, left, width);
             AssertPlace($"display:grid;justify-items:{align}", image, left, width);
+            AssertPlace($"display:inline-grid;width:100%;justify-items:{align}", image, left, width);
         }
     }
 

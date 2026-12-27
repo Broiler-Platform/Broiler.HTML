@@ -28,6 +28,14 @@
                 "charset": "utf-8"
               },
               "children": []
+            },
+            {
+              "kind": "text",
+              "name": null,
+              "text": "\n",
+              "isSingle": false,
+              "attributes": {},
+              "children": []
             }
           ]
         },
@@ -38,22 +46,6 @@
           "isSingle": false,
           "attributes": {},
           "children": [
-            {
-              "kind": "text",
-              "name": null,
-              "text": "\n",
-              "isSingle": false,
-              "attributes": {},
-              "children": []
-            },
-            {
-              "kind": "text",
-              "name": null,
-              "text": "\n",
-              "isSingle": false,
-              "attributes": {},
-              "children": []
-            },
             {
               "kind": "element",
               "name": "p",
@@ -66,7 +58,7 @@
                 {
                   "kind": "text",
                   "name": null,
-                  "text": "&lt;section&gt; &amp; &#169; &#x1F600; &notin; &nbsp; end",
+                  "text": "<section> & © 😀 ∉   end",
                   "isSingle": false,
                   "attributes": {},
                   "children": []

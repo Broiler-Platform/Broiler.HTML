@@ -28,6 +28,14 @@
                 "href": "https://example.test/base/path/"
               },
               "children": []
+            },
+            {
+              "kind": "text",
+              "name": null,
+              "text": "\n",
+              "isSingle": false,
+              "attributes": {},
+              "children": []
             }
           ]
         },
@@ -38,22 +46,6 @@
           "isSingle": false,
           "attributes": {},
           "children": [
-            {
-              "kind": "text",
-              "name": null,
-              "text": "\n",
-              "isSingle": false,
-              "attributes": {},
-              "children": []
-            },
-            {
-              "kind": "text",
-              "name": null,
-              "text": "\n",
-              "isSingle": false,
-              "attributes": {},
-              "children": []
-            },
             {
               "kind": "element",
               "name": "nav",

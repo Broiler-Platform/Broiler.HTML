@@ -16,7 +16,7 @@ namespace Broiler.HTML.Tests;
 public sealed class FormFieldTests
 {
     /// <summary>A line of 24px, and 14px around it.</summary>
-    /// <remarks>Browsers have <c>border-box</c> for buttons and selects by default, and this renderer does not yet.</remarks>
+    /// <remarks>Browsers have <c>border-box</c> for buttons, selects and search fields by default.</remarks>
     private const string Style = "padding: 6px 12px; border: 1px solid; box-sizing: content-box; font: 16px/24px Arial; appearance: none; ";
 
     private const string Long = "A long text that is much wider than any field that it could be in, wherever that is";
@@ -72,6 +72,29 @@ public sealed class FormFieldTests
             using var page = PageOf(field, Style + style);
             Assert.Equal(height, page.Bounds("f").Height, 0.1f);
         }
+    }
+
+    /// <summary>HTML §15.5: the size that a page gives a button, a select or a search field has the border and the padding in it.</summary>
+    [Theory]
+    [InlineData("<button ID>Text</button>", true)]
+    [InlineData("<input ID type=\"submit\">", true)]
+    [InlineData("<input ID type=\"reset\">", true)]
+    [InlineData("<input ID type=\"button\" value=\"Text\">", true)]
+    [InlineData("<input ID type=\"search\">", true)]
+    [InlineData("<select ID><option>One</option></select>", true)]
+    [InlineData("<select ID size=\"2\"><option>One</option></select>", true)]
+    [InlineData("<input ID>", false)]
+    [InlineData("<input ID type=\"password\">", false)]
+    [InlineData("<input ID type=\"date\">", false)]
+    [InlineData("<textarea ID></textarea>", false)]
+    public void Its_Size_Has_The_Border_In_It_Or_Not(string field, bool isBorderBox)
+    {
+        const string size = "width: 100px; height: 40px; border: 5px solid; padding: 2px 3px; ";
+        using var page = PageOf(field, size);
+        Assert.Equal(isBorderBox ? new SizeF(100, 40) : new SizeF(116, 54), page.Bounds("f").Size);
+
+        using var other = PageOf(field, size + "box-sizing: content-box");
+        Assert.Equal(new SizeF(116, 54), other.Bounds("f").Size);
     }
 
     [Theory]

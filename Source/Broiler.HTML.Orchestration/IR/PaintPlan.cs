@@ -163,11 +163,12 @@ internal sealed partial class PaintPlan
 
         bool isPositioned = box.Position is "relative" or "absolute" or "fixed" or "sticky";
         bool holdsFixed = HoldsFixedBoxes(box), hasClipPath = IsSet(fragment.Style.ClipPath);
-        int? level = LevelOf(box, isPositioned);
+        bool isPlacedByPage = isPositioned && !ControlPart.IsPlacedForDrawing(box);
+        int? level = LevelOf(box, isPlacedByPage);
         bool stacks = isInTopLayer || level is not null || holdsFixed || hasClipPath || CreatesStackingContext(box);
 
         Layer? layer = null;
-        if (stacks || isPositioned || isPaintedByItself)
+        if (stacks || isPlacedByPage || isPaintedByItself)
         {
             layer = new Layer(box, fragment, level ?? 0, clip, contentClip)
             {
