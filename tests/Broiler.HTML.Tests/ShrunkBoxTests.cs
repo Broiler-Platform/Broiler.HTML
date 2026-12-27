@@ -48,6 +48,7 @@ public sealed class ShrunkBoxTests
         ["one <script>x</script>two <i hidden>x</i> three"] = "one two three",
         ["one <span style=\"position:absolute\"></span> two three"] = "one two three",
         ["one <div style=\"position:absolute\"></div> two three"] = "one two three",
+        [$"one {Picture.Replace("<img", "<img style=\"position:absolute;left:0;top:99px\"")} two three"] = $"one two three{Picture.Replace("<img", "<img style=\"position:absolute;left:0;top:99px\"")}",
         ["one <span>two</span><br>three"] = "one two<br>three",
         ["one <span>two</span><div>three</div>"] = "one two<br>three",
         [$"one <span>two</span> {Float} three"] = $"{Float}one two three",

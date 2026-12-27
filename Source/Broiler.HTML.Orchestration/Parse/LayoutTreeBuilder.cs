@@ -2109,6 +2109,11 @@ internal sealed class LayoutTreeBuilder
     {
         bool hasLines = box.Display == CssConstants.Inline || (!HoldsItems(box) && box.Boxes.Exists(static child => child.IsInline));
         Dictionary<CssBox, (bool IsInline, bool IsLineEmpty)>? positioned = null;
+
+        // Vertical text is laid out on its side, and layout turns it and puts what is positioned there in its place then. What is done for that
+        // here goes by lines across the page: a box in an inline element was away from it, and had its height as its width. Only a block has
+        // to be taken off the lines, which it would end.
+        bool isVertical = CssBoxProperties.IsVerticalWritingMode(box.WritingMode);
         foreach (var childBox in box.Boxes)
         {
             if (IsNeverShown(childBox))
@@ -2131,15 +2136,15 @@ internal sealed class LayoutTreeBuilder
             {
                 // What is positioned is a block (§9.7), even if its place is where the text has got to.
                 bool isInline = childBox.IsInline, isOwnLineEmpty = true;
-                if (isPositioned && (childBox.Display == CssConstants.Inline || childBox is CssBoxImage))
+                if (isPositioned && !isVertical && (childBox.Display == CssConstants.Inline || childBox is CssBoxImage))
                     childBox.Display = CssConstants.Block;
                 CorrectLines(childBox, baseUrl, frames, ref isOwnLineEmpty);
                 if (!isOutOfFlow)
                     isLineEmpty = !isLetter || KeptLines.EndsLine(childBox);
 
-                if (isPositioned)
+                if (isPositioned && !isVertical)
                     InlineFrame.Find(childBox, frames);
-                if (isPositioned && hasLines)
+                if (isPositioned && hasLines && !(isVertical && isInline))
                     (positioned ??= [])[childBox] = (isInline, isLineEmpty);
             }
             else
@@ -2174,6 +2179,15 @@ internal sealed class LayoutTreeBuilder
 
             if (child is { Top: CssConstants.Auto, Bottom: CssConstants.Auto } or { Left: CssConstants.Auto, Right: CssConstants.Auto })
                 _ = new TextPlace(box, baseUrl, child, place.IsInline, place.IsLineEmpty);
+            placed.AddRange(box.Boxes);
+            box.Boxes.Clear();
+            if (box.Display == CssConstants.Inline && CssBoxProperties.IsVerticalWritingMode(box.WritingMode))
+            {
+                // It is in something inline. From right to left, one more box in that would make it longer.
+                placed.Add(child);
+                continue;
+            }
+
             var onLine = CssBoxHelper.CreateBox(box, baseUrl);
             if (child is CssBoxImage)
                 (onLine.Display, onLine.Float) = (CssConstants.Block, "left");
