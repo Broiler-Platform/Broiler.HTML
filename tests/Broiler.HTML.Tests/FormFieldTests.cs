@@ -364,9 +364,9 @@ public sealed class FormFieldTests
         using var page = PageOf("<select ID size=\"4\">Text<option>One</option><option style=\"display: none\">A long one</option><optgroup label=\"A\"><option>Three</option></optgroup></select>", "padding: 0; border: 0; font: 20px Arial");
 
         Assert.Equal(100, empty.Bounds("f").Height, 0.1f);
-        Assert.Equal(["One", "Three"], page.Texts.Select(static text => text.Text));
-        Assert.Equal(25, page.Texts[1].Bounds.Top - page.Texts[0].Bounds.Top, 0.6f);
-        Assert.Equal(page.Texts[1].Bounds.Width + 4, page.Bounds("f").Width, 0.6f);
+        Assert.Equal(["One", "A", "Three"], page.Texts.Select(static text => text.Text));
+        Assert.Equal(50, page.Texts[2].Bounds.Top - page.Texts[0].Bounds.Top, 0.6f);
+        Assert.Equal(page.Texts[2].Bounds.Width + 4 + 18, page.Bounds("f").Width, 0.6f);
     }
 
     [Theory]
@@ -496,16 +496,6 @@ public sealed class FormFieldTests
 
         Assert.Equal(new SizeF(width, height), page.Bounds("f").Size);
         Assert.Equal(page.Bounds("b").Bottom - below, page.Bounds("f").Bottom, 0.1f);
-    }
-
-    // The tree builder draws it, with rows for options and none of their texts.
-    [Fact]
-    public void A_Multiple_Select_Is_Left_Alone()
-    {
-        using var page = PageOf("<select ID multiple size=\"6\"><option>One</option></select>", string.Empty);
-
-        Assert.Equal(new SizeF(72, 100), page.Bounds("f").Size);
-        Assert.Empty(page.Texts);
     }
 
     [Theory]

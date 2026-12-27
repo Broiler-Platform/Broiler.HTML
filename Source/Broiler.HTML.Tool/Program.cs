@@ -111,6 +111,7 @@ internal static partial class HtmlImageRendererCli
         var format = ResolveFormat(options.Format, outputPath);
         var stylesheetLoad = options.DisableNetwork ? CreateNetworkBlockingStylesheetHandler(baseUrl) : null;
         var imageLoad = options.DisableNetwork ? CreateNetworkBlockingImageHandler(baseUrl) : null;
+        // The tool runs no scripts, so a canvas shows what stands in it.
         if (options.AutoSize)
         {
             HtmlRender.RenderToFileAutoSizedWithStyleSet(
@@ -122,7 +123,8 @@ internal static partial class HtmlImageRendererCli
                 quality: options.Quality,
                 stylesheetLoad: stylesheetLoad,
                 imageLoad: imageLoad,
-                baseUrl: baseUrl);
+                baseUrl: baseUrl,
+                showCanvasFallback: true);
         }
         else
         {
@@ -135,7 +137,8 @@ internal static partial class HtmlImageRendererCli
                 quality: options.Quality,
                 stylesheetLoad: stylesheetLoad,
                 imageLoad: imageLoad,
-                baseUrl: baseUrl);
+                baseUrl: baseUrl,
+                showCanvasFallback: true);
         }
 
         Console.Out.WriteLine($"Rendered {format.ToString().ToUpperInvariant()} image to {outputPath}");
@@ -680,6 +683,7 @@ internal static partial class HtmlImageRendererCli
         {
             AvoidAsyncImagesLoading = true,
             AvoidImagesLateLoading = true,
+            ShowsCanvasFallback = true,
             Location = new PointF(0, 0),
             MaxSize = new SizeF(width, height)
         };

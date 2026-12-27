@@ -2068,7 +2068,7 @@
       ],
       "input": "cases/resources/broken-image.html",
       "assertions": [
-        "A missing local image paints the renderer's broken-image static state without crashing."
+        "A missing local image is replaced by an icon and its alternative text, as part of the line and without the size meant for the picture."
       ],
       "expectations": {
         "render": "references/images/resource-broken-image.png"

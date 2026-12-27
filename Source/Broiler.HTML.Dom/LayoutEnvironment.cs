@@ -114,10 +114,15 @@ internal class HtmlLayoutEnvironment(IHtmlContainerInt container) : ILayoutEnvir
 
     public bool AvoidImagesLateLoading => container.AvoidImagesLateLoading;
 
-    public ILayoutImageLoader CreateImageLoader(Action<object?, RectangleF, bool> onComplete)
+    /// <summary>The pictures that could not be loaded.</summary>
+    public virtual BrokenPictures BrokenPictures { get; } = new();
+
+    public virtual ILayoutImageLoader CreateImageLoader(Action<object?, RectangleF, bool> onComplete)
         => new LayoutImageLoader(container.CreateImageLoadHandler((image, rect, async) => onComplete(image, rect, async)));
 
-    public string FormatListMarker(int number, string style) => Core.Utils.CommonUtils.ConvertToAlphaNumber(number, style);
+    private protected ILayoutImageLoader CreateBrokenIconLoader(Action<object?, RectangleF, bool> onComplete) => new BrokenPictures.IconLoader(container, onComplete);
+
+    public string FormatListMarker(int number, string style) => Core.Utils.CounterText.Of(number, style);
 
     /// <summary>
     /// Wraps the renderer's <see cref="IImageLoadHandler"/> as a backend-neutral
