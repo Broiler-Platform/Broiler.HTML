@@ -110,6 +110,12 @@ internal sealed class Blanks
             return;
         }
 
+        if (IsBeforeLegend(text) && text.Text.Span.IsWhiteSpace())
+        {
+            _empty.Add(text);
+            return;
+        }
+
         var content = text.Text;
         bool keepsLines = text.WhiteSpace == "pre-line";
         if (_isBehindBlank)
@@ -125,6 +131,20 @@ internal sealed class Blanks
         text.ParseToWords();
         if (BlanksOf(keepsLines).Contains(content.Span[^1]))
             (_open, _isBehindBlank) = (text, true);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="text"/> stands right in front of the legend of a fieldset. A fieldset has a legend only if that is the first box
+    /// in it, so spaces of any kind go there, a no-break space too.
+    /// </summary>
+    private static bool IsBeforeLegend(CssBox text)
+    {
+        var parent = text.ParentBox!;
+        if (parent.HtmlTag?.Name != "fieldset")
+            return false;
+
+        int next = parent.Boxes.IndexOf(text) + 1;
+        return next < parent.Boxes.Count && parent.Boxes[next].HtmlTag?.Name == "legend";
     }
 
     private static ReadOnlySpan<char> BlanksOf(bool keepsLines) => keepsLines ? " \t" : " \t\n\r";
