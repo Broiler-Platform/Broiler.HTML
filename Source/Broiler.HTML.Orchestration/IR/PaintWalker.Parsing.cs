@@ -19,7 +19,8 @@ internal static partial class PaintWalker
     /// Parses a CSS text-shadow value and returns the offset and color components.
     /// Supports: &lt;color&gt; &lt;offsetX&gt; &lt;offsetY&gt; or &lt;offsetX&gt; &lt;offsetY&gt; &lt;blur&gt;? &lt;color&gt;?.
     /// </summary>
-    private static (float offsetX, float offsetY, BColor color) ParseTextShadow(string value)
+    /// <param name="currentColor">The colour of a shadow that names none, or <c>currentcolor</c>.</param>
+    private static (float offsetX, float offsetY, BColor color) ParseTextShadow(string value, BColor currentColor)
     {
         if (string.IsNullOrEmpty(value) || value == "none")
             return (0, 0, BColor.Empty);
@@ -66,8 +67,7 @@ internal static partial class PaintWalker
         float offsetX = lengths.Count >= 1 ? lengths[0] : 0;
         float offsetY = lengths.Count >= 2 ? lengths[1] : 0;
 
-        // Unrecognised colors fall back to Color.Black (the default above).
-        BColor color = BColor.Black;
+        BColor color = currentColor;
         if (!string.IsNullOrEmpty(colorStr))
         {
             var parsed = ParseCssColor(colorStr);
@@ -225,6 +225,12 @@ internal static partial class PaintWalker
             float scaleY = area.Height / intrinsicH;
             float scale = contain ? Math.Min(scaleX, scaleY) : Math.Max(scaleX, scaleY);
             (w, h) = (intrinsicW * scale, intrinsicH * scale);
+
+            // Browsers let the side that shows within the box end with a pixel.
+            if (contain && scaleX < scaleY)
+                h = Math.Max(1f, WholePixels.Nearest(h));
+            else if (contain)
+                w = Math.Max(1f, WholePixels.Nearest(w));
             return;
         }
 

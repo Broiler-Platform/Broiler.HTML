@@ -187,10 +187,12 @@ internal sealed partial class EndlessWindow
                 return;
 
             End = Place(plan);
+            ShareOut();
             page.LayOutPage(End, isAgain: true);
             if (isLast || !Loosen())
                 return;
 
+            ShareOut();
             plan = LayOutAgain();
         }
 

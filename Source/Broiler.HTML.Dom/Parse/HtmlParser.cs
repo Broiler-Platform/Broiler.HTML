@@ -2,6 +2,7 @@ using Broiler.Dom.Html;
 using Broiler.Dom;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Broiler.Layout.Engine;
 using Broiler.Layout;
 
@@ -163,8 +164,9 @@ internal static class HtmlParser
 
         var isSingle = HtmlSerializer.VoidElements.Contains(element.LocalName);
         var tag = new HtmlTag(element.LocalName, isSingle, attrs);
-        var box = HtmlFormQueries.IsCheckboxInput(element) || HtmlFormQueries.IsRadioInput(element)
-            ? new Utils.ToggleBox(parent, tag, baseUrl) : CssBoxHelper.CreateBox(tag, baseUrl, parent);
+        var box = ShowsSvgFile(tag, baseUrl) ? new CssBoxImage(parent, tag, baseUrl)
+            : HtmlFormQueries.IsCheckboxInput(element) || HtmlFormQueries.IsRadioInput(element) ? new Utils.ToggleBox(parent, tag, baseUrl)
+            : CssBoxHelper.CreateBox(tag, baseUrl, parent);
         // Keep the link back to the canonical element so the shared Broiler.CSS.Dom
         // cascade can compute this box's style from the real DOM tree (Phase 5).
         box.SourceElement = element;
@@ -211,6 +213,32 @@ internal static class HtmlParser
             if (contentDocument.DocumentElement is { } contentRoot)
                 AppendCanonicalNode(contentRoot, subViewport, contentBaseUrl, projection);
         }
+    }
+
+    /// <summary>
+    /// Whether an <c>object</c> or <c>embed</c> shows an SVG file. That is a picture like those that layout knows by itself
+    /// (<c>CssBoxHelper.IsImageObject</c>), so that it is loaded like one and has the size of one.
+    /// </summary>
+    private static bool ShowsSvgFile(HtmlTag tag, Uri baseUrl)
+    {
+        string? address = tag.Name switch
+        {
+            "object" => tag.TryGetAttribute("data"),
+            "embed" => tag.TryGetAttribute("src"),
+            _ => null,
+        };
+        if (string.IsNullOrWhiteSpace(address))
+            return false;
+
+        // Without the file, the page shows what is in the element instead.
+        if (Uri.TryCreate(baseUrl, address, out var file) && file is { IsAbsoluteUri: true, IsFile: true } && !File.Exists(file.LocalPath))
+            return false;
+
+        // A host that has loaded it knows better what it is than the page does.
+        return (tag.TryGetAttribute("data-broiler-object-type") ?? tag.TryGetAttribute("type")) is { } type
+            ? type.AsSpan().Trim().StartsWith("image/svg", StringComparison.OrdinalIgnoreCase)
+            : address.Split('?', '#')[0].TrimEnd().EndsWith(".svg", StringComparison.OrdinalIgnoreCase)
+                || address.AsSpan().TrimStart().StartsWith("data:image/svg", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void AppendInputValueText(CssBox inputBox, HtmlTag tag, Uri baseUrl)

@@ -125,9 +125,10 @@ internal static class CssDefaults
         tfoot, tr       { vertical-align: middle }
         td, th          { vertical-align: inherit; padding: 1px }
         s, strike, del  { text-decoration: line-through }
-        hr              { border: 1px inset; }
+        hr              { border: 1px inset; color: gray }
         ol, ul, dir,
-        menu, dd        { margin-left: 40px }
+        menu            { padding-left: 40px }
+        dd              { margin-left: 40px }
         ol              { list-style-type: decimal }
         ol ul, ul ol,
         ul ul, ol ol    { margin-top: 0; margin-bottom: 0 }
@@ -175,7 +176,7 @@ internal static class CssDefaults
            directly in LayoutTreeBuilder (TranslateAttributes / ApplyTableBorder), not
            here, and author CSS is left to win normally. */
         /* Replaced inline elements — WHATWG default rendering */
-        iframe          { border: 2px inset #EEEEEE; display: inline-block }
+        iframe          { border: 2px inset; display: inline-block }
         object          { display: inline-block }
 
         /* HTML5 semantic/sectioning elements – display:block per WHATWG */
@@ -241,11 +242,6 @@ internal static class CssDefaults
         datalist,
         noembed,
         noframes        { display: none }
-        /* The bevel base, not the bevel: Engine.BorderBevel darkens the top and left of an
-           `inset` border, turning this into the #9A9A9A/#EEEEEE pair browsers paint. CSS makes
-           the initial border-color `currentColor`, which bevels black-on-black; every engine
-           substitutes a light grey, and stating it here is how Broiler does that. */
-        hr              { border-color: #EEEEEE; }
         pre             { font-size: 10pt; margin-top: 15px; }
         
         /*This is the background of the HtmlToolTip*/

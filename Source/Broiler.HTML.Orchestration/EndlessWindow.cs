@@ -106,16 +106,10 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
         }
 
         page.LayOutPage(height);
-        float width = page.ActualSize.Width;
-        bool isHeld = LetRowsCount();
-        if (isHeld)
+        if (LetRowsCount())
             page.LayOutPage(height, isAgain: true);
         if (_placed.Count > 0 || _shapes.Count > 0 || _growing.Count > 0 || _backdrops.Count > 0 || _hasBoxesAtEnd)
             EndWithPage(height);
-
-        // A width that a box has been given would make the page as wide, too.
-        if (isHeld)
-            page.ActualSize = page.ActualSize with { Width = width };
     }
 
     /// <summary>Whether there is anything on the page that goes by the height of the window.</summary>
@@ -155,6 +149,7 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
         _growing.Clear();
         _backdrops.Clear();
         _sharing.Clear();
+        _waiting.Clear();
         _placed.Clear();
         _filling.Clear();
         _hasBoxesAtEnd = false;
@@ -206,8 +201,8 @@ internal sealed partial class EndlessWindow(HtmlContainerInt page, CssBox root, 
         string height = HeightOf(box).Get(box), minHeight = box.MinHeight;
         if (IsPicture(box))
         {
-            // In a grid, a percentage is a part of the row, and not of the grid.
-            if (ContainerOf(box).Display is "grid" or "inline-grid")
+            // In a grid, a percentage is a part of the row, and not of the grid, unless the picture is placed in the grid.
+            if (box.Position is not (CssConstants.Absolute or CssConstants.Fixed) && ContainerOf(box).Display is "grid" or "inline-grid")
                 whole = null;
             Settle(box, Height, whole);
             Settle(box, MinHeight, whole);

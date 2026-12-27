@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Text.RegularExpressions;
 using Broiler.CSS;
@@ -53,6 +54,11 @@ internal sealed partial class PictureLayoutEnvironment(IHtmlContainerInt contain
 
     internal override BGraphics Graphics => page.Graphics;
 
+    public override Dictionary<object, double> RoomFor => page.RoomFor;
+
+    /// <summary>Layout asks a picture itself where a printed page ends.</summary>
+    public override bool IsWithoutPages { get => page.IsWithoutPages; set => page.IsWithoutPages = value; }
+
     /// <summary>
     /// The window. A picture is placed in it if no box around the picture is positioned. If nobody knows how wide the window is,
     /// it is as wide as the page then, or the picture would not show.
@@ -62,32 +68,34 @@ internal sealed partial class PictureLayoutEnvironment(IHtmlContainerInt contain
         get
         {
             var window = base.ViewportSize;
-            if (window.Width < NoWidth || picture.Position != CssConstants.Absolute)
-                return window;
-
-            CssBox root = picture;
-            while (root.ParentBox is { } parent)
-                root = parent;
-
-            return window with { Width = root.Size.Width };
+            return window.Width < NoWidth || picture.Position != CssConstants.Absolute ? window : window with { Width = Root.Size.Width };
         }
     }
 
-    /// <summary>How far the page reaches so far. Layout sets it when it is through with the picture.</summary>
+    /// <summary>
+    /// How far the page reaches so far. Layout sets it when it is through with the picture. How far one reaches that is placed is seen when all is in
+    /// its place. It counts only while nobody knows how wide the page is.
+    /// </summary>
     public override SizeF ActualSize
     {
         get => base.ActualSize;
         set
         {
-            var before = base.ActualSize;
-            if (GoesByUnknownWidth())
-                value.Width = Math.Max(before.Width, OwnReach());
+            if (picture.Position != CssConstants.Absolute)
+                base.ActualSize = value;
+            else if (Root.Size.Width >= NoWidth)
+                base.ActualSize = value with { Width = GoesByUnknownHeight() ? base.ActualSize.Width : GoesByUnknownWidth() ? Math.Max(base.ActualSize.Width, OwnReach()) : value.Width };
+        }
+    }
 
-            // A width that the style does not give goes with the height.
-            if (GoesByUnknownHeight())
-                value = new SizeF(LengthOf(picture.Width, NoWidth) > 0 ? value.Width : before.Width, before.Height);
-
-            base.ActualSize = value;
+    private CssBox Root
+    {
+        get
+        {
+            CssBox root = picture;
+            while (root.ParentBox is { } parent)
+                root = parent;
+            return root;
         }
     }
 
@@ -97,18 +105,16 @@ internal sealed partial class PictureLayoutEnvironment(IHtmlContainerInt contain
     /// picture that stretches its natural width in such a box.
     /// </remarks>
     private bool GoesByUnknownWidth() =>
-        picture.Position == CssConstants.Absolute
-        && ViewportSize.Width >= NoWidth
+        ViewportSize.Width >= NoWidth
         && picture.PercentageSizeBasisWidth() is >= NoWidth or <= 0
         && WidthIn(2 * NoWidth) > WidthIn(NoWidth);
 
     /// <summary>
-    /// Whether the picture is as tall as a part of the box that it is placed in, or at most so, while that has no height yet.
-    /// Of a vertical picture this cannot be said, as layout takes its width for its height.
+    /// Whether the style does not give the picture a width, so that it goes with the height, and that is a part of the box that it is placed
+    /// in, or at most so, while that has no height yet.
     /// </summary>
     private bool GoesByUnknownHeight() =>
-        picture.Position == CssConstants.Absolute
-        && !CssWritingMode.IsVertical(picture.WritingMode)
+        LengthOf(picture.Width, NoWidth) <= 0
         && (picture.Height.Contains('%') || picture.MaxHeight.Contains('%'))
         && !picture.TryGetPercentageBlockSizeBasis(out _);
 

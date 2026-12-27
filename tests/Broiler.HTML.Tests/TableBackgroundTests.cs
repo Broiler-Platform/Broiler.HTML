@@ -321,7 +321,7 @@ public sealed class TableBackgroundTests
     [Fact]
     public void A_Column_Is_Painted_Once()
     {
-        using var image = Paint("<body style=\"margin:0;background:#ddd\">" + Table("col{background:rgba(255,0,0,.5)}", "<col><tr><td></td></tr>"));
+        using var image = Paint(Table("body{background:#ddd} col{background:rgba(255,0,0,.5)}", "<col><tr><td></td></tr>"));
 
         Assert.Equal(new BColor(238, 110, 110), image.GetPixel(20, 10));
     }

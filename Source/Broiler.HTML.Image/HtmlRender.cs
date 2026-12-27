@@ -202,6 +202,24 @@ public static class HtmlRender
         return bitmap.ToPixelBuffer();
     }
 
+    /// <summary>
+    /// Paints several parts of a page as one image. The outer pixels of each go on around it, as far as one pixel of the page is:
+    /// a renderer that magnifies the image mixes in what is beside a part, and a part may be drawn larger than it is.
+    /// </summary>
+    /// <param name="parts">The parts of the page that are needed, in the coordinates of the display list.</param>
+    /// <param name="sources">The part of the image to draw for each of them.</param>
+    /// <inheritdoc cref="CreatePixelBuffer(DisplayList, RectangleF, int, out RectangleF)"/>
+    public static BPixelBuffer CreatePixelBuffer(DisplayList items, IReadOnlyList<RectangleF> parts, int scale, out RectangleF[] sources)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(parts);
+        ArgumentOutOfRangeException.ThrowIfZero(parts.Count);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(scale);
+
+        using var bitmap = ItemsImage.Paint(items.Items, parts, room: 1, scale, out sources);
+        return bitmap.ToPixelBuffer();
+    }
+
     private static BBitmap RenderToImageCore(string html, int width, int height,
         BColor? backgroundColor,
         HtmlStyleSet? styleSet,

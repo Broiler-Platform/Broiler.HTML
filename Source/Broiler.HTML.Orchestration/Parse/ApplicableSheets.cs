@@ -11,7 +11,7 @@ namespace Broiler.HTML.Orchestration.Parse;
 
 /// <summary>
 /// Tells which of a document's style sheets apply, by what the <c>&lt;link&gt;</c> or <c>&lt;style&gt;</c> of each says about it:
-/// its <c>media</c>, its <c>title</c>, and whether it is an <c>alternate</c>.
+/// its <c>type</c>, its <c>media</c>, its <c>title</c>, and whether it is an <c>alternate</c>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -41,6 +41,9 @@ internal sealed partial class ApplicableSheets(CssBox document, SizeF viewport)
     /// <summary>Whether the sheet of <paramref name="owner"/> applies, provided that it is not <c>disabled</c>.</summary>
     public bool Contains(HtmlTag owner)
     {
+        if (!IsCss(owner))
+            return false;
+
         // Sheets with the same title are a set, and one set applies at a time (CSSOM, CSS Style Sheet Collections). A sheet
         // without a title is in none and always applies. An alternate has to have one by HTML. CSSOM would have it apply without,
         // but to Chromium and the web platform tests (html/semantics/document-metadata/styling/LinkStyle.html) it is no sheet then.
@@ -51,6 +54,23 @@ internal sealed partial class ApplicableSheets(CssBox document, SizeF viewport)
         // The engine knows the "and" in a query by the spaces around it. A long query may have a new line there instead.
         var media = OnceLoaded(owner, "media").Split(WhiteSpace, StringSplitOptions.RemoveEmptyEntries);
         return CssStyleEngine.MatchesMediaQuery(string.Join(' ', media), _environment);
+    }
+
+    /// <summary>
+    /// Whether the <c>type</c> of <paramref name="owner"/> is that of CSS, which is also what a sheet without a type is. Browsers
+    /// ignore a sheet of any other type, and do not even load it.
+    /// </summary>
+    /// <remarks>
+    /// The type of a <c>&lt;link&gt;</c> is read as a media type: its parameters do not count, nor does white space around it. That
+    /// of a <c>&lt;style&gt;</c> is compared as it stands, so that <c>text/css; charset=utf-8</c> is another type there.
+    /// </remarks>
+    public static bool IsCss(HtmlTag owner)
+    {
+        var type = owner.TryGetAttribute("type", string.Empty);
+        if (Is(owner, "link"))
+            type = type.Split(';')[0].Trim(WhiteSpace);
+
+        return type.Length == 0 || type.Equals("text/css", StringComparison.OrdinalIgnoreCase);
     }
 
     private bool IsInChosenSet(string title)
@@ -102,7 +122,7 @@ internal sealed partial class ApplicableSheets(CssBox document, SizeF viewport)
 
         var isSheet = Is(tag, "style") ||
             (Is(tag, "link") && HtmlLinkTypes.Contains(tag.TryGetAttribute("rel"), "stylesheet") && !string.IsNullOrEmpty(tag.TryGetAttribute("href")));
-        return isSheet ? OnceLoaded(tag, "title") : null;
+        return isSheet && IsCss(tag) ? OnceLoaded(tag, "title") : null;
     }
 
     private static bool IsAlternate(HtmlTag owner) =>

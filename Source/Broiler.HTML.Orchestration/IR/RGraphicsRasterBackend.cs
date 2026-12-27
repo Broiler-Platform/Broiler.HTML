@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Numerics;
 
 namespace Broiler.HTML.Orchestration.IR;
 
@@ -103,24 +104,6 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                 case DrawLineItem line:
                     RenderDrawLine(g, line);
                     break;
-                case DrawSvgRectItem svgRect:
-                    RenderSvgRect(g, svgRect);
-                    break;
-                case DrawSvgEllipseItem svgEllipse:
-                    RenderSvgEllipse(g, svgEllipse);
-                    break;
-                case DrawSvgTextItem svgText:
-                    RenderSvgText(g, svgText);
-                    break;
-                case DrawSvgLineItem svgLine:
-                    RenderSvgLine(g, svgLine);
-                    break;
-                case DrawSvgPolygonItem svgPolygon:
-                    RenderSvgPolygon(g, svgPolygon);
-                    break;
-                case DrawSvgPolylineItem svgPolyline:
-                    RenderSvgPolyline(g, svgPolyline);
-                    break;
                 case ClipItem clip:
                     clips.Push(clip);
                     if (clip.Polygon is { Length: >= 3 } polygon)
@@ -160,6 +143,9 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                 case RestoreFilterItem:
                     g.RestoreFilterLayer();
                     break;
+                case TransformItem transformItem when g is ITransformLayerSurface layers && !AffineLayerMap.IsAxisAligned(transformItem.Matrix):
+                    layers.SaveTransformLayerFor(ContentOf(list.Items, index), transformItem.Matrix, transformItem.OriginX, transformItem.OriginY);
+                    break;
                 case TransformItem transformItem:
                     g.SaveTransformLayer(transformItem.Matrix, transformItem.OriginX, transformItem.OriginY);
                     break;
@@ -170,10 +156,59 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         }
     }
 
+    /// <summary>The box around all that is drawn in the transform that opens at an index, in the coordinates there.</summary>
+    private static RectangleF ContentOf(IReadOnlyList<DisplayItem> items, int opening)
+    {
+        var content = RectangleF.Empty;
+        var (matrix, outer) = (Matrix3x2.Identity, new Stack<Matrix3x2>());
+        for (int index = opening + 1; index < items.Count; index++)
+        {
+            switch (items[index])
+            {
+                case TransformItem transform:
+                    outer.Push(matrix);
+                    matrix = BoxTransform.MatrixOf(transform) * matrix;
+                    break;
+                case RestoreTransformItem:
+                    if (!outer.TryPop(out matrix))
+                        return content;
+                    break;
+                case ClipItem or RestoreItem or OpacityItem or RestoreOpacityItem or BlendModeItem or RestoreBlendModeItem or FilterItem or RestoreFilterItem:
+                    break;
+                case var item:
+                    var place = BoxTransform.PlaceOf(ReachOf(item), matrix);
+                    content = content.IsEmpty ? place : RectangleF.Union(content, place);
+                    break;
+            }
+        }
+
+        return content;
+    }
+
+    /// <summary>A box around all that an item draws. Unlike <see cref="AreaOf"/> it is a guess for text, and rather too large.</summary>
+    internal static RectangleF ReachOf(DisplayItem item)
+    {
+        switch (item)
+        {
+            case DrawTextItem text:
+                // Letters may reach some way out of the box of their word: leaning ones, or those of a script.
+                var letters = Inflate(text.Bounds, text.Bounds.Height * 0.3f);
+                return text.TextShadowColor.A > 0
+                    ? RectangleF.Union(letters, letters with { X = letters.X + text.TextShadowOffsetX, Y = letters.Y + text.TextShadowOffsetY })
+                    : letters;
+            default:
+                return AreaOf(item) ?? item.Bounds;
+        }
+    }
+
     /// <summary>
     /// Whether the surface can skip this item outright because nothing it draws can land on a pixel
     /// the surface may write.
     /// </summary>
+    private static bool IsCulled(IBoundsCullingSurface surface, DisplayItem item) =>
+        AreaOf(item) is { } area && surface.IsCulled(area);
+
+    /// <summary>The box outside of which an item draws nothing, for those that have one.</summary>
     /// <remarks>
     /// <para>
     /// <b>Only items whose drawn area this file itself derives.</b> Each rectangle below is the very
@@ -196,36 +231,21 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
     /// direction an error here may point.
     /// </para>
     /// </remarks>
-    private static bool IsCulled(IBoundsCullingSurface surface, DisplayItem item) => item switch
+    internal static RectangleF? AreaOf(DisplayItem item) => item switch
     {
-        FillRectItem => surface.IsCulled(item.Bounds),
-        DrawBorderItem border => surface.IsCulled(Inflate(border.Bounds, BorderReach(border.Widths))),
-        DrawImageItem image => surface.IsCulled(image.DestRect),
-        DrawTiledImageItem tiled => surface.IsCulled(tiled.FillRect),
-        DrawTiledGradientItem gradient => surface.IsCulled(gradient.FillRect),
-        DrawLineItem line => surface.IsCulled(Inflate(
+        FillRectItem => item.Bounds,
+        DrawBorderItem border => Inflate(border.Bounds, BorderReach(border.Widths)),
+        DrawImageItem image => image.DestRect,
+        DrawTiledImageItem tiled => tiled.FillRect,
+        DrawTiledGradientItem gradient => gradient.FillRect,
+        DrawLineItem line => Inflate(
             RectangleF.FromLTRB(
                 Math.Min(line.Start.X, line.End.X),
                 Math.Min(line.Start.Y, line.End.Y),
                 Math.Max(line.Start.X, line.End.X),
                 Math.Max(line.Start.Y, line.End.Y)),
-            line.Width + 1f)),
-        DrawSvgRectItem svg => surface.IsCulled(Inflate(
-            new RectangleF(svg.Bounds.X + svg.X, svg.Bounds.Y + svg.Y, svg.Width, svg.Height),
-            svg.StrokeWidth + 1f)),
-        DrawSvgEllipseItem svg => surface.IsCulled(Inflate(
-            new RectangleF(
-                svg.Bounds.X + svg.Cx - svg.Rx, svg.Bounds.Y + svg.Cy - svg.Ry,
-                svg.Rx * 2f, svg.Ry * 2f),
-            svg.StrokeWidth + 1f)),
-        DrawSvgLineItem svg => surface.IsCulled(Inflate(
-            RectangleF.FromLTRB(
-                svg.Bounds.X + Math.Min(svg.X1, svg.X2),
-                svg.Bounds.Y + Math.Min(svg.Y1, svg.Y2),
-                svg.Bounds.X + Math.Max(svg.X1, svg.X2),
-                svg.Bounds.Y + Math.Max(svg.Y1, svg.Y2)),
-            svg.StrokeWidth + 1f)),
-        _ => false,
+            line.Width + 1f),
+        _ => null,
     };
 
     /// <summary>
@@ -314,20 +334,18 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         if (bounds.Width <= 0 || bounds.Height <= 0)
             return;
 
-        // P3.1/P3.2 audit: Use raw layout coordinates for border edges.
-        // The canvas transform contains the fractional scroll offset
-        // that maps integer layout positions to exact pixel boundaries.
-        // Rounding absolute coords was tested (Round, Floor, Ceiling
-        // on origin, inner edges, or all edges) and always regressed
-        // because it shifted borders by ~0.09 px in viewport space,
-        // creating new partial-coverage artifacts.  The existing
-        // rendering with anti-aliasing enabled produces the
-        // correct CSS 2.1 Appendix E paint order.
+        // Both edges lie on whole pixels. The surface knows where these are, as the canvas transform contains the fractional
+        // scroll offset. In a table with collapsed borders each cell has a half of one, and that may end within a pixel. Dashes
+        // and dots are moved one by one.
+        var inner = RectangleF.FromLTRB(
+            (float)(bounds.Left + widths.Left), (float)(bounds.Top + widths.Top), (float)(bounds.Right - widths.Right), (float)(bounds.Bottom - widths.Bottom));
+        if (g is IPixelSurface surface)
+            (bounds, inner) = (surface.ToPixels(bounds), surface.ToPixels(inner));
 
         // Fill corner rectangles to prevent anti-aliased seams along the diagonal edges where two
         // border trapezoids meet: the second one drawn blends its mitre over an already opaque
         // corner instead of over the page, which is what keeps the background out of the seam.
-        FillBorderCorners(g, item);
+        FillBorderCorners(g, item, bounds, inner);
 
         // The mitres are the only part of a border that is not axis-aligned, and filling them by
         // pixel centre steps them into a staircase. Anti-alias them — but only when every side that
@@ -342,7 +360,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         {
             if (item.TopStyle == "double")
             {
-                DrawDoubleBorderSide(g, item, Border.Top);
+                DrawDoubleBorderSide(g, item, bounds, Border.Top);
             }
             else if (UsesMitredTrapezoid(item.TopStyle))
             {
@@ -350,14 +368,13 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                 var pts = new PointF[4];
                 pts[0] = new PointF(bounds.Left, bounds.Top);
                 pts[1] = new PointF(bounds.Right, bounds.Top);
-                pts[2] = new PointF((float)(bounds.Right - widths.Right), (float)(bounds.Top + widths.Top));
-                pts[3] = new PointF((float)(bounds.Left + widths.Left), (float)(bounds.Top + widths.Top));
+                pts[2] = new PointF(inner.Right, inner.Top);
+                pts[3] = new PointF(inner.Left, inner.Top);
                 g.DrawPolygon(g.GetSolidBrush(item.TopColor), pts);
             }
             else
             {
-                var pen = CreateBorderPen(g, item.TopStyle, item.TopColor, widths.Top);
-                g.DrawLine(pen, Math.Ceiling(bounds.Left), bounds.Top + widths.Top / 2, bounds.Right - 1, bounds.Top + widths.Top / 2);
+                DrawDashedSide(g, item.Bounds with { Height = (float)widths.Top }, isHorizontal: true, item.TopColor, item.TopStyle, widths.Top);
             }
         }
 
@@ -366,21 +383,20 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         {
             if (item.LeftStyle == "double")
             {
-                DrawDoubleBorderSide(g, item, Border.Left);
+                DrawDoubleBorderSide(g, item, bounds, Border.Left);
             }
             else if (UsesMitredTrapezoid(item.LeftStyle))
             {
                 var pts = new PointF[4];
                 pts[0] = new PointF(bounds.Left, bounds.Top);
-                pts[1] = new PointF((float)(bounds.Left + widths.Left), (float)(bounds.Top + widths.Top));
-                pts[2] = new PointF((float)(bounds.Left + widths.Left), (float)(bounds.Bottom - widths.Bottom));
+                pts[1] = new PointF(inner.Left, inner.Top);
+                pts[2] = new PointF(inner.Left, inner.Bottom);
                 pts[3] = new PointF(bounds.Left, bounds.Bottom);
                 g.DrawPolygon(g.GetSolidBrush(item.LeftColor), pts);
             }
             else
             {
-                var pen = CreateBorderPen(g, item.LeftStyle, item.LeftColor, widths.Left);
-                g.DrawLine(pen, bounds.Left + widths.Left / 2, Math.Ceiling(bounds.Top), bounds.Left + widths.Left / 2, Math.Floor(bounds.Bottom));
+                DrawDashedSide(g, item.Bounds with { Width = (float)widths.Left }, isHorizontal: false, item.LeftColor, item.LeftStyle, widths.Left);
             }
         }
 
@@ -389,22 +405,21 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         {
             if (item.BottomStyle == "double")
             {
-                DrawDoubleBorderSide(g, item, Border.Bottom);
+                DrawDoubleBorderSide(g, item, bounds, Border.Bottom);
             }
             else if (UsesMitredTrapezoid(item.BottomStyle))
             {
                 var pts = new PointF[4];
-                pts[0] = new PointF((float)(bounds.Left + widths.Left), (float)(bounds.Bottom - widths.Bottom));
-                pts[1] = new PointF((float)(bounds.Right - widths.Right), (float)(bounds.Bottom - widths.Bottom));
+                pts[0] = new PointF(inner.Left, inner.Bottom);
+                pts[1] = new PointF(inner.Right, inner.Bottom);
                 pts[2] = new PointF(bounds.Right, bounds.Bottom);
                 pts[3] = new PointF(bounds.Left, bounds.Bottom);
                 g.DrawPolygon(g.GetSolidBrush(item.BottomColor), pts);
             }
             else
             {
-                var pen = CreateBorderPen(g, item.BottomStyle, item.BottomColor, widths.Bottom);
-                g.DrawLine(pen, Math.Ceiling(bounds.Left), bounds.Bottom - widths.Bottom / 2,
-                    bounds.Right - 1, bounds.Bottom - widths.Bottom / 2);
+                var side = item.Bounds with { Y = (float)(item.Bounds.Bottom - widths.Bottom), Height = (float)widths.Bottom };
+                DrawDashedSide(g, side, isHorizontal: true, item.BottomColor, item.BottomStyle, widths.Bottom);
             }
         }
 
@@ -413,22 +428,21 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         {
             if (item.RightStyle == "double")
             {
-                DrawDoubleBorderSide(g, item, Border.Right);
+                DrawDoubleBorderSide(g, item, bounds, Border.Right);
             }
             else if (UsesMitredTrapezoid(item.RightStyle))
             {
                 var pts = new PointF[4];
-                pts[0] = new PointF((float)(bounds.Right - widths.Right), (float)(bounds.Top + widths.Top));
+                pts[0] = new PointF(inner.Right, inner.Top);
                 pts[1] = new PointF(bounds.Right, bounds.Top);
                 pts[2] = new PointF(bounds.Right, bounds.Bottom);
-                pts[3] = new PointF((float)(bounds.Right - widths.Right), (float)(bounds.Bottom - widths.Bottom));
+                pts[3] = new PointF(inner.Right, inner.Bottom);
                 g.DrawPolygon(g.GetSolidBrush(item.RightColor), pts);
             }
             else
             {
-                var pen = CreateBorderPen(g, item.RightStyle, item.RightColor, widths.Right);
-                g.DrawLine(pen, bounds.Right - widths.Right / 2, Math.Ceiling(bounds.Top),
-                    bounds.Right - widths.Right / 2, Math.Floor(bounds.Bottom));
+                var side = item.Bounds with { X = (float)(item.Bounds.Right - widths.Right), Width = (float)widths.Right };
+                DrawDashedSide(g, side, isHorizontal: false, item.RightColor, item.RightStyle, widths.Right);
             }
         }
     }
@@ -438,9 +452,8 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
     /// This prevents visible anti-aliased seams along the diagonal edge where the
     /// two border trapezoids meet, which would otherwise let the background bleed through.
     /// </summary>
-    private static void FillBorderCorners(BGraphics g, DrawBorderItem item)
+    private static void FillBorderCorners(BGraphics g, DrawBorderItem item, RectangleF bounds, RectangleF inner)
     {
-        var bounds = item.Bounds;
         var widths = item.Widths;
 
         // Only fill opaque corners. Semi-transparent borders (alpha < 255)
@@ -459,23 +472,22 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
 
         // Top-left corner: top is drawn before left.
         if (hasTop && hasLeft)
-            g.DrawRectangle(g.GetSolidBrush(item.TopColor),
-                bounds.Left, bounds.Top, widths.Left, widths.Top);
+            FillCorner(item.TopColor, bounds.Left, bounds.Top, inner.Left, inner.Top);
 
         // Top-right corner: top is drawn before right.
         if (hasTop && hasRight)
-            g.DrawRectangle(g.GetSolidBrush(item.TopColor),
-                bounds.Right - widths.Right, bounds.Top, widths.Right, widths.Top);
+            FillCorner(item.TopColor, inner.Right, bounds.Top, bounds.Right, inner.Top);
 
         // Bottom-left corner: left is drawn before bottom.
         if (hasBottom && hasLeft)
-            g.DrawRectangle(g.GetSolidBrush(item.LeftColor),
-                bounds.Left, bounds.Bottom - widths.Bottom, widths.Left, widths.Bottom);
+            FillCorner(item.LeftColor, bounds.Left, inner.Bottom, inner.Left, bounds.Bottom);
 
         // Bottom-right corner: bottom is drawn before right.
         if (hasBottom && hasRight)
-            g.DrawRectangle(g.GetSolidBrush(item.BottomColor),
-                bounds.Right - widths.Right, bounds.Bottom - widths.Bottom, widths.Right, widths.Bottom);
+            FillCorner(item.BottomColor, inner.Right, inner.Bottom, bounds.Right, bounds.Bottom);
+
+        void FillCorner(BColor color, float left, float top, float right, float bottom) =>
+            g.DrawRectangle(g.GetSolidBrush(color), left, top, right - left, bottom - top);
     }
 
     /// <summary>
@@ -500,8 +512,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
     /// stroke has no mitre — it butts square into its neighbour, so whichever side is drawn last
     /// owns the whole corner. That is only invisible while the two sides share a colour, which is
     /// exactly what the 3D styles do not do: a `groove` puts a darkened top against a lit right.
-    /// They stroke solid (<see cref="CreateBorderPen"/> gives them <c>DashStyle.Solid</c>), so the
-    /// trapezoid draws the same band and mitres it properly. `dashed`, `dotted` and `double` keep
+    /// The trapezoid draws the same band and mitres it properly. `dashed`, `dotted` and `double` keep
     /// their own paths, which are about the pattern along the side rather than its ends.
     /// </summary>
     private static bool UsesMitredTrapezoid(string? style) =>
@@ -511,16 +522,8 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         || string.Equals(style, "groove", StringComparison.OrdinalIgnoreCase)
         || string.Equals(style, "ridge", StringComparison.OrdinalIgnoreCase);
 
-    private static void DrawDoubleBorderSide(BGraphics g, DrawBorderItem item, Border side)
+    private static void DrawDoubleBorderSide(BGraphics g, DrawBorderItem item, RectangleF bounds, Border side)
     {
-        // Snap border bounds to integer pixel coordinates so that fractional
-        // layout positions do not cause sub-pixel coverage that adds an extra
-        // pixel to each stripe (e.g. 9+8+9=26px instead of 8+9+8=25px).
-        var bounds = new RectangleF(
-            (float)Math.Round(item.Bounds.X),
-            (float)Math.Round(item.Bounds.Y),
-            (float)Math.Round(item.Bounds.Right) - (float)Math.Round(item.Bounds.X),
-            (float)Math.Round(item.Bounds.Bottom) - (float)Math.Round(item.Bounds.Y));
         var widths = item.Widths;
         float topLine = DoubleLine(widths.Top);
         float rightLine = DoubleLine(widths.Right);
@@ -651,11 +654,12 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         if (item.ImageHandle is not BImage image)
             return;
 
-        if (item.SourceRect != RectangleF.Empty)
-            g.DrawImage(image, item.DestRect, item.SourceRect);
-        else
-            g.DrawImage(image, item.DestRect);
+        var part = item.SourceRect == RectangleF.Empty ? new RectangleF(0, 0, (float)image.Width, (float)image.Height) : item.SourceRect;
+        (image, part) = ISizedPicture.ForSize(image, part, item.DestRect.Size, ScaleOf(g));
+        g.DrawImage(image, item.DestRect, part);
     }
+
+    private static SizeF ScaleOf(BGraphics g) => g is IPixelSurface surface ? surface.PixelsPerUnit : new SizeF(1f, 1f);
 
     private static void RenderDrawTiledImage(BGraphics g, DrawTiledImageItem item)
     {
@@ -670,9 +674,9 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         // the visual tile dimensions differ from the source image dimensions.
         float tileW = item.TileWidth > 0 ? item.TileWidth : srcRect.Width;
         float tileH = item.TileHeight > 0 ? item.TileHeight : srcRect.Height;
+        (image, srcRect) = ISizedPicture.ForSize(image, srcRect, new SizeF(tileW, tileH), ScaleOf(g));
 
         var fill = item.FillRect;
-        var positioningArea = item.PositioningArea == RectangleF.Empty ? fill : item.PositioningArea;
         var origin = item.TileOrigin;
 
         // Clip to the element's padding box
@@ -684,9 +688,6 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         {
             case "no-repeat":
                 DrawClippedImage(g, image, new RectangleF(origin.X, origin.Y, tileW, tileH), srcRect, clip);
-                break;
-            case "space":
-                DrawSpace(g, image, fill, clip, positioningArea, origin, srcRect, tileW, tileH);
                 break;
             case "repeat-x":
                 {
@@ -744,79 +745,6 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         }
 
         g.PopClip();
-    }
-
-    private static void DrawSpace(
-        BGraphics g,
-        BImage image,
-        RectangleF fill,
-        RectangleF clip,
-        RectangleF positioningArea,
-        PointF origin,
-        RectangleF srcRect,
-        float tileW,
-        float tileH)
-    {
-        var xPositions = GetSpacePositions(positioningArea.X, positioningArea.Width, tileW, origin.X, fill.X, fill.Right);
-        var yPositions = GetSpacePositions(positioningArea.Y, positioningArea.Height, tileH, origin.Y, fill.Y, fill.Bottom);
-
-        foreach (var y in yPositions)
-        {
-            foreach (var x in xPositions)
-                DrawClippedImage(g, image, new RectangleF(x, y, tileW, tileH), srcRect, clip);
-        }
-    }
-
-    private static List<float> GetSpacePositions(float start, float span, float tileSize, float fallbackPosition, float fillStart, float fillEnd)
-    {
-        var positions = new List<float>();
-        if (tileSize <= 0 || span <= 0)
-            return positions;
-
-        int count = (int)MathF.Floor(span / tileSize);
-        if (count >= 2)
-        {
-            float gap = (span - count * tileSize) / (count - 1);
-            float period = tileSize + gap;
-
-            // Core positions within the positioning area
-            for (int i = 0; i < count; i++)
-                positions.Add(start + i * period);
-
-            // CSS Backgrounds §3.4: If the background painting area is
-            // larger than the positioning area, extend the pattern to
-            // fill the painting area.
-            if (period > 0)
-            {
-                float firstPos = positions[0];
-                float p = firstPos - period;
-                var prefix = new List<float>();
-                while (p + tileSize > fillStart)
-                {
-                    prefix.Add(p);
-                    p -= period;
-                }
-                if (prefix.Count > 0)
-                {
-                    prefix.Reverse();
-                    prefix.AddRange(positions);
-                    positions = prefix;
-                }
-
-                float lastPos = positions[positions.Count - 1];
-                p = lastPos + period;
-                while (p < fillEnd)
-                {
-                    positions.Add(p);
-                    p += period;
-                }
-            }
-
-            return positions;
-        }
-
-        positions.Add(fallbackPosition);
-        return positions;
     }
 
     private static void DrawClippedImage(
@@ -1142,126 +1070,20 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
         g.DrawLine(pen, item.Start.X, item.Start.Y, item.End.X, item.End.Y);
     }
 
-    private static void RenderSvgRect(BGraphics g, DrawSvgRectItem item)
+    private static void DrawDashedSide(BGraphics g, RectangleF side, bool isHorizontal, BColor color, string style, double width)
     {
-        double x = item.Bounds.X + item.X;
-        double y = item.Bounds.Y + item.Y;
-        if (!item.Fill.IsEmpty && item.Fill.A > 0)
-            g.DrawRectangle(g.GetSolidBrush(item.Fill), x, y, item.Width, item.Height);
-        if (!item.Stroke.IsEmpty && item.Stroke.A > 0 && item.StrokeWidth > 0)
+        bool isDotted = style == "dotted", isRound = DashedSide.HasRoundDots(width, isDotted);
+        foreach (var part in DashedSide.PartsOf(side, isHorizontal, width, isDotted))
         {
-            var pen = g.GetPen(item.Stroke);
-            pen.Width = item.StrokeWidth;
-            g.DrawRectangle(pen, x, y, item.Width, item.Height);
+            var radii = isRound ? part.Size / 2f : default;
+            var middle = new RectangleF(part.X + (part.Width / 2f), part.Y + (part.Height / 2f), 0f, 0f);
+            if (g is IRoundBorderSurface { CanFillRings: true } surface)
+                surface.FillRing(new RoundBox(part, radii, radii, radii, radii), new RoundBox(middle), new RoundBorder(part, middle, color, color, color, color));
+            else if (isRound)
+                g.DrawPolygon(g.GetSolidBrush(color), CreateEllipsePoints(middle.X, middle.Y, radii.Width, radii.Height));
+            else
+                g.DrawRectangle(g.GetSolidBrush(color), part.X, part.Y, part.Width, part.Height);
         }
-    }
-
-    private static void RenderSvgEllipse(BGraphics g, DrawSvgEllipseItem item)
-    {
-        if (item.Rx <= 0 || item.Ry <= 0)
-            return;
-
-        var points = CreateEllipsePoints(
-            item.Bounds.X + item.Cx,
-            item.Bounds.Y + item.Cy,
-            item.Rx,
-            item.Ry);
-
-        if (!item.Fill.IsEmpty && item.Fill.A > 0)
-            g.DrawPolygon(g.GetSolidBrush(item.Fill), points);
-
-        if (!item.Stroke.IsEmpty && item.Stroke.A > 0 && item.StrokeWidth > 0)
-        {
-            var pen = g.GetPen(item.Stroke);
-            pen.Width = item.StrokeWidth;
-
-            for (int i = 1; i < points.Length; i++)
-                g.DrawLine(pen, points[i - 1].X, points[i - 1].Y, points[i].X, points[i].Y);
-
-            g.DrawLine(pen, points[^1].X, points[^1].Y, points[0].X, points[0].Y);
-        }
-    }
-
-    private static void RenderSvgText(BGraphics g, DrawSvgTextItem item)
-    {
-        if (string.IsNullOrEmpty(item.Text))
-            return;
-        if (item.FontHandle is BFont font)
-        {
-            var origin = new PointF(item.Bounds.X + item.X, item.Bounds.Y + item.Y);
-            var size = new SizeF(item.Bounds.Width, item.Bounds.Height);
-            g.DrawString(item.Text, font, item.Fill, origin, size, false);
-        }
-    }
-
-    private static void RenderSvgLine(BGraphics g, DrawSvgLineItem item)
-    {
-        if (!item.Stroke.IsEmpty && item.Stroke.A > 0 && item.StrokeWidth > 0)
-        {
-            var pen = g.GetPen(item.Stroke);
-            pen.Width = item.StrokeWidth;
-            g.DrawLine(pen,
-                item.Bounds.X + item.X1, item.Bounds.Y + item.Y1,
-                item.Bounds.X + item.X2, item.Bounds.Y + item.Y2);
-        }
-    }
-
-    private static void RenderSvgPolygon(BGraphics g, DrawSvgPolygonItem item)
-    {
-        if (item.Points.Count < 2)
-            return;
-
-        var points = ToAbsolutePoints(item.Bounds, item.Points);
-        if (!item.Fill.IsEmpty && item.Fill.A > 0)
-            g.DrawPolygon(g.GetSolidBrush(item.Fill), points);
-
-        if (!item.Stroke.IsEmpty && item.Stroke.A > 0 && item.StrokeWidth > 0)
-        {
-            var pen = g.GetPen(item.Stroke);
-            pen.Width = item.StrokeWidth;
-            for (var i = 1; i < points.Length; i++)
-                g.DrawLine(pen, points[i - 1].X, points[i - 1].Y, points[i].X, points[i].Y);
-            g.DrawLine(pen, points[^1].X, points[^1].Y, points[0].X, points[0].Y);
-        }
-    }
-
-    private static void RenderSvgPolyline(BGraphics g, DrawSvgPolylineItem item)
-    {
-        if (item.Points.Count < 2)
-            return;
-
-        var points = ToAbsolutePoints(item.Bounds, item.Points);
-        if (!item.Fill.IsEmpty && item.Fill.A > 0)
-            g.DrawPolygon(g.GetSolidBrush(item.Fill), points);
-
-        if (!item.Stroke.IsEmpty && item.Stroke.A > 0 && item.StrokeWidth > 0)
-        {
-            var pen = g.GetPen(item.Stroke);
-            pen.Width = item.StrokeWidth;
-            for (var i = 1; i < points.Length; i++)
-                g.DrawLine(pen, points[i - 1].X, points[i - 1].Y, points[i].X, points[i].Y);
-        }
-    }
-
-    private static PointF[] ToAbsolutePoints(RectangleF bounds, IReadOnlyList<PointF> points)
-    {
-        var absolute = new PointF[points.Count];
-        for (var i = 0; i < points.Count; i++)
-            absolute[i] = new PointF(bounds.X + points[i].X, bounds.Y + points[i].Y);
-        return absolute;
-    }
-
-    private static BPen CreateBorderPen(BGraphics g, string style, BColor color, double width)
-    {
-        var pen = g.GetPen(color);
-        pen.Width = width;
-        pen.DashStyle = style switch
-        {
-            "dotted" => DashStyle.Dot,
-            "dashed" => DashStyle.Dash,
-            _ => DashStyle.Solid,
-        };
-        return pen;
     }
 
     private static bool IsBorderStyleVisible(string style) => !string.IsNullOrEmpty(style) && style != "none" && style != "hidden";

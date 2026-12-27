@@ -9,8 +9,8 @@ using Broiler.HTML.Image;
 namespace Broiler.HTML.Tests;
 
 /// <summary>
-/// Which style sheets of a page apply: by the <c>media</c> of their <c>&lt;link&gt;</c> or <c>&lt;style&gt;</c>, and by the set that
-/// their <c>title</c> puts them in. The tests expect what Chromium 159 does with the same page.
+/// Which style sheets of a page apply: by the <c>type</c> and the <c>media</c> of their <c>&lt;link&gt;</c> or <c>&lt;style&gt;</c>,
+/// and by the set that their <c>title</c> puts them in. The tests expect what Chromium 159 does with the same page.
 /// </summary>
 /// <remarks>
 /// All sheets applied, those for print and the alternates included. The manual of Apache httpd 2.0 links one for print, and its
@@ -44,6 +44,11 @@ public sealed class ApplicableSheetsTests
                 data.Add("""<style media="(max-width: 100px)">p { font-size: 40px }</style>""", 16, place);
                 data.Add("""<link rel="alternate stylesheet" title="Other" href="p.css">""", 16, place);
                 data.Add("""<style>@media print { p { font-size: 40px } }</style>""", 16, place);
+                data.Add("""<style type="text/less">p { font-size: 40px }</style>""", 16, place);
+                data.Add("""<style type="text/css">p { font-size: 40px }</style>""", 40, place);
+                data.Add("""<style type="">p { font-size: 40px }</style>""", 40, place);
+                data.Add("""<link rel="stylesheet" type="text/less" href="p.css">""", 16, place);
+                data.Add("""<link rel="stylesheet" type="text/css; charset=utf-8" href="p.css">""", 40, place);
             }
 
             return data;
@@ -57,6 +62,52 @@ public sealed class ApplicableSheetsTests
         using var container = Lay(sheet, place);
 
         Assert.Equal(fontSize, container.GetElementRectangle("p")!.Value.Width, 0.5);
+    }
+
+    /// <summary>A link may have parameters after its type, and white space around it. The type of a style is compared as it stands.</summary>
+    [Theory]
+    [InlineData("text/css", "ab")]
+    [InlineData("Text/CSS", "ab")]
+    [InlineData("", "ab")]
+    [InlineData(" ", "a")]
+    [InlineData(" text/css", "a")]
+    [InlineData("\ttext/css\n", "a")]
+    [InlineData("text/css;", "a")]
+    [InlineData("text/css; charset=utf-8", "a")]
+    [InlineData(" TEXT/CSS ;charset=utf-8", "a")]
+    [InlineData("; charset=utf-8", "a")]
+    [InlineData("css", "")]
+    [InlineData("text", "")]
+    [InlineData("text/*", "")]
+    [InlineData("text/plain", "")]
+    [InlineData("text/x-scss", "")]
+    [InlineData("text/css2", "")]
+    [InlineData("text/css, text/less", "")]
+    [InlineData("\u00A0text/css", "")]
+    public void A_Sheet_Of_Another_Type_Does_Not_Apply(string type, string applied)
+    {
+        Assert.Equal(applied, Applied($"""<link rel="stylesheet" type="{type}" href="a.css"><style type="{type}">#b {Wide}</style>"""));
+    }
+
+    /// <summary>Unlike one that is for other media. The host does not hear of it.</summary>
+    [Theory]
+    [InlineData(Place.Window)]
+    [InlineData(Place.Frame)]
+    [InlineData(Place.FrameInTree)]
+    public void A_Sheet_Of_Another_Type_Is_Not_Loaded(Place place)
+    {
+        var loaded = new List<string>();
+
+        using var container = Lay(
+            """
+            <link rel="stylesheet" type="text/less" href="a.css"><link rel="stylesheet" type="text/css; charset=utf-8" href="b.css">
+            <link rel="alternate stylesheet" title="Other" type="text/less" href="c.css"><link rel="stylesheet" type="text/css" media="print" href="d.css">
+            """,
+            place,
+            onLoad: loaded.Add);
+
+        Assert.Equal(["b.css", "d.css"], loaded);
+        Assert.Equal("b", Applied(container));
     }
 
     [Theory]
@@ -202,9 +253,12 @@ public sealed class ApplicableSheetsTests
     /// and takes the other place that the last of the sheets has for it.
     /// </summary>
     [Theory]
-    [InlineData("print", 40)]
-    [InlineData("screen", 5)]
-    public void Position_Try_Rules_Go_With_Their_Sheet(string media, float left)
+    [InlineData("""media="print" """, 40)]
+    [InlineData("""media="screen" """, 5)]
+    [InlineData("""type="text/less" """, 40)]
+    [InlineData("""type="text/css; charset=utf-8" """, 40)]
+    [InlineData("""type="TEXT/CSS" """, 5)]
+    public void Position_Try_Rules_Go_With_Their_Sheet(string attributes, float left)
     {
         using var container = Container();
         container.PlacesAnchoredBoxes = true;
@@ -215,7 +269,7 @@ public sealed class ApplicableSheetsTests
             #box { position: absolute; left: anchor(--a right); top: 10px; width: 30px; height: 30px; position-try-fallbacks: --other }
             @position-try --other { left: auto; right: anchor(--a left) }
             </style>
-            <style media="{{media}}">@position-try --other { left: 5px }</style>
+            <style {{attributes}}>@position-try --other { left: 5px }</style>
             <body style="margin: 0"><div id="around"><div id="anchor"></div><div id="box"></div></div>
             """);
         container.PerformLayout();
@@ -241,16 +295,18 @@ public sealed class ApplicableSheetsTests
         Assert.Equal(applies ? "a" : "", Applied($"""<link {attributes} rel="stylesheet" href="a.css">"""));
     }
 
-    [Fact]
-    public void A_Script_Changes_The_Media_Of_A_Sheet()
+    [Theory]
+    [InlineData("media", "print", "all")]
+    [InlineData("type", "text/less", "text/css")]
+    public void A_Script_Changes_The_Media_Or_The_Type_Of_A_Sheet(string attribute, string value, string changed)
     {
-        var document = HtmlDocumentParser.ParseDocument(Page("""<link rel="stylesheet" media="print" href="a.css">""")).Document;
+        var document = HtmlDocumentParser.ParseDocument(Page($"""<link rel="stylesheet" {attribute}="{value}" href="a.css">""")).Document;
         using var container = Container();
         container.SetDocumentWithStyleSet(document, null, "about:blank");
         container.PerformLayout();
         Assert.Equal("", Applied(container));
 
-        document.Head!.ChildNodes.OfType<DomElement>().Single(static e => e.LocalName == "link").SetAttribute("media", "all");
+        document.Head!.ChildNodes.OfType<DomElement>().Single(static e => e.LocalName == "link").SetAttribute(attribute, changed);
         container.PerformLayout();
 
         Assert.Equal("a", Applied(container));
@@ -268,6 +324,9 @@ public sealed class ApplicableSheetsTests
     [InlineData($"""<style title="A">#a {Wide}</style><style title="B">#b {Wide}</style><link rel="stylesheet" title="B" href="c.css">""", "a")]
     [InlineData("""<link rel="stylesheet" title="A" media="print" href="a.css"><link rel="stylesheet" title="B" href="b.css"><link rel="stylesheet" title="A" href="c.css">""", "c")]
     [InlineData("""<link rel="stylesheet" title="A"><link rel="icon" title="A" href="a.png"><link rel="stylesheet" title="B" href="b.css">""", "b")]
+    [InlineData($"""<style title="A" type="text/plain">#a {Wide}</style><style title="B">#b {Wide}</style><link rel="stylesheet" title="A" href="c.css">""", "b")]
+    [InlineData("""<link rel="stylesheet" title="A" type="text/less" href="a.css"><link rel="stylesheet" title="B" href="b.css"><link rel="stylesheet" title="A" href="c.css">""", "b")]
+    [InlineData("""<link rel="stylesheet" title="A" type="text/css; charset=utf-8" href="a.css"><link rel="stylesheet" title="B" href="b.css">""", "a")]
     [InlineData("""<meta http-equiv="Default-Style" content="B"><link rel="stylesheet" title="A" href="a.css"><link rel="alternate stylesheet" title="B" href="b.css">""", "b")]
     [InlineData("""<link rel="stylesheet" title="A" href="a.css"><meta http-equiv="default-style" content="B"><link rel="stylesheet" title="B" href="b.css">""", "a")]
     [InlineData("""<meta http-equiv="default-style" content=""><link rel="stylesheet" title="A" href="a.css"><link rel="stylesheet" title="B" href="b.css">""", "a")]
@@ -301,6 +360,7 @@ public sealed class ApplicableSheetsTests
     [InlineData("""<link rel="stylesheet" title="A" href="a.css"><link rel="alternate stylesheet" title="B" href="b.css" disabled><link rel="alternate stylesheet" title="C" href="c.css" disabled>""", "a")]
     [InlineData("""<link rel="stylesheet" title="A" href="a.css" disabled><link rel="stylesheet" title="B" href="b.css"><link rel="stylesheet" href="c.css">""", "bc")]
     [InlineData("""<link rel="stylesheet" href="a.css"><link rel="alternate stylesheet" title="B" href="b.css" disabled><link rel="alternate stylesheet" title="C" href="c.css">""", "ac")]
+    [InlineData("""<link rel="stylesheet" title="A" type="text/less" href="a.css" disabled><link rel="alternate stylesheet" title="B" href="b.css">""", "")]
     public void A_Script_Switches_To_Another_Set(string sheets, string applied)
     {
         Assert.Equal(applied, Applied(sheets));
