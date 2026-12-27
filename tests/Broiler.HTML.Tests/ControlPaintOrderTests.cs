@@ -31,7 +31,7 @@ public sealed class ControlPaintOrderTests
         string after = "<div style=\"margin-top:-15px\">" + Letter("30x30", "#c33", "margin-left:10px") + "</div>";
 
         AssertShows($"<div style=\"height:20px\"><progress value=\".5\" style=\"{look}\"></progress></div>{after}", boxes);
-        AssertShows($"<div style=\"height:20px\"><meter value=\".5\" style=\"{look}\"></meter></div>{after}", boxes.Replace("#0a84ff", "#4caf50"));
+        AssertShows($"<div style=\"height:20px\"><meter value=\".5\" style=\"{look}\"></meter></div>{after}", boxes.Replace("#0a84ff", "#107c10"));
     }
 
     [Theory]

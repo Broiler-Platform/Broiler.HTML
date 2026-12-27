@@ -49,8 +49,10 @@ internal static class CssDefaults
         h5, h6, b,
         strong          { font-weight: bolder; }
         blockquote      { margin-left: 40px; margin-right: 40px }
-        i, cite, em,
+        i, cite, em, dfn,
         var, address    { font-style: italic }
+        abbr[title],
+        acronym[title]  { text-decoration: dotted underline }
         /* HTML §15.3.3 (Flow content) gives listing, plaintext and xmp pre's rendering:
            display: block, margin-block: 1em, font-family: monospace, white-space: pre.
            They join pre's display group above and p's margin group (margin-block written as
@@ -97,8 +99,8 @@ internal static class CssDefaults
         /* The margins Chromium and Firefox give the two. How they look is up to FieldToggle, unless the page draws them. */
         input[type=""radio""]    { margin: 3px 3px 0 5px; }
         input[type=""checkbox""] { margin: 3px 3px 3px 4px; }
-        input[type=""range""] { padding: 0; border: none; }
-        input[type=""color""] { width: 50px; height: 27px; box-sizing: border-box; }
+        input[type=""range""] { margin: 2px; padding: 0; border: none; }
+        input[type=""color""] { width: 50px; height: 27px; box-sizing: border-box; background-color: #efefef; }
         input[type=""submit""],
         input[type=""button""],
         input[type=""reset""] { padding: 1px 6px;
@@ -111,6 +113,11 @@ internal static class CssDefaults
         input[type=""submit""]:disabled,
         input[type=""button""]:disabled,
         input[type=""reset""]:disabled { color: rgba(16, 16, 16, 0.3); background-color: rgba(239, 239, 239, 0.3); }
+        /* These two are no fields to type into: a button with a text beside it (FieldContent), and a picture. */
+        input[type=""file""],
+        input[type=""image""],
+        input[type=""file""]:disabled,
+        input[type=""image""]:disabled { padding: 0; border: none; background-color: transparent; }
         /* HTML §15.3.10 (Form controls): textarea { white-space: pre-wrap }. Its text content
            is the control's value, so its line breaks and indentation must show. Known gap,
            tracked in docs/roadmap.md: the tree builder drops a line feed right after the

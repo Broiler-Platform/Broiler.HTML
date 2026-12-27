@@ -684,6 +684,19 @@ public static partial class HtmlGraphicsRenderListBuilder
         if (item.Width <= 0 || item.Color.A == 0)
             return;
 
+        if (item.DashStyle == DecorationWave.Style)
+        {
+            foreach (var (start, end) in DecorationWave.StrokesOf(item))
+                DrawLineFallback(list, new DrawLineItem { Bounds = item.Bounds, Start = start, End = end, Color = item.Color, Width = item.Width }, opacity);
+            return;
+        }
+
+        if (DecorationWave.SideOf(item) is { } side)
+        {
+            DrawDashedBorderSide(list, item.Start.Y == item.End.Y, side, item.Color, item.DashStyle, item.Width, opacity);
+            return;
+        }
+
         if (Math.Abs(item.Start.Y - item.End.Y) < 0.001f)
         {
             float left = Math.Min(item.Start.X, item.End.X);

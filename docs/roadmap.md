@@ -148,6 +148,14 @@ where the parser or layout cannot yet support the spec rule, or where legacy rul
   Compared with Chromium, resetting `text-transform` and `text-indent` moved no control
   further from it. The `line-height` of a `button` can go with them now that its content is centred.
   Broiler.Layout has no `letter-spacing`.
+- **Text of the html52 cases `phase5-text-fonts` and `phase5-text-inline-ruby`.** Broiler.Layout stands every text on a baseline
+  at 0.8 of its font's height. The one of Vazirmatn is at 0.66, so its text is 4px too low. There is no ruby layout, no
+  `letter-spacing` and no `text-wrap: balance` either. The references keep what is right, and the two cases fail until then.
+- **Parts of controls.** The button of an `input type=file` does not take the style of `::file-selector-button`, or the dark colours of
+  `color-scheme`. Fields for dates and times have no icon. Chromium draws a `progress` and a `meter` without a style of the page as a thin
+  bar with round ends, 10em and 5em long. Here they are 120px long and as high as their box.
+- **Small capitals of a font.** `font-variant: small-caps` always makes them of the capitals. Chromium takes those of the font (`smcp`) if it has
+  any, which are a bit larger and bolder.
 - **Checkboxes and radio buttons have a size.** Chromium's sheet gives them none. They are 13px
   there if nothing else says how large they are, and a grid or a flex container stretches them
   (WPT `css-grid/stretch-grid-item-checkbox-input`,

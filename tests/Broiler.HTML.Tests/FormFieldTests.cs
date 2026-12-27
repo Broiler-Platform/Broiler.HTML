@@ -486,10 +486,10 @@ public sealed class FormFieldTests
     }
 
     [Theory]
-    [InlineData("<input ID type=\"checkbox\">", 13, 13, 3)]
+    [InlineData("<input ID type=\"checkbox\">", 13, 13, 0)]
     [InlineData("<input ID type=\"radio\">", 13, 13, 0)]
-    [InlineData("<input ID type=\"range\">", 0, 0, 0)]
-    [InlineData("<input ID type=\"color\">", 50, 27, 0)]
+    [InlineData("<input ID type=\"range\">", 129, 16, 0)]
+    [InlineData("<input ID type=\"color\">", 50, 27, -6)]
     public void One_Without_A_Line_Has_A_Size_Of_Its_Own(string field, int width, int height, int below)
     {
         using var page = PageOf(field, string.Empty, "<p>FIELD<b id=\"b\" style=\"display: inline-block; width: 9px; height: 9px\"></b></p>");

@@ -173,6 +173,7 @@ internal sealed class LayoutTreeBuilder
             // as the block-level box it has become.
             LooseText.Join(root);
             Broiler.Layout.Engine.FlexGridItemBlockification.Generate(root);
+            SmallCapitals.Split(root);
 
             CorrectImgBoxes(root, baseUrl);
             CorrectObjectBoxes(root);
@@ -1772,7 +1773,7 @@ internal sealed class LayoutTreeBuilder
             // the track ends up with, where the constant left a 300px track with a 120px bar.
             var fillExtent = FormatPercent(ratio * 100);
             var fill = ControlPart.AddTo(box, baseUrl, isPlaced);
-            fill.BackgroundColor = isMeter ? "#4caf50" : "#0a84ff";
+            fill.BackgroundColor = isMeter ? ColorOfMeter(box.SourceElement) : "#0a84ff";
             if (vertical)
             {
                 fill.Left = "0";
@@ -1792,6 +1793,29 @@ internal sealed class LayoutTreeBuilder
 
         foreach (var child in box.Boxes)
             CorrectProgressBoxes(child, baseUrl);
+    }
+
+    /// <summary>
+    /// The colour of the bar of a <c>meter</c>, by how good its value is (HTML §4.10.14): green in the region with the optimum,
+    /// yellow in one beside it, and red in the one at the other end. The colours are Chromium's.
+    /// </summary>
+    private static string ColorOfMeter(Broiler.Dom.DomElement? meter)
+    {
+        const string Good = "#107c10", Fair = "#ffb900", Poor = "#d83b01";
+        if (meter is null)
+            return Good;
+
+        double min = Read("min", 0), max = Math.Max(Read("max", 1), min);
+        double low = Math.Clamp(Read("low", min), min, max), high = Math.Clamp(Read("high", max), low, max);
+        double optimum = Math.Clamp(Read("optimum", (min + max) / 2), min, max), value = Math.Clamp(Read("value", min), min, max);
+
+        if (optimum < low)
+            return value <= low ? Good : value <= high ? Fair : Poor;
+        if (optimum > high)
+            return value >= high ? Good : value >= low ? Fair : Poor;
+        return value >= low && value <= high ? Good : Fair;
+
+        double Read(string attribute, double fallback) => Broiler.Dom.Html.HtmlElementQueries.ReadNumericAttribute(meter, attribute, fallback);
     }
 
     /// <summary>Whether the page gives a box a <c>position</c> other than <c>static</c>.</summary>

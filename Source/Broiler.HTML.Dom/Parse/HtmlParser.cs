@@ -164,9 +164,14 @@ internal static class HtmlParser
 
         var isSingle = HtmlSerializer.VoidElements.Contains(element.LocalName);
         var tag = new HtmlTag(element.LocalName, isSingle, attrs);
-        var box = ShowsSvgFile(tag, baseUrl) ? new CssBoxImage(parent, tag, baseUrl)
-            : HtmlFormQueries.IsCheckboxInput(element) || HtmlFormQueries.IsRadioInput(element) ? new Utils.ToggleBox(parent, tag, baseUrl)
-            : CssBoxHelper.CreateBox(tag, baseUrl, parent);
+        var inputType = element.LocalName.Equals("input", StringComparison.OrdinalIgnoreCase) ? HtmlFormQueries.GetInputType(element) : null;
+        var box = inputType switch
+        {
+            "image" => new CssBoxImage(parent, tag, baseUrl),
+            "checkbox" or "radio" => new Utils.ToggleBox(parent, tag, baseUrl),
+            "range" => new Utils.SliderBox(parent, tag, baseUrl),
+            _ => ShowsSvgFile(tag, baseUrl) ? new CssBoxImage(parent, tag, baseUrl) : CssBoxHelper.CreateBox(tag, baseUrl, parent),
+        };
         // Keep the link back to the canonical element so the shared Broiler.CSS.Dom
         // cascade can compute this box's style from the real DOM tree (Phase 5).
         box.SourceElement = element;

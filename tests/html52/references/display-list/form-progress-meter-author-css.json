@@ -82,7 +82,7 @@
     {
       "$type": "FillRect",
       "bounds": { "x": 121, "y": 9.21, "width": 76.7, "height": 14 },
-      "color": "#4CAF50"
+      "color": "#107C10"
     },
     {
       "$type": "Restore",
@@ -170,7 +170,7 @@
     {
       "$type": "FillRect",
       "bounds": { "x": 223, "y": 35.21, "width": 139.1, "height": 18 },
-      "color": "#4CAF50"
+      "color": "#107C10"
     },
     {
       "$type": "Restore",

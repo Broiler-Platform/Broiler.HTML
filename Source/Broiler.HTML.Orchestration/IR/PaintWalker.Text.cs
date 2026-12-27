@@ -217,20 +217,39 @@ internal static partial class PaintWalker
         }
 
         if ((decoration & TextDecorationLines.Overline) != 0)
-            EmitDecorationStroke(items, rect, MathF.Round(rect.Y), thickness, color, style.TextDecorationStyle, background);
+            EmitDecorationStroke(items, rect, MathF.Round(rect.Y), thickness, color, style.TextDecorationStyle, background, waveSide: -1);
 
         if ((decoration & TextDecorationLines.LineThrough) != 0)
-            EmitDecorationStroke(items, rect, MathF.Round(rect.Y + (rect.Height - thickness) / 2f), thickness, color, style.TextDecorationStyle, background);
+            EmitDecorationStroke(items, rect, MathF.Round(rect.Y + (rect.Height - thickness) / 2f), thickness, color, style.TextDecorationStyle, background, waveSide: 0);
     }
 
     /// <summary>
     /// A decoration stroke whose top edge is <paramref name="top"/>; <c>double</c> adds a second one a
-    /// stroke's width below it, and <c>wavy</c> is drawn straight. A <paramref name="background"/> that shows
-    /// through it does so without gaps, whatever the style.
+    /// stroke's width below it. Dots are at least 2px large, as smaller ones make a grey line. A
+    /// <paramref name="background"/> that shows through the stroke does so without gaps, whatever the style, and so without waves.
     /// </summary>
+    /// <param name="waveSide">Where a wave goes from there: 1 down, off the text, -1 up, and 0 to both sides.</param>
     private static void EmitDecorationStroke(
-        List<DisplayItem> items, RectangleF rect, float top, float thickness, BColor color, string? style, TextBackground? background)
+        List<DisplayItem> items, RectangleF rect, float top, float thickness, BColor color, string? style, TextBackground? background, int waveSide = 1)
     {
+        if (style == "wavy" && background is null)
+        {
+            float reach = DecorationWave.HeightOf(thickness) / 2f, middle = top + (thickness / 2f) + (waveSide * reach);
+            items.Add(new DrawLineItem
+            {
+                Bounds = new RectangleF(rect.X, middle - reach - thickness, rect.Width, 2f * (reach + thickness)),
+                Start = new PointF(rect.X, middle),
+                End = new PointF(rect.Right, middle),
+                Color = color,
+                Width = thickness,
+                DashStyle = DecorationWave.Style,
+            });
+            return;
+        }
+
+        if (style == "dotted")
+            thickness = MathF.Max(thickness, 2f);
+
         var dashStyle = style is "dotted" or "dashed" ? style : "solid";
         AddStroke(top);
         if (style == "double")
