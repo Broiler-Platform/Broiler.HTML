@@ -106,12 +106,12 @@ internal sealed class InlineFrame(CssBox element)
 
         foreach (var (line, place) in part.Rectangles.OrderBy(static line => line.Value.Top))
         {
-            double font = part.ActualFont.Height, top = place.Top + part.ActualBorderTopWidth, bottom = place.Bottom - part.ActualBorderBottomWidth;
+            double top = place.Top + part.ActualBorderTopWidth, bottom = place.Bottom - part.ActualBorderBottomWidth;
             var inlineBlocks = line.Rectangles.Where(entry => LayoutTreeBuilder.IsAtomicInlineLevel(entry.Key) && IsIn(entry.Key, part)).ToList();
             if (inlineBlocks.Exists(static entry => StandsTooHigh(entry.Key)))
                 (top, bottom) = (inlineBlocks.Min(static entry => entry.Value.Top), inlineBlocks.Max(static entry => entry.Value.Bottom));
             else if (IsOnBaseline(part) && line.Baseline + OffsetOf(part) is { } baseline)
-                (top, bottom) = (baseline - (font * 0.8) - part.ActualPaddingTop, baseline + (font * 0.2) + part.ActualPaddingBottom);
+                (top, bottom) = (baseline - part.ActualFont.Ascent - part.ActualPaddingTop, baseline - part.ActualFont.Ascent + part.ActualFont.Height + part.ActualPaddingBottom);
             yield return RectangleF.FromLTRB((float)(place.Left + part.ActualBorderLeftWidth), (float)top, (float)(place.Right - part.ActualBorderRightWidth), (float)bottom);
         }
     }

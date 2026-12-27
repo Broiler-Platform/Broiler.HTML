@@ -1,4 +1,5 @@
 using System.Drawing;
+using Broiler.Graphics.Adapters;
 using Broiler.Graphics.Color;
 using Broiler.Graphics.Rendering;
 using Broiler.Graphics.RenderList;
@@ -14,8 +15,7 @@ namespace Broiler.HTML.Tests;
 /// </summary>
 /// <remarks>
 /// The run carried only its top-left origin, and each backend hung the glyphs from it by its own
-/// metrics: the managed renderer 0.8em down, where layout's baseline is 0.8 of the font's 1.16em
-/// height down, 0.928em. Acid3's 100px score was drawn 13px above the line it was laid out on.
+/// metrics: the managed renderer 0.8em down, where layout's baseline is the font's ascent down. Acid3's 100px score was drawn 13px above the line it was laid out on.
 /// </remarks>
 public sealed class RenderListBaselineTests
 {
@@ -42,7 +42,7 @@ public sealed class RenderListBaselineTests
         double? baseline = run.Text.Baseline;
         Assert.NotNull(baseline);
         Assert.Equal(block.Bounds.Bottom - text.Origin.Y, baseline.Value, 1);
-        Assert.Equal(92.8, baseline.Value, 1);
+        Assert.Equal(Assert.IsAssignableFrom<BFont>(text.FontHandle).Ascent, baseline.Value, 1);
     }
 
     /// <summary>

@@ -139,7 +139,7 @@ public sealed class TextDecorationPaintTests
         Assert.Equal(expected, line.Width);
     }
 
-    /// <summary>It begins as far below the baseline as the page says, which is at 0.8 of the font's height.</summary>
+    /// <summary>It begins as far below the baseline as the page says, which is where the ascent of the font ends.</summary>
     [Theory]
     [InlineData("0", 0)]
     [InlineData("6px", 6)]
@@ -151,7 +151,7 @@ public sealed class TextDecorationPaintTests
         var line = Assert.Single(items.OfType<DrawLineItem>());
         var word = Word(items, "word");
 
-        Assert.Equal(word.Bounds.Top + (word.Bounds.Height * 0.8f) + expected, line.Start.Y - (line.Width / 2), 1f);
+        Assert.Equal(word.Bounds.Top + Assert.IsAssignableFrom<Broiler.Graphics.Adapters.BFont>(word.FontHandle).Ascent + expected, line.Start.Y - (line.Width / 2), 1.0);
     }
 
     /// <summary>An overline gets thicker away from the text, and the second line of two is one pixel from the first.</summary>

@@ -17,9 +17,10 @@ public sealed class RubyTests
 
         Assert.Equal(["an", "base", "x", "y"], page.Texts.Select(static text => text.Text).Order());
         DrawTextItem text = Text(page, "base"), annotation = Text(page, "an");
-        Assert.Equal(text.Bounds.Height / 2, annotation.Bounds.Height, 0.1f);
+        // Each font size has whole pixels of its own.
+        Assert.Equal(text.Bounds.Height / 2, annotation.Bounds.Height, 1.01f);
         Assert.Equal(Middle(text.Bounds).X, Middle(annotation.Bounds).X, 1f);
-        Assert.InRange(annotation.Bounds.Bottom, text.Bounds.Top - 1, text.Bounds.Top + 4);
+        Assert.Equal(17, Baseline(text) - Baseline(annotation), 1.01);
         Assert.Equal(Text(page, "x").Bounds.Top, text.Bounds.Top, 0.01f);
     }
 
@@ -49,6 +50,9 @@ public sealed class RubyTests
         RectangleF text = Text(page, "base").Bounds;
         Assert.Contains(page.InkIn(RectangleF.FromLTRB(text.Left, annotation.Top, text.Left + 5, annotation.Bottom)), static _ => true);
     }
+
+    private static double Baseline(DrawTextItem text) =>
+        text.Bounds.Top + ((Broiler.Graphics.Adapters.BFont)text.FontHandle!).Ascent;
 
     /// <summary>Dragging over the text selects the text, and over the annotation, that.</summary>
     [Theory]

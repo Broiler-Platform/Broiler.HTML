@@ -9,6 +9,8 @@ internal sealed class FontAdapter(string family, double size, FontStyle style, F
 {
     private readonly IFontCompatFactory _fontCompatFactory = fontCompatFactory ?? CompatProvider.FontCompatFactory;
     private double _height = -1;
+    private double _ascent;
+    private double _lineSpacing;
     private double _underlineOffset = -1;
     private double _whitespaceWidth = -1;
     private object? _typeface;
@@ -63,6 +65,24 @@ internal sealed class FontAdapter(string family, double size, FontStyle style, F
         }
     }
 
+    public override double Ascent
+    {
+        get
+        {
+            EnsureMetrics();
+            return _ascent;
+        }
+    }
+
+    public override double LineSpacing
+    {
+        get
+        {
+            EnsureMetrics();
+            return _lineSpacing;
+        }
+    }
+
     public override double UnderlineOffset
     {
         get
@@ -88,24 +108,24 @@ internal sealed class FontAdapter(string family, double size, FontStyle style, F
             return;
 
         var compatMetrics = _fontCompatFactory.GetMetrics(Font);
-        _height = compatMetrics.Height;
-        _underlineOffset = compatMetrics.UnderlineOffset;
+        double underline = compatMetrics.UnderlineOffset - compatMetrics.Ascent;
+        (_height, _ascent, _lineSpacing) = (compatMetrics.Height, compatMetrics.Ascent, compatMetrics.Height);
 
-        // A registered face (an @font-face web font) has its content area from its own ascent to
-        // its descent, as CSS 2 §10.8.1 gives every font, rather than the 1.16em every other font
-        // shares here. Layout hangs the glyphs from the top of that area, half the leading above
-        // it, so with the face's own extent they land where a browser draws them: Ahem's ascent and
-        // descent add up to one em, and in a 1.16em area its full-em "X" rose 2px above the 20px
-        // box it is meant to fill (Acid3's map::after). The underline keeps its share of the height.
-        if (Face is { } face && _height > 0)
+        // CSS 2 §10.8.1: the glyph area goes from the font's ascent to its descent. Browsers round both, and the gap
+        // between lines, to whole pixels, so that text stands on a whole pixel wherever its line does.
+        if (Typeface is TrueTypeFont program)
         {
-            TrueTypeFont program = face.Font;
-            double extent = (program.Ascender - program.Descender) * BFontStyle.PointsToPixels(size) / program.UnitsPerEm;
-            if (extent > 0)
+            BFontLineMetrics lines = program.GetLineMetrics(installedOnWindows: Face is null && OperatingSystem.IsWindows());
+            double scale = BFontStyle.PointsToPixels(size) / program.UnitsPerEm;
+            if (lines.Height > 0)
             {
-                _underlineOffset *= extent / _height;
-                _height = extent;
+                _ascent = Math.Round(lines.Ascent * scale, MidpointRounding.AwayFromZero);
+                _height = _ascent + Math.Round(lines.Descent * scale, MidpointRounding.AwayFromZero);
+                _lineSpacing = _height + Math.Round(lines.LineGap * scale, MidpointRounding.AwayFromZero);
             }
         }
+
+        // The underline is as far below the baseline in every font.
+        _underlineOffset = _ascent + underline;
     }
 }

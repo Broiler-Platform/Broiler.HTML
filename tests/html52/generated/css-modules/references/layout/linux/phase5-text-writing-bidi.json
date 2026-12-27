@@ -191,39 +191,39 @@
                   "createsStackingContext": false,
                   "lines": [
                     {
-                      "x": 169.44,
+                      "x": 170,
                       "y": 19.58,
-                      "width": 18.56,
+                      "width": 17,
                       "height": 88.42,
                       "baseline": 0,
                       "inlines": [
                         {
-                          "x": 169.44,
+                          "x": 170,
                           "y": 56.48,
-                          "width": 18.56,
+                          "width": 17,
                           "height": 51.52,
                           "text": "lacitreV"
                         },
                         {
-                          "x": 169.44,
+                          "x": 170,
                           "y": 19.58,
-                          "width": 18.56,
+                          "width": 17,
                           "height": 32.9,
                           "text": "CBA"
                         }
                       ]
                     },
                     {
-                      "x": 149.44,
+                      "x": 150,
                       "y": 85.41,
-                      "width": 18.56,
+                      "width": 17,
                       "height": 22.59,
                       "baseline": 0,
                       "inlines": [
                         {
-                          "x": 149.44,
+                          "x": 150,
                           "y": 85.41,
-                          "width": 18.56,
+                          "width": 17,
                           "height": 22.59,
                           "text": "אבג"
                         }
@@ -271,23 +271,23 @@
                       "lines": [
                         {
                           "x": 22,
-                          "y": 126,
+                          "y": 127,
                           "width": 76.88,
-                          "height": 18.56,
+                          "height": 17,
                           "baseline": 0,
                           "inlines": [
                             {
                               "x": 22,
-                              "y": 126,
+                              "y": 127,
                               "width": 48.89,
-                              "height": 18.56,
+                              "height": 17,
                               "text": "English"
                             },
                             {
                               "x": 74.89,
-                              "y": 126,
+                              "y": 127,
                               "width": 23.99,
-                              "height": 18.56,
+                              "height": 17,
                               "text": "line"
                             }
                           ]
@@ -349,30 +349,30 @@
                       "lines": [
                         {
                           "x": 197.12,
-                          "y": 146,
+                          "y": 147,
                           "width": 104.88,
-                          "height": 18.56,
+                          "height": 17,
                           "baseline": 0,
                           "inlines": [
                             {
                               "x": 269.11,
-                              "y": 146,
+                              "y": 147,
                               "width": 32.89,
-                              "height": 18.56,
+                              "height": 17,
                               "text": "שלום"
                             },
                             {
                               "x": 197.12,
-                              "y": 146,
+                              "y": 147,
                               "width": 39.99,
-                              "height": 18.56,
+                              "height": 17,
                               "text": "mixed"
                             },
                             {
                               "x": 241.11,
-                              "y": 146,
+                              "y": 147,
                               "width": 24,
-                              "height": 18.56,
+                              "height": 17,
                               "text": "123"
                             }
                           ]
@@ -434,23 +434,23 @@
                       "lines": [
                         {
                           "x": 22,
-                          "y": 166,
+                          "y": 167,
                           "width": 75.97,
-                          "height": 18.56,
+                          "height": 17,
                           "baseline": 0,
                           "inlines": [
                             {
                               "x": 22,
-                              "y": 166,
+                              "y": 167,
                               "width": 47.98,
-                              "height": 18.56,
+                              "height": 17,
                               "text": "Neutral"
                             },
                             {
                               "x": 73.98,
-                              "y": 166,
+                              "y": 167,
                               "width": 23.99,
-                              "height": 18.56,
+                              "height": 17,
                               "text": "line"
                             }
                           ]
@@ -486,32 +486,32 @@
                   "createsStackingContext": false,
                   "lines": [
                     {
-                      "x": 18,
+                      "x": 19,
                       "y": 164.67,
-                      "width": 18.56,
+                      "width": 17,
                       "height": 61.33,
                       "baseline": 0,
                       "inlines": [
                         {
-                          "x": 18,
+                          "x": 19,
                           "y": 164.67,
-                          "width": 18.56,
+                          "width": 17,
                           "height": 61.33,
                           "text": "Sideways"
                         }
                       ]
                     },
                     {
-                      "x": 38,
+                      "x": 39,
                       "y": 202.01,
-                      "width": 18.56,
+                      "width": 17,
                       "height": 23.99,
                       "baseline": 0,
                       "inlines": [
                         {
-                          "x": 38,
+                          "x": 39,
                           "y": 202.01,
-                          "width": 18.56,
+                          "width": 17,
                           "height": 23.99,
                           "text": "text"
                         }

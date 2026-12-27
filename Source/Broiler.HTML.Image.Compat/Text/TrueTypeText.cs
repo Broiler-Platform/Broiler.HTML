@@ -210,6 +210,7 @@ internal sealed class TrueTypeFontCompatFactory : IFontCompatFactory
 {
     private const double PtToCssPx = 96.0 / 72.0;
     private const double LineHeightRatio = 1.16;
+    private const double AscentRatio = 0.8;
     private const double UnderlineRatio = 0.85;
 
     public static TrueTypeFontCompatFactory Instance { get; } = new();
@@ -221,7 +222,7 @@ internal sealed class TrueTypeFontCompatFactory : IFontCompatFactory
     {
         double sizePt = font is TrueTypeScaledFont f ? f.Size : 0.0;
         double heightPx = sizePt * PtToCssPx * LineHeightRatio;
-        return new FontCompatMetrics(heightPx, heightPx * UnderlineRatio);
+        return new FontCompatMetrics(heightPx, heightPx * AscentRatio, heightPx * UnderlineRatio);
     }
 }
 
@@ -319,7 +320,7 @@ internal sealed class TrueTypeTextShaper : ITextShaper
         if (!string.IsNullOrEmpty(text) && TryGetFont(font, out var ttf, out float scale)
             && (glyphRotationDeg != 0f || !IsRunBelowOrAboveTheClip(canvas, ttf, scale, point)))
         {
-            DrawGlyphs(canvas, ttf, scale, LayoutBaseline(font), text, new BColor(color.R, color.G, color.B, color.A), point, font.FontFeatures, glyphRotationDeg);
+            DrawGlyphs(canvas, ttf, scale, (float)font.Ascent, (float)font.Height, text, new BColor(color.R, color.G, color.B, color.A), point, font.FontFeatures, glyphRotationDeg);
         }
 
         // Returning true reports the text as handled (glyphs drawn, or
@@ -364,28 +365,21 @@ internal sealed class TrueTypeTextShaper : ITextShaper
         return canvas.IsRowBandCulled(point.Y - em, point.Y + (em * 2f));
     }
 
-    /// <summary>
-    /// How far below the run's top layout put its baseline: 0.8 of the font's height, as
-    /// Broiler.Layout aligns a line (its TypicalAscentRatio applied to <see cref="FontAdapter.Height"/>).
-    /// </summary>
-    /// <remarks>
-    /// Images, inline blocks and underlines stand on that line. The glyphs hung from the face's own
-    /// ascender instead, which for an installed font (1.16em tall here) is above it: Arial's 0.905em
-    /// against layout's 0.928em put Acid3's 100px heading 2px high. HtmlGraphicsRenderList states
-    /// the same baseline on every render-list run, so the window and this raster agree.
-    /// </remarks>
-    private static float LayoutBaseline(FontAdapter font) => (float)(font.Height * 0.8);
-
-    private static void DrawGlyphs(BCanvas canvas, TrueTypeFont ttf, float scale, float baseline, string text, BColor color, PointF point, string? features = null, float glyphRotationDeg = 0f)
+    /// <param name="baseline">
+    /// How far below the run's top the glyphs stand: the font's <see cref="FontAdapter.Ascent"/>, by which Broiler.Layout
+    /// aligns the line with its images, inline blocks and underlines. HtmlGraphicsRenderList states the same one on every
+    /// run, so the window and this raster agree.
+    /// </param>
+    /// <param name="height">The height of the font.</param>
+    private static void DrawGlyphs(BCanvas canvas, TrueTypeFont ttf, float scale, float baseline, float height, string text, BColor color, PointF point, string? features = null, float glyphRotationDeg = 0f)
     {
         float penX = point.X;
         float baselineY = point.Y + baseline;
 
         // A run on its side in a vertical line is turned as a whole, about the middle of the square
-        // that is as wide as the font is high (InlineFragment.GlyphRotationDeg). Its baseline is at
-        // 0.8 of that height (LayoutBaseline).
+        // that is as wide as the font is high (InlineFragment.GlyphRotationDeg).
         bool rotate = glyphRotationDeg != 0f;
-        float emHalf = baseline / 0.8f * 0.5f;
+        float emHalf = height * 0.5f;
         float pivotX = point.X + emHalf;
         float pivotY = point.Y + emHalf;
 

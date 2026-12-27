@@ -7,4 +7,4 @@ internal interface IFontCompatFactory
     FontCompatMetrics GetMetrics(object font);
 }
 
-internal readonly record struct FontCompatMetrics(double Height, double UnderlineOffset);
+internal readonly record struct FontCompatMetrics(double Height, double Ascent, double UnderlineOffset);

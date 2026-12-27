@@ -242,7 +242,7 @@ internal static partial class PaintWalker
                 : rect.Height * 0.85f;
 
             // Of an underline with a thickness of its own, half that is between it and the baseline.
-            float baseline = (float)(font?.Height ?? rect.Height) * BaselineInFont;
+            float baseline = (float)(font?.Ascent ?? rect.Height * 0.8);
             if (style.TextUnderlineOffset is { } fromBaseline)
                 offset = baseline + (float)fromBaseline;
             else if (style.TextDecorationThickness is not null)
@@ -257,9 +257,6 @@ internal static partial class PaintWalker
         if ((decoration & TextDecorationLines.LineThrough) != 0)
             EmitDecorationStroke(items, rect, MathF.Round(rect.Y + (rect.Height - thickness) / 2f), thickness, color, style.TextDecorationStyle, background, waveSide: 0);
     }
-
-    // How far down the baseline is in the height of a font, as Broiler.Layout has it.
-    private const float BaselineInFont = 0.8f;
 
     /// <summary>How thick the lines of a text are, in whole pixels: as the page says, or else as the font size has it.</summary>
     private static float DecorationThickness(ComputedStyle style, double sizePt) =>
