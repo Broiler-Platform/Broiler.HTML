@@ -129,10 +129,10 @@ internal static class CssDefaults
         ::placeholder    { color: rgb(117, 117, 117) }
         input::placeholder { white-space: pre }
         /* HTML §15.3.10 (Form controls) resets text properties of these, so they do not have those of the
-           page around them. word-spacing is the only one here yet, and the line-height of all but a button, see
+           page around them. Only word-spacing and letter-spacing are here yet, and the line-height of all but a button, see
            docs/roadmap.md for the others. */
         button, textarea,
-        input, select   { word-spacing: normal }
+        input, select   { word-spacing: normal; letter-spacing: normal }
         textarea,
         input, select   { line-height: normal }
         big             { font-size: 1.17em }
@@ -255,15 +255,21 @@ internal static class CssDefaults
            frameset's noframes (which LayoutTreeBuilder also hides). The HTML Standard tokenizes both
            as RAWTEXT (Broiler.Dom.Html does so from its tokenizer update on), so a visible box
            would paint their fallback markup as literal text. datalist, from the same list, is
-           a suggestion source, not content. basefont and rp from that list are left out on
-           purpose: Broiler.Dom.Html does not parse basefont as a void element, so it contains
-           its following siblings and hiding it would hide them too; and with no ruby layout
-           the rp parentheses are the only separator between an rt and its base text.
-           Broiler.CSS.Dom's CssUserAgentDefaults.DisplayValues leaves both out for the same
-           reasons; hide them in both sheets together (docs/roadmap.md). */
+           a suggestion source, not content. basefont from that list is left out on purpose:
+           Broiler.Dom.Html does not parse it as a void element, so it contains its following
+           siblings and hiding it would hide them too. Broiler.CSS.Dom's
+           CssUserAgentDefaults.DisplayValues leaves it out for the same reason; hide it in both
+           sheets together (docs/roadmap.md). */
         datalist,
         noembed,
-        noframes        { display: none }
+        noframes,
+        rp              { display: none }
+
+        /* HTML §15.3.4 (Phrasing content): an annotation is half as large as its base, and what its
+           text and lines inherit from the paragraph is not for it. */
+        ruby            { display: ruby; text-indent: 0 }
+        rt              { display: ruby-text; text-indent: 0 }
+        ruby > rt       { font-size: 50%; line-height: normal; text-align: start }
         pre             { font-size: 10pt; margin-top: 15px; }
         
         /*This is the background of the HtmlToolTip*/

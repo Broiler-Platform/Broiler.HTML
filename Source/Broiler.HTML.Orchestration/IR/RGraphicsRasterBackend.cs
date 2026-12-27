@@ -1073,6 +1073,15 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
             return;
         }
 
+        if (item.Width > 1f)
+        {
+            // This one, too, has straight ends.
+            g.DrawRectangle(g.GetSolidBrush(item.Color),
+                Math.Min(item.Start.X, item.End.X) - (dx == 0f ? item.Width / 2f : 0f), Math.Min(item.Start.Y, item.End.Y) - (dy == 0f ? item.Width / 2f : 0f),
+                dx == 0f ? item.Width : Math.Abs(dx), dy == 0f ? item.Width : Math.Abs(dy));
+            return;
+        }
+
         var pen = g.GetPen(item.Color);
         pen.Width = item.Width;
         pen.DashStyle = item.DashStyle switch

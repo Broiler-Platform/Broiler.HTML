@@ -21,7 +21,7 @@ internal static partial class PaintWalker
         ComputedStyle style, RectangleF rect, InlineFragment word, List<DisplayItem> items, BColor color, TextBackground? background)
     {
         var font = (ILayoutFont)word.FontHandle!;
-        float thickness = MathF.Max(1f, MathF.Round((float)(font.Size * 96.0 / 72.0) / 14f));
+        float thickness = DecorationThickness(style, font.Size);
         TextDecorationLines decoration = DecorationLines(style.TextDecoration);
         if ((decoration & TextDecorationLines.Underline) != 0)
             AddLine(MathF.Max((float)font.UnderlineOffset, (rect.Width + (float)(font.Size * 96.0 / 72.0)) / 2f));
@@ -37,7 +37,7 @@ internal static partial class PaintWalker
         {
             AddStroke(distance);
             if (style.TextDecorationStyle == "double")
-                AddStroke(distance + (2 * thickness));
+                AddStroke(distance + thickness + 1f);
         }
 
         void AddStroke(float distance)

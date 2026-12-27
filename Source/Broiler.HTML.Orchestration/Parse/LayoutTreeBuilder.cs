@@ -577,6 +577,7 @@ internal sealed class LayoutTreeBuilder
         {
             childBox.TextDecoration = box.TextDecoration;
             childBox.TextDecorationStyle = box.TextDecorationStyle;
+            childBox.TextDecorationThickness = box.TextDecorationThickness;
             childBox.TextDecorationColor = decorationColor;
         }
 

@@ -6,8 +6,9 @@ using Broiler.Layout.IR;
 namespace Broiler.HTML.Orchestration.IR;
 
 /// <summary>
-/// The line of a text with <c>text-decoration-style: wavy</c>. CSS leaves open how high and how long its waves are; these are about
-/// as large as those of Chromium.
+/// The line of a text with <c>text-decoration-style: wavy</c>. CSS leaves open how high and how long its waves are; from 2px on,
+/// these are those of Chromium. Where the page does not say how thick the line is, it is 1px in many a font size in which Chromium has
+/// one of 2px. Its waves are between those two.
 /// </summary>
 internal static class DecorationWave
 {
@@ -17,7 +18,7 @@ internal static class DecorationWave
     private const int StrokesInWave = 8;
 
     /// <summary>From the highest to the lowest point of the middle of a stroke.</summary>
-    public static float HeightOf(float thickness) => LengthOf(thickness) * 0.42f;
+    public static float HeightOf(float thickness) => thickness < 2f ? LengthOf(thickness) * 0.42f : 2f * thickness;
 
     /// <summary>The straight strokes that a wave is made of, one after another.</summary>
     public static IEnumerable<(PointF Start, PointF End)> StrokesOf(DrawLineItem line)
@@ -64,7 +65,7 @@ internal static class DecorationWave
             : null;
     }
 
-    private static float LengthOf(float thickness) => 5f + (4.25f * thickness);
+    private static float LengthOf(float thickness) => thickness < 2f ? 5f + (4.25f * thickness) : 3f + (4f * thickness);
 
     private static PointF[] PointsOf(DrawLineItem line)
     {

@@ -471,6 +471,22 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
         else if (offset > 0)
         {
             var font = (BFont)word.OwnerBox.ActualFont;
+            double spread = (word as CssRectWord)?.Spread ?? 0;
+            if (word.Vertical is null && (word.OwnerBox.ActualLetterSpacing != 0 || spread != 0))
+            {
+                // Letters that stand apart are as wide as they are by themselves, with the space after them.
+                double edge = 0;
+                foreach (var letter in SpacedLetters.LettersOf(word.OwnerBox.LayoutEnvironment, word.OwnerBox, word.Text, spread))
+                {
+                    if (offset < edge + (letter.Advance / 2))
+                        break;
+
+                    edge += letter.Advance;
+                    (selectionIndex, selectionOffset) = (letter.Start + letter.Length, edge);
+                }
+
+                return;
+            }
 
             // A word can have another width than its characters by themselves: the letters of Arabic are narrower when they
             // are joined, the spaces that `pre` keeps are a word that has the word spacing in its width, and a character
