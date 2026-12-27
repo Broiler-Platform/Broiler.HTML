@@ -1448,10 +1448,11 @@ internal sealed class LayoutTreeBuilder
                 // floated image; `width:100%` makes a positioned image as wide as the box it is positioned
                 // in, and not as the wrapper; and an `em` is one of the font around the image.
                 //
-                // Not so the item of a column flex container or a grid. These take the wrapper for their
-                // item, and size and place that. So an image with a definite width and an auto side margin
-                // still hands both to it there, and fills it.
-                bool isItem = box.Display is "flex" or "inline-flex" or "grid" or "inline-grid"
+                // Not so the item of a column flex container. That takes the wrapper for its item, and
+                // sizes and places it. So an image with a definite width and an auto side margin still
+                // hands both to it there, and fills it. A grid takes the wrapper for its item as well, but
+                // reads the width and the margins of the image in it (BlockLevelImageOf in CssLayoutEngine).
+                bool isItem = box.Display is "flex" or "inline-flex"
                     && childBox.Position is not (CssConstants.Absolute or CssConstants.Fixed);
                 bool hasAutoSideMargin = childBox.MarginLeft == CssConstants.Auto
                                       || childBox.MarginRight == CssConstants.Auto;

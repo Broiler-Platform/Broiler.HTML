@@ -29,6 +29,11 @@ internal sealed class GridItem
         (Column, Row) = (element.GridColumn, element.GridRow);
         (Justify, Align) = (GridAlignment.Of(element.JustifySelf, grid.JustifyItems), GridAlignment.Of(element.AlignSelf, grid.AlignItems));
 
+        // Margins that are auto take the room before any alignment does (CSS Box Alignment 3, 4.2). Those of a picture place it in the
+        // block around it, so that is as wide as the area.
+        if (Picture is { } inBlock && (inBlock.IsSpecifiedMarginLeftAuto || inBlock.IsSpecifiedMarginRightAuto))
+            Justify = GridAlignment.Read("stretch");
+
         (Width, Height) = (box.Width, box.Height);
         IsField = IsFormField(box);
         IsButton = IsField && box.HtmlTag!.Name.Equals("button", StringComparison.OrdinalIgnoreCase);
