@@ -152,7 +152,7 @@ internal sealed class LayoutTreeBuilder
                 engine,
                 GeneratesPseudoElements(styleSet, before: true),
                 GeneratesPseudoElements(styleSet, before: false));
-            _generatedContent.Complete(root, engine);
+            _generatedContent.Complete(root, engine, NoteCounterStyles(root, canonicalDocument, styleSet, viewport));
             GenerateNativeBackdrops(root, engine, baseUrl);
             CurrentColor.Resolve(root);
             if (engine is not null)
@@ -250,7 +250,7 @@ internal sealed class LayoutTreeBuilder
                 engine,
                 GeneratesPseudoElements(styleSet, before: true),
                 GeneratesPseudoElements(styleSet, before: false));
-            _generatedContent.Complete(nestedRoot, engine);
+            _generatedContent.Complete(nestedRoot, engine, NoteCounterStyles(nestedRoot, document, styleSet, viewport));
             if (engine is not null)
                 SvgPresentation.Prepare(nestedRoot, engine, authorEngine);
         }
@@ -258,6 +258,23 @@ internal sealed class LayoutTreeBuilder
         {
             (_authorEngine, _generatedContent) = (parentAuthorEngine, parentContent);
         }
+    }
+
+    /// <summary>Finds the <c>@counter-style</c> rules of a document, and gives them to layout, which makes the markers of its lists.</summary>
+    private static CounterStyles NoteCounterStyles(CssBox root, Broiler.Dom.DomDocument? document, HtmlStyleSet styleSet, System.Drawing.SizeF viewport)
+    {
+        var media = new CSS.Dom.CssEnvironment((int)viewport.Width, (int)viewport.Height);
+        var styles = CounterStyles.Of(styleSet.AuthorStyleSheet, rule => rule.Name.ToLowerInvariant() switch
+        {
+            "media" => CSS.Dom.CssStyleEngine.MatchesMediaQuery(rule.Prelude, media),
+            "supports" => CSS.Dom.CssStyleEngine.EvaluatesSupportsCondition(rule.Prelude),
+            "layer" => true,
+            _ => false,
+        });
+
+        if (document is not null && styles != CounterStyles.Predefined)
+            ((HtmlLayoutEnvironment)root.LayoutEnvironment).CounterStyles[document] = styles;
+        return styles;
     }
 
     /// <summary>
@@ -942,7 +959,7 @@ internal sealed class LayoutTreeBuilder
 
     /// <summary>
     /// Phase 2: Sets <see cref="CssBoxProperties.Kind"/>, list attributes
-    /// (<see cref="CssBoxProperties.ListStart"/>, <see cref="CssBoxProperties.ListReversed"/>),
+    /// (<see cref="CssBoxProperties.ListStart"/>, <see cref="CssBoxProperties.ListReversed"/>, <see cref="CssBoxProperties.ListValue"/>),
     /// and <see cref="CssBoxProperties.ImageSource"/> based on the HTML tag.
     /// This allows layout code to consume these properties instead of reading
     /// <see cref="HtmlTag"/> attributes directly.
@@ -980,6 +997,9 @@ internal sealed class LayoutTreeBuilder
             if (int.TryParse(tag.TryGetAttribute("start"), out int start))
                 box.ListStart = start;
         }
+
+        if (box.Kind == BoxKind.ListItem && int.TryParse(tag.TryGetAttribute("value"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int number))
+            box.ListValue = number;
 
         // Populate image source for <img> and <object> image elements
         if (box.Kind == BoxKind.ReplacedImage)

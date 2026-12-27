@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Text.RegularExpressions;
 using Broiler.CSS;
+using Broiler.Dom;
 using Broiler.Graphics.Adapters;
 using Broiler.HTML.Core;
+using Broiler.HTML.Core.Utils;
 using Broiler.Layout;
 using Broiler.Layout.Engine;
 
@@ -59,6 +61,8 @@ internal sealed partial class PictureLayoutEnvironment(IHtmlContainerInt contain
     public override Dictionary<object, double> RoomFor => page.RoomFor;
 
     public override BrokenPictures BrokenPictures => page.BrokenPictures;
+
+    public override Dictionary<DomDocument, CounterStyles> CounterStyles => page.CounterStyles;
 
     public override ILayoutImageLoader CreateImageLoader(Action<object?, RectangleF, bool> onComplete)
     {

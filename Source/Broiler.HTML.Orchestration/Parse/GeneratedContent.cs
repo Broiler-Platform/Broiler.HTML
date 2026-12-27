@@ -32,6 +32,7 @@ internal sealed class GeneratedContent
     private readonly Dictionary<string, List<Counter>> _counters = new(StringComparer.Ordinal);
 
     private CssStyleEngine? _engine;
+    private CounterStyles _styles = CounterStyles.Predefined;
     private int _quoteDepth;
 
     private sealed class Counter(CssBox? scope, int value)
@@ -53,13 +54,14 @@ internal sealed class GeneratedContent
 
     /// <summary>Gives the boxes their texts.</summary>
     /// <param name="root">The root of the document's boxes.</param>
-    public void Complete(CssBox root, CssStyleEngine? engine)
+    /// <param name="styles">What the counters of the document can look like.</param>
+    public void Complete(CssBox root, CssStyleEngine? engine, CounterStyles styles)
     {
         // Counting takes a look at the style of each element.
         if (_texts.Count == 0 || engine is null)
             return;
 
-        _engine = engine;
+        (_engine, _styles) = (engine, styles);
         foreach (var child in root.Boxes.ToArray())
             Visit(child);
         _texts.Clear();
@@ -148,9 +150,9 @@ internal sealed class GeneratedContent
             case ContentItem.Text text:
                 return text.Value;
             case ContentItem.Counter { Separator: { } separator } all when _counters.TryGetValue(all.Name, out var counters) && counters.Count > 0:
-                return string.Join(separator, counters.Select(counter => CounterText.Of(counter.Value, all.Style)));
+                return string.Join(separator, counters.Select(counter => _styles.TextOf(counter.Value, all.Style)));
             case ContentItem.Counter counter:
-                return CounterText.Of(Find(counter.Name)?.Value ?? 0, counter.Style);
+                return _styles.TextOf(Find(counter.Name)?.Value ?? 0, counter.Style);
             case ContentItem.Quote quote:
                 if (!quote.IsOpen && _quoteDepth == 0)
                     return string.Empty;
