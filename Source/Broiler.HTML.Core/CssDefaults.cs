@@ -76,6 +76,18 @@ internal static class CssDefaults
                           font-size: 13.3333px; font-family: Arial, sans-serif; }
         /* How large a field is goes by what is in it, and so does the rest of a select's padding (FieldContent). */
         select           { padding: 1px 0; }
+        /* HTML §15.5 (Form controls): the size of these is the one of the border box. Other fields have none of that. */
+        button, select,
+        input[type=""search""],
+        input[type=""submit""],
+        input[type=""button""],
+        input[type=""reset""] { box-sizing: border-box; }
+        /* Chromium's font for dates and times, whose parts have the same width in it whatever they are. */
+        input[type=""date""],
+        input[type=""month""],
+        input[type=""week""],
+        input[type=""time""],
+        input[type=""datetime-local""] { font-family: monospace; }
         input[type=""hidden""] { display: none; border: none; padding: 0; }
         input[type=""checkbox""],
         input[type=""radio""] { width: 13px; height: 13px;

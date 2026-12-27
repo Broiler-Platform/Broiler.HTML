@@ -7,6 +7,7 @@ using Broiler.CSS.Dom;
 using Broiler.Dom;
 using Broiler.Dom.Html;
 using Broiler.Graphics.Text;
+using Broiler.HTML.Dom.Parse;
 using Broiler.HTML.Dom.Utils;
 using Broiler.Layout;
 using Broiler.Layout.Engine;
@@ -35,8 +36,49 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
         CssBox field, DomElement element, HtmlFormState state, CssStyleEngine engine, Uri baseUrl)
     {
         string name = element.LocalName.ToLowerInvariant();
-        if (name is "input" or "select" or "textarea" && field.Display is not (CssConstants.None or "contents"))
+        if (name == "button")
+            CentreButton(field, baseUrl);
+        else if (name is "input" or "select" or "textarea" && field.Display is not (CssConstants.None or "contents"))
             new FieldContent(field, element, state, engine, baseUrl).Arrange(name);
+    }
+
+    /// <summary>
+    /// Puts what is in a <c>button</c> in the middle of its height (HTML §15.5.2). A button that is a flex or a grid container
+    /// places its items itself.
+    /// </summary>
+    /// <remarks>
+    /// What is as high as a part of the button goes by the height of the box that it is in, so that has to be the button.
+    /// </remarks>
+    private static void CentreButton(CssBox button, Uri baseUrl)
+    {
+        if (button.Boxes.Count == 0 || CssWritingMode.IsVertical(button.WritingMode) ||
+            button.Display.Contains("flex", StringComparison.OrdinalIgnoreCase) ||
+            button.Display.Contains("grid", StringComparison.OrdinalIgnoreCase) ||
+            button.Boxes.Exists(static child => child.Height.EndsWith('%')))
+            return;
+
+        CssBox[] content = [.. button.Boxes];
+        var item = CreateItem(button, baseUrl);
+
+        // What is higher than the button starts at its top.
+        button.AlignItems = "safe center";
+        foreach (var box in content)
+            box.ParentBox = item;
+    }
+
+    /// <summary>Has <paramref name="field"/> centre the one item that it gets, which is as wide as there is room.</summary>
+    private static CssBox CreateItem(CssBox field, Uri baseUrl)
+    {
+        field.Display = field.Display.StartsWith("inline", StringComparison.OrdinalIgnoreCase) ? "inline-flex" : "flex";
+        field.FlexDirection = "row";
+        field.AlignItems = "center";
+
+        // The item gives way if the field is less wide. Layout has to know that this is no default.
+        var item = CssBoxHelper.CreateBox(field, baseUrl);
+        item.Display = CssConstants.Block;
+        item.FlexGrow = "1";
+        CssUtils.SetPropertyValue(item, "min-width", "0");
+        return item;
     }
 
     /// <summary>
@@ -109,6 +151,9 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
             "file" => 18.9 * em,
             _ => (((type == "number" ? 20 : NumberOf("size", 20)) * CharacterWidth) + 1.35) * em,
         };
+
+        // Digits are 0.55em wide in the font for dates and times.
+        width += FieldText.LengthOfSeconds(type, state.GetEffectiveValue(element)) * 0.55 * em;
         ArrangeLine(CreatePlaceholder() ?? TakeText("pre"), CreateWidth(width), IsNormalLine(hasNativeLook: false));
     }
 
@@ -232,15 +277,7 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
         if (TryArrangeVertical(text, width, lines: 1))
             return text;
 
-        field.Display = IsInline() ? "inline-flex" : "flex";
-        field.FlexDirection = "row";
-        field.AlignItems = "center";
-
-        // The item gives way if the field is less wide. Layout has to know that this is no default.
-        var item = CssBoxHelper.CreateBox(field, baseUrl);
-        item.Display = CssConstants.Block;
-        item.FlexGrow = "1";
-        CssUtils.SetPropertyValue(item, "min-width", "0");
+        var item = CreateItem(field, baseUrl);
         if (isNormal)
             item.LineHeight = CssConstants.Normal;
 

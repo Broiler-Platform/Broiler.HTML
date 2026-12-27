@@ -248,11 +248,12 @@ internal static class HtmlParser
         if (inputType is "submit" or "button" or "reset")
             value ??= inputType == "submit" ? "Submit" : inputType == "reset" ? "Reset" : "";
 
-        if (inputType is "submit" or "button" or "reset" or "text" or "search" or "email" or "url" or "tel" or "number" or "password" &&
-            !string.IsNullOrEmpty(value))
+        if (inputType is "submit" or "button" or "reset" or "text" or "search" or "email" or "url" or "tel" or "number" or "password"
+                or "date" or "month" or "week" or "time" or "datetime-local" &&
+            !string.IsNullOrEmpty(value) && FieldText.Of(inputType, value) is { Length: > 0 } text)
         {
             var textBox = CssBoxHelper.CreateBox(inputBox, baseUrl);
-            textBox.Text = value.AsMemory();
+            textBox.Text = text.AsMemory();
         }
     }
 
