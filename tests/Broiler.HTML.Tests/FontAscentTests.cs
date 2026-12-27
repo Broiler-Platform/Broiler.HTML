@@ -93,6 +93,32 @@ public sealed class FontAscentTests
         Assert.Equal(19, line.Start.Y - (line.Width / 2), 0.5f);
     }
 
+    /// <summary>A list is as high as its rows, which are 32px and 1px more in this font. It was 25px for each, whatever the font.</summary>
+    [Fact]
+    public void A_List_Is_As_High_As_Rows_In_A_Web_Font()
+    {
+        using var container = LoadInVazirmatn("font-size:20px", """<select id=list size=4 style="padding:0;border:0;font:inherit"><option>One</select>""");
+
+        Assert.Equal(132, container.GetElementRectangle("list")!.Value.Height, 0.1f);
+    }
+
+    /// <summary>The areas of an annotation and of its base overlap in this font. The annotation is on top there.</summary>
+    [Fact]
+    public void An_Annotation_Can_Be_Selected_Over_A_Web_Font()
+    {
+        using var container = LoadInVazirmatn("font-size:40px;line-height:80px", "x <ruby>base<rt>an</rt></ruby> y");
+        var texts = container.CreateDisplayList().Items.OfType<DrawTextItem>().ToList();
+        RectangleF annotation = texts.Single(static text => text.Text == "an").Bounds, text = texts.Single(static text => text.Text == "base").Bounds;
+        float y = (text.Top + annotation.Bottom) / 2;
+        Assert.InRange(y, text.Top + 1, annotation.Bottom - 1);
+
+        container.HandleMouseDown(new PointF(annotation.Left + 1, y));
+        container.HandleMouseMove(new PointF(annotation.Right - 1, y), leftButton: true);
+        container.HandleMouseUp(new PointF(annotation.Right - 1, y));
+
+        Assert.Equal("an", container.GetSelectedText()?.Trim());
+    }
+
     private static HtmlContainer LoadInVazirmatn(string style, string content)
     {
         using var server = new LoopbackHttpServer(static request => request.Path == "/font.ttf"

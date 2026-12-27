@@ -54,7 +54,8 @@ public sealed class FormFieldTests
         foreach (var sizing in new[] { "content-box", "border-box" })
         {
             using var page = PageOf(field, Style + $"box-sizing: {sizing}");
-            Assert.Equal((lines * 24) + 14, page.Bounds("f").Height, 0.1f);
+            // The button for files has a line of the font itself, which is higher than 24px in some.
+            Assert.Equal((lines * 24) + 14, page.Bounds("f").Height, field.Contains("file", StringComparison.Ordinal) ? 2f : 0.1f);
         }
     }
 
@@ -349,13 +350,18 @@ public sealed class FormFieldTests
         using var page = PageOf($"<select ID size=\"{size}\"><option>One</option><option selected>Two</option><option>Three</option></select>", "padding: 0; border: 0; font: 20px/60px monospace;" + style);
 
         var bounds = page.Bounds("f");
-        Assert.Equal(size * 25, bounds.Height, 0.1f);
+        double row = RowOf(page);
+        Assert.Equal(size * row, bounds.Height, 0.1);
         Assert.Equal(["One", "Two", "Three"], page.Texts.Select(static text => text.Text));
-        Assert.Equal([0, 25, 50], page.Texts.Select(text => (int)Math.Round(text.Bounds.Top - page.Texts[0].Bounds.Top)));
+        Assert.Equal([0, (int)row, (int)(2 * row)], page.Texts.Select(text => (int)Math.Round(text.Bounds.Top - page.Texts[0].Bounds.Top)));
         Assert.Equal(page.Texts[2].Bounds.Width + 4, bounds.Width, 0.6f);
         Assert.Equal(2, page.Texts[2].Bounds.Left - bounds.Left, 0.6f);
         Assert.Empty(page.InkIn(new RectangleF(0, bounds.Bottom, 400, 200)));
     }
+
+    /// <summary>How high an option is at 20px: 25px, or 1px more than a line of the font if that is higher than 1.2em.</summary>
+    private static double RowOf(FieldPage page) =>
+        Math.Max(24, ((Broiler.Graphics.Adapters.BFont)page.Texts[0].FontHandle!).LineSpacing) + 1;
 
     [Fact]
     public void A_List_Has_Its_Rows_Without_An_Option_And_Leaves_Out_A_Hidden_One()
@@ -363,9 +369,10 @@ public sealed class FormFieldTests
         using var empty = PageOf("<select ID size=\"4\"></select>", "padding: 0; border: 0; font: 20px Arial");
         using var page = PageOf("<select ID size=\"4\">Text<option>One</option><option style=\"display: none\">A long one</option><optgroup label=\"A\"><option>Three</option></optgroup></select>", "padding: 0; border: 0; font: 20px Arial");
 
-        Assert.Equal(100, empty.Bounds("f").Height, 0.1f);
+        double row = RowOf(page);
+        Assert.Equal(4 * row, empty.Bounds("f").Height, 0.1);
         Assert.Equal(["One", "A", "Three"], page.Texts.Select(static text => text.Text));
-        Assert.Equal(50, page.Texts[2].Bounds.Top - page.Texts[0].Bounds.Top, 0.6f);
+        Assert.Equal(2 * row, page.Texts[2].Bounds.Top - page.Texts[0].Bounds.Top, 0.6);
         Assert.Equal(page.Texts[2].Bounds.Width + 4 + 18, page.Bounds("f").Width, 0.6f);
     }
 

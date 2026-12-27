@@ -100,7 +100,8 @@ public sealed class NativeControlTests
         using var page = FieldPage.Of($"<input id=field type=file style=\"{style}\">");
 
         Assert.Equal(width, page.Bounds("field").Width);
-        Assert.Equal(height, page.Bounds("field").Height, 1.01f);
+        // Without Arial, a line of the font there can be higher.
+        Assert.Equal(Math.Max(height, page.Texts.Max(static text => ((Broiler.Graphics.Adapters.BFont)text.FontHandle!).LineSpacing)), page.Bounds("field").Height, 1.01);
     }
 
     /// <summary>What the page does with the field is not what it does with the button.</summary>

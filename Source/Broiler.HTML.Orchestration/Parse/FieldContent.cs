@@ -346,7 +346,8 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
             return;
 
         width.PaddingLeft = "4px";
-        text.Height = Pixels(rows * ((1.2 * field.GetEmHeight()) + 1));
+        // As high as that many options, each a line of the font.
+        text.Height = $"calc({rows} * (max(1.2em, 1lh) + 1px))";
         field.Display = IsInline() ? CssConstants.InlineBlock : CssConstants.Block;
     }
 
