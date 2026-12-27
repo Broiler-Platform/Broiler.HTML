@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Broiler.Dom;
 using Broiler.Graphics.Adapters;
 using Broiler.Graphics.Color;
 using Broiler.Graphics.Text;
 using Broiler.HTML.Core;
 using Broiler.HTML.Core.Entities;
+using Broiler.HTML.Core.Utils;
 using Broiler.Layout;
 
 namespace Broiler.HTML.Dom;
@@ -122,7 +124,13 @@ internal class HtmlLayoutEnvironment(IHtmlContainerInt container) : ILayoutEnvir
 
     private protected ILayoutImageLoader CreateBrokenIconLoader(Action<object?, RectangleF, bool> onComplete) => new BrokenPictures.IconLoader(container, onComplete);
 
-    public string FormatListMarker(int number, string style) => Core.Utils.CounterText.Of(number, style);
+    public string FormatListMarker(int number, string style) => CounterText.Of(number, style);
+
+    /// <summary>The counter styles of the page and of the pages in its frames, for those that define any.</summary>
+    public virtual Dictionary<DomDocument, CounterStyles> CounterStyles { get; } = new(ReferenceEqualityComparer.Instance);
+
+    public string FormatListMarkerText(int number, string style, DomDocument? document) =>
+        (document is not null && CounterStyles.TryGetValue(document, out var styles) ? styles : Core.Utils.CounterStyles.Predefined).MarkerOf(number, style);
 
     /// <summary>
     /// Wraps the renderer's <see cref="IImageLoadHandler"/> as a backend-neutral
