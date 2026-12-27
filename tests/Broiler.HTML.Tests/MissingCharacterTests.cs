@@ -115,11 +115,11 @@ public sealed class MissingCharacterTests : IDisposable
         Assert.Equal(0, ink[(int)place.Left + 35], 1.0);
     }
 
-    /// <summary>A right-to-left word is drawn as a whole, so all it lacks is boxes as soon as one character is nowhere to be found.</summary>
+    /// <summary>A right-to-left word is drawn as a whole, so all it lacks is boxes as soon as one character is nowhere to be found: U+05FF, which is not assigned.</summary>
     [Fact]
     public void Nor_Does_It_Leave_A_Gap_In_A_Right_To_Left_Word()
     {
-        RectangleF place = Open("א\uE001", font: "/font-with-box.ttf");
+        RectangleF place = Open("א\u05FF", font: "/font-with-box.ttf");
         double[] ink = Ink(PaintImage().GetPixel);
 
         Assert.Equal(40, place.Width, 0.1);
