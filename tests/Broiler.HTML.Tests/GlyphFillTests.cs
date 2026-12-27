@@ -86,6 +86,38 @@ public sealed class GlyphFillTests
         Assert.Equal(0, bitmap.GetPixel(0, 10).A);
     }
 
+    /// <summary>By the other rule, every second line on the way in is the edge of a hole, whichever way it runs.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_Outline_Can_Be_Filled_By_Turns(bool reversed)
+    {
+        PointF[][] squares = [.. Enumerable.Range(0, 4).Select(i => i * 4f).Select(PointF[] (inset) => [new(inset, inset), new(40 - inset, inset), new(40 - inset, 40 - inset), new(inset, 40 - inset)])];
+        if (reversed)
+            Array.Reverse(squares[1]);
+
+        using var bitmap = new BBitmap(40, 40);
+        using (var canvas = new BCanvas(bitmap))
+            canvas.FillContours(squares, new ContourFill(BColor.Black, IsEvenOdd: true));
+
+        Assert.Equal([255, 0, 255, 0], new[] { 2, 6, 10, 20 }.Select(x => (int)bitmap.GetPixel(x, 20).A));
+    }
+
+    /// <summary>What fills it may be another colour in each pixel, and that may be a clear one.</summary>
+    [Fact]
+    public void Each_Pixel_Can_Have_A_Colour_Of_Its_Own()
+    {
+        using var bitmap = new BBitmap(20, 20);
+        using (var canvas = new BCanvas(bitmap))
+            canvas.FillContours([[new(2, 2), new(18, 2), new(18, 18), new(2, 18)]], new ContourFill(BColor.Black, ColorAt: (x, y) => new BColor((byte)x, (byte)y, 7, (byte)(x < 10 ? 255 : 0))));
+
+        for (int y = 0; y < 20; y++)
+        {
+            for (int x = 0; x < 20; x++)
+                Assert.Equal(x is >= 2 and < 10 && y is >= 2 and < 18 ? new BColor((byte)x, (byte)y, 7) : new BColor(0, 0, 0, 0), bitmap.GetPixel(x, y));
+        }
+    }
+
     /// <summary>
     /// An outline in font units, y upwards, lands scaled at the pen above the baseline; turned a quarter
     /// clockwise about a pivot, what was above the pivot is to its right.

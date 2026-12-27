@@ -124,6 +124,8 @@ where the parser or layout cannot yet support the spec rule, or where legacy rul
   line. `pre` already does this; `listing` and `textarea` do it since they got their
   §15.3.3 and §15.3.10 `white-space` rules. Fix it in Broiler.Dom.Html's tree builder, not
   here: a renderer-side strip would drop a second line feed once the parser is fixed.
+  Until then `FieldPlaceholder` takes a `textarea` that has nothing but a line feed for
+  empty, and shows its placeholder. That goes with the fix.
   Then add a `layout` case whose `pre`, `listing` and `textarea` content starts on the
   line after the tag.
 - **`pre` legacy sizing.** `pre` keeps `font-size: 10pt; margin-top: 15px` and has no
@@ -143,11 +145,18 @@ where the parser or layout cannot yet support the spec rule, or where legacy rul
   pass, and change Broiler.CSS.Dom's `CssUserAgentDefaults` with it.
 - **Controls inherit text properties of the page.** §15.3.10 resets `letter-spacing`,
   `line-height`, `text-transform`, `text-indent` and `text-shadow` of `button`, `input`,
-  `select` and `textarea` with their `word-spacing`, which is the only one reset here.
+  `select` and `textarea` with their `word-spacing`. Only that one is reset here, and the
+  `line-height` of all but `button`.
   Compared with Chromium, resetting `text-transform` and `text-indent` moved no control
-  further from it. `line-height` has to wait for buttons that centre their content: with a
-  page's `line-height: 2`, the text of a 30px tall button is in its middle now, and would be
-  5px higher. Broiler.Layout has no `letter-spacing`.
+  further from it. The `line-height` of a `button` has to wait until it centres its content:
+  with a page's `line-height: 2`, the text of a 30px tall button is in its middle now, and
+  would be 5px higher. Broiler.Layout has no `letter-spacing`.
+- **Checkboxes and radio buttons have a size.** Chromium's sheet gives them none. They are 13px
+  there if nothing else says how large they are, and a grid or a flex container stretches them
+  (WPT `css-grid/stretch-grid-item-checkbox-input`,
+  `css-flexbox/stretch-flex-item-checkbox-input`), with the box drawn in the middle. Here they
+  are 13px in these as well. The browser application lays controls with a white ground over them,
+  as large as their box, so change that with it.
 
 Exit gate:
 

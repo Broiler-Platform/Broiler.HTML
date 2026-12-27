@@ -275,6 +275,9 @@ public sealed class ImageItemTests
         string Page(string style) => $"<div style=\"width:400px;{around}\"><div style=\"width:400px;grid-template-columns:repeat(4,100px);{grid}\">"
             + $"<div></div><div></div>{Image(Picture(60, 40), style)}<div id=\"box\" style=\"height:90px\"></div></div></div>";
 
+        Assert.SkipUnless(Places(Page("justify-self:center").Replace(Image(Picture(60, 40), "justify-self:center"), "<div id=\"image\" style=\"width:60px;height:40px;justify-self:center\"></div>")).Image == "220 0 60 40",
+            "This Broiler.Layout lays nothing out in an inline-grid with a width, not even a box.");
+
         Assert.Equal(("220 0 60 40", "300 0 100 90"), Places(Page("justify-self:center")));
         Assert.Equal(("240 50 60 40", "300 0 100 90"), Places(Page("justify-self:end;align-self:end")));
     }

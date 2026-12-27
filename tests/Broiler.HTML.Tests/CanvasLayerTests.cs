@@ -118,4 +118,36 @@ public sealed class CanvasLayerTests
         draw(canvas);
         return bitmap;
     }
+
+    /// <summary>A layer shows as far as its mask is opaque, and nothing of it beyond that, wherever the mask lies.</summary>
+    [Fact]
+    public void A_Layer_Can_Have_A_Mask()
+    {
+        using var mask = new BBitmap(10, 6);
+        for (int pixel = 0; pixel < 10 * 6; pixel++)
+            mask.SetPixel(pixel % 10, pixel / 10, new BColor(1, 2, 3, (byte)(pixel % 10 < 5 ? 255 : 128)));
+
+        using var bitmap = new BBitmap(40, 30);
+        using (var canvas = new BCanvas(bitmap))
+        {
+            canvas.SaveMaskedLayer(mask, new Point(20, 10));
+            canvas.FillRect(new RectangleF(0, 0, 23, 30), BColor.Red);
+            canvas.FillRect(new RectangleF(23, 0, 17, 30), BColor.Blue);
+            canvas.RestoreMaskedLayer();
+            canvas.FillRect(new RectangleF(0, 0, 5, 5), BColor.Black);
+        }
+
+        for (int y = 0; y < 30; y++)
+        {
+            for (int x = 0; x < 40; x++)
+            {
+                var expected = x < 5 && y < 5 ? BColor.Black
+                    : x is < 20 or >= 30 || y is < 10 or >= 16 ? new BColor(0, 0, 0, 0)
+                    : x < 23 ? BColor.Red
+                    : x < 25 ? BColor.Blue
+                    : new BColor(0, 0, 255, 128);
+                Assert.Equal(expected, bitmap.GetPixel(x, y));
+            }
+        }
+    }
 }

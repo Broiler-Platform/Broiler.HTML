@@ -372,6 +372,9 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
 
     public void SelectAllWords(CssBox box)
     {
+        if (box is PlaceholderBox)
+            return;
+
         foreach (var word in box.Words)
             word.Selection = this;
 
@@ -397,6 +400,9 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
 
     private bool SelectWordsInRange(CssBox box, CssRect selectionStart, CssRect selectionEnd, ref bool inSelection)
     {
+        if (box is PlaceholderBox)
+            return false;
+
         foreach (var boxWord in box.Words)
         {
             if (!inSelection)

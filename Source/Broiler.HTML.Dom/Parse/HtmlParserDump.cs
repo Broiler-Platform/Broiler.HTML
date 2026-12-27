@@ -21,11 +21,10 @@ public static partial class HtmlParserDump
     {
         ArgumentNullException.ThrowIfNull(html);
 
-        var tokenizer = new HtmlTokenizer();
         var sb = new StringBuilder();
         sb.AppendLine("[");
 
-        var tokens = tokenizer.Tokenize(html).ToList();
+        var tokens = HtmlTokenizer.Tokenize(html).ToList();
         for (var index = 0; index < tokens.Count; index++)
         {
             WriteToken(sb, tokens[index], 2);

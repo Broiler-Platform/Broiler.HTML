@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Linq;
 using Broiler.CSS;
+using Broiler.HTML.Dom.Utils;
 using Broiler.HTML.Orchestration.IR;
 using Broiler.Layout.Engine;
 
@@ -31,24 +32,22 @@ internal sealed partial class EndlessWindow
                 continue;
 
             bool holdsAll = around.EstablishesNonPositionAbsPosContainingBlock() && around.Display != CssConstants.Inline;
-            if (isFixed ? holdsAll : IsPositioned(around) || (page.PlacesAnchoredBoxes && holdsAll))
+            if (isFixed ? holdsAll : around.IsPositioned || (page.PlacesAnchoredBoxes && holdsAll))
             {
                 frame = around;
                 return around.Display != CssConstants.Inline;
             }
 
             // The text around the box has been split since there is a block in it.
-            if (!isFixed && around.SplitPositionedAncestor is { } text && IsPositioned(text))
+            if (!isFixed && around.SplitPositionedAncestor is { IsPositioned: true })
                 return false;
         }
 
         return true;
-
-        static bool IsPositioned(CssBox box) => box.Position is CssConstants.Relative or CssConstants.Absolute or CssConstants.Fixed;
     }
 
     /// <summary>Whether a box has its place beside another one (CSS Anchor Positioning), wherever that is.</summary>
-    private static bool IsAnchored(CssBox box) =>
+    public static bool IsAnchored(CssBox box) =>
         box.PositionArea is not (null or "" or CssConstants.None)
         || new[] { box.Top, box.Bottom, box.Left, box.Right }.Any(static inset => inset?.Contains("anchor", StringComparison.OrdinalIgnoreCase) == true);
 
@@ -203,7 +202,7 @@ internal sealed partial class EndlessWindow
 
             foreach (var child in box.Boxes)
             {
-                if (child.Display == CssConstants.None || IsTransparent(child))
+                if (child.Display == CssConstants.None || child is PlaceholderBox || IsTransparent(child))
                     continue;
 
                 if (_placed.TryGetValue(child, out var place) && place.Frame == frame)

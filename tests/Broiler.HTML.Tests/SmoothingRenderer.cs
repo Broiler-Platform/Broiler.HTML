@@ -11,7 +11,8 @@ namespace Broiler.HTML.Tests;
 /// <summary>
 /// Stands in for Direct2D, which only Windows has. Unlike the software renderer it smooths the edges of all that it draws,
 /// each command by itself: where two of them meet within a pixel, what is under them shines through. It also smooths images,
-/// draws half of a line on either side of its edge, and knows scaled displays.
+/// and does not stop at the edge of the part that it is to draw. It draws half of a line on either side of its edge, and knows
+/// scaled displays.
 /// </summary>
 internal sealed class SmoothingRenderer : IBroilerRenderer
 {
@@ -63,7 +64,7 @@ internal sealed class SmoothingRenderer : IBroilerRenderer
                 case BRenderCommand.DrawImage image:
                     var (picture, from, to) = (_images[image.Image.Handle.Id], image.Source, image.Destination);
                     Draw(CoverageOfBox(to), at => (float)image.Opacity * Sample(
-                        picture, from, from.X + ((at.X - to.X) / to.Width * from.Width), from.Y + ((at.Y - to.Y) / to.Height * from.Height)));
+                        picture, from.X + ((at.X - to.X) / to.Width * from.Width), from.Y + ((at.Y - to.Y) / to.Height * from.Height)));
                     break;
                 case BRenderCommand.PushClip(var rect):
                     clips.Push(([.. pixels], CoverageOfBox(rect)));
@@ -167,10 +168,10 @@ internal sealed class SmoothingRenderer : IBroilerRenderer
     public void Render(IBroilerSurface surface, BRenderList renderList, BFrameContext frameContext) => throw new NotSupportedException();
 
     /// <summary>The colour of an image between the centres of its pixels.</summary>
-    private static Vector4 Sample(BPixelBuffer image, BRect source, double x, double y)
+    private static Vector4 Sample(BPixelBuffer image, double x, double y)
     {
-        x = Math.Max(0, Math.Min(Math.Max(x, source.Left + 0.5), source.Right - 0.5) - 0.5);
-        y = Math.Max(0, Math.Min(Math.Max(y, source.Top + 0.5), source.Bottom - 0.5) - 0.5);
+        x = Math.Max(0, x - 0.5);
+        y = Math.Max(0, y - 0.5);
         int column = (int)x, row = (int)y;
         return Vector4.Lerp(
             Vector4.Lerp(At(column, row), At(column + 1, row), (float)(x - column)),

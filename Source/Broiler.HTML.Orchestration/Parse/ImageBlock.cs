@@ -41,13 +41,10 @@ internal static class ImageBlock
         if (image.FontSize != container.FontSize)
             block.FontSize = image.FontSize;
 
+        // In an ordinary block, layout places the image by its own width and margins (BlockLevelImageLeft in
+        // CssLayoutEngine), so the block takes none of them.
         if (!isInGrid && !container.IsColumnFlexContainer())
-        {
-            if (HasAutoSideMargin(image) && !HasNaturalWidth(image))
-                HandOverWidth(block, image);
-
             return;
-        }
 
         block.Order = image.Order;
         block.ZIndex = image.ZIndex;
@@ -110,50 +107,6 @@ internal static class ImageBlock
                 "last baseline" => "end",
                 _ => image.AlignSelf,
             };
-
-        // In a block that is as tall as the area, the percentages of its height refer to that already.
-        if (!FillsArea(AlignmentOf(block.AlignSelf, grid.AlignItems)))
-            HandOverHeight(grid, block, image);
-    }
-
-    /// <summary>
-    /// Makes a block that is not as tall as its area as tall as the image in it, if the height of that is a part of the area's.
-    /// </summary>
-    /// <remarks>
-    /// Layout does not align an item whose height is a percentage, but it does if that is both its least and its greatest height.
-    /// It takes the limits of an image for parts of the height of the grid, if the grid has one. In a single row, that is right.
-    /// </remarks>
-    private static void HandOverHeight(CssBox grid, CssBox block, CssBox image)
-    {
-        bool hasGridHeight = grid.Height is not (null or "" or CssConstants.Auto);
-
-        if (IsPercentage(image.Height))
-        {
-            string height = image.MaxHeight is null or "" or CssConstants.None ? image.Height : $"min({image.Height}, {image.MaxHeight})";
-            block.MinHeight = block.MaxHeight = IsNone(image.MinHeight) || image.MinHeight == CssConstants.Auto
-                ? height : $"max({height}, {image.MinHeight})";
-            image.Height = "100%";
-        }
-        else if (!hasGridHeight && (IsPercentage(image.MinHeight) || IsPercentage(image.MaxHeight)))
-        {
-            (block.MinHeight, block.MaxHeight) = (image.MinHeight, image.MaxHeight);
-
-            if (IsPercentage(image.MinHeight))
-                image.MinHeight = "100%";
-        }
-        else
-        {
-            return;
-        }
-
-        if (!hasGridHeight && IsPercentage(image.MaxHeight))
-            image.MaxHeight = "100%";
-
-        // Its margins are around the block then. A percentage is one of the width of the area, and stays.
-        if (!IsNone(image.MarginTop) && !IsPercentage(image.MarginTop) && image.MarginTop != CssConstants.Auto)
-            (block.MarginTop, image.MarginTop) = (image.MarginTop, "0");
-        if (!IsNone(image.MarginBottom) && !IsPercentage(image.MarginBottom) && image.MarginBottom != CssConstants.Auto)
-            (block.MarginBottom, image.MarginBottom) = (image.MarginBottom, "0");
     }
 
     /// <summary>Aligns an image across its grid area, by its auto margins before its <c>justify-self</c>.</summary>
@@ -214,15 +167,13 @@ internal static class ImageBlock
     }
 
     /// <summary>
-    /// Leaves an image to its auto margins in a block as wide as the area. A block that the grid aligns is not, and goes
-    /// where they put the image.
+    /// Leaves an image to its auto margins in a block as wide as the area, where the grid places it by its own width and margins
+    /// (<c>GridItem</c>). A block that the grid aligns is not, and goes where they put the image.
     /// </summary>
     private static void PlaceInAreaByAutoMargins(CssBox grid, CssBox block, CssBox image)
     {
         if (!HasNaturalWidth(image))
-        {
-            HandOverWidth(block, image);
-        }
+            block.JustifySelf = Stretch;
         else if (!FillsArea(Keyword(grid.JustifyItems)))
         {
             bool isAutoLeft = image.MarginLeft == CssConstants.Auto, isAutoRight = image.MarginRight == CssConstants.Auto;

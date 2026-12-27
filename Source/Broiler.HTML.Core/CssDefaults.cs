@@ -74,21 +74,21 @@ internal static class CssDefaults
         input, select   { display: inline-block; border: 1px solid #767676;
                           padding: 1px 2px; background-color: #ffffff; color: black;
                           font-size: 13.3333px; font-family: Arial, sans-serif; }
-        input            { min-width: 173px; height: 1.2em; }
-        input[type=""hidden""] { display: none; min-width: 0; height: auto;
-                          border: none; padding: 0; }
+        /* How large a field is goes by what is in it, and so does the rest of a select's padding (FieldContent). */
+        select           { padding: 1px 0; }
+        input[type=""hidden""] { display: none; border: none; padding: 0; }
         input[type=""checkbox""],
-        input[type=""radio""] { min-width: 13px; width: 13px; height: 13px;
+        input[type=""radio""] { width: 13px; height: 13px;
                           padding: 0; box-sizing: border-box; }
-        /* 13px square with the border, and the margins Chromium and Firefox give the two. */
+        /* The margins Chromium and Firefox give the two. How they look is up to FieldToggle, unless the page draws them. */
         input[type=""radio""]    { margin: 3px 3px 0 5px; }
         input[type=""checkbox""] { margin: 3px 3px 3px 4px; }
-        input[type=""range""] { min-width: 0; height: auto; padding: 0; border: none; }
+        input[type=""range""] { padding: 0; border: none; }
+        input[type=""color""] { width: 50px; height: 27px; box-sizing: border-box; }
         input[type=""submit""],
         input[type=""button""],
-        input[type=""reset""] { min-width: 0; padding: 1px 6px;
+        input[type=""reset""] { padding: 1px 6px;
                           background-color: #f0f0f0; text-align: center; }
-        select           { min-width: 60px; height: 1.4em; }
         button           { padding: 1px 6px; background-color: #f0f0f0; text-align: center; }
         /* Chromium's disabled controls: greyed text on a faint grey field. */
         input:disabled,
@@ -102,23 +102,33 @@ internal static class CssDefaults
            tracked in docs/roadmap.md: the tree builder drops a line feed right after the
            textarea start tag, but Broiler.Dom.Html keeps it, so content that starts on the
            line after the tag paints an empty first line. */
-        textarea         { min-width: 170px; min-height: 3em; white-space: pre-wrap; }
+        textarea         { white-space: pre-wrap; }
+        /* The text of an empty field, as Chromium has it: grey on a light and on a dark page, and with all of its
+           spaces. Where it is in the field is up to FieldContent. */
+        ::placeholder    { color: rgb(117, 117, 117) }
+        input::placeholder { white-space: pre }
         /* HTML §15.3.10 (Form controls) resets text properties of these, so they do not have those of the
-           page around them. word-spacing is the only one here yet, see docs/roadmap.md for the others. */
+           page around them. word-spacing is the only one here yet, and the line-height of all but a button, see
+           docs/roadmap.md for the others. */
         button, textarea,
         input, select   { word-spacing: normal }
+        textarea,
+        input, select   { line-height: normal }
         big             { font-size: 1.17em }
         small, sub, sup { font-size: .83em }
         sub             { vertical-align: sub }
         sup             { vertical-align: super }
-        table           { border-spacing: 2px; }
+        /* HTML §15.3.8 (Tables): the width of a <table> is that of its border box, unlike that of another box
+           with display: table. */
+        table           { box-sizing: border-box; border-spacing: 2px; }
         thead, tbody,
         tfoot, tr       { vertical-align: middle }
         td, th          { vertical-align: inherit; padding: 1px }
         s, strike, del  { text-decoration: line-through }
-        hr              { border: 1px inset; }
+        hr              { border: 1px inset; color: gray }
         ol, ul, dir,
-        menu, dd        { margin-left: 40px }
+        menu            { padding-left: 40px }
+        dd              { margin-left: 40px }
         ol              { list-style-type: decimal }
         ol ul, ul ol,
         ul ul, ol ol    { margin-top: 0; margin-bottom: 0 }
@@ -130,8 +140,12 @@ internal static class CssDefaults
         /*br:before       { content: ""\A"" }*/
         br:before       { content: """" }
         :before, :after { white-space: pre-line }
-        center          { text-align: center }
-        :link, :visited { text-decoration: underline }
+        /* This centres the blocks in it, too: tables, for example. */
+        center          { text-align: -webkit-center }
+        hr              { margin-left: auto; margin-right: auto }
+        /* An <a> is a link only with an href. Without one it is the target of a link, or nothing yet,
+           and text like any other. */
+        :link, :visited { color: #0055BB; text-decoration: underline }
         :focus-visible  { outline: thin dotted invert }
 
         /* Begin bidirectionality settings (do not change) */
@@ -151,7 +165,6 @@ internal static class CssDefaults
         }
 
         /* Not in the specification but necessary */
-        a               { color: #0055BB; text-decoration:underline }
         /* NOTE: no blanket `table`/`td`/`th` { border-color } UA rule. Such a
            rule is a *longhand* that the post-cascade `border`-shorthand expansion
            cannot override, so an author `table{border:1px solid green}` (or
@@ -163,7 +176,7 @@ internal static class CssDefaults
            directly in LayoutTreeBuilder (TranslateAttributes / ApplyTableBorder), not
            here, and author CSS is left to win normally. */
         /* Replaced inline elements — WHATWG default rendering */
-        iframe          { border: 2px inset #EEEEEE; display: inline-block }
+        iframe          { border: 2px inset; display: inline-block }
         object          { display: inline-block }
 
         /* HTML5 semantic/sectioning elements – display:block per WHATWG */
@@ -229,11 +242,6 @@ internal static class CssDefaults
         datalist,
         noembed,
         noframes        { display: none }
-        /* The bevel base, not the bevel: Engine.BorderBevel darkens the top and left of an
-           `inset` border, turning this into the #9A9A9A/#EEEEEE pair browsers paint. CSS makes
-           the initial border-color `currentColor`, which bevels black-on-black; every engine
-           substitutes a light grey, and stating it here is how Broiler does that. */
-        hr              { border-color: #EEEEEE; }
         pre             { font-size: 10pt; margin-top: 15px; }
         
         /*This is the background of the HtmlToolTip*/

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Drawing;
 using Broiler.HTML.Core.Entities;
@@ -7,6 +8,7 @@ using Broiler.HTML.Core;
 using Broiler.Layout.Engine;
 using System.Net;
 using Broiler.CSS;
+using Broiler.Dom;
 using Broiler.HTML.Core.Utils;
 
 
@@ -163,7 +165,7 @@ internal sealed class DomUtils
     /// <param name="before">Of the words looked at so far, the closest one that has the location in the space after it.</param>
     private static CssRect? GetCssBoxWord(CssBox? box, PointF location, ref CssRect? before)
     {
-        if (box == null)
+        if (box is null or PlaceholderBox)
             return null;
 
         if (box.LineBoxes.Count > 0)
@@ -316,9 +318,10 @@ internal sealed class DomUtils
         return sb.ToString();
     }
 
-    private static int GetSelectedPlainText(StringBuilder sb, CssBox box)
+    private static int GetSelectedPlainText(StringBuilder sb, CssBox box, bool isInField = false)
     {
         int lastWordIndex = 0;
+        bool isField = IsFormField(box);
         foreach (var boxWord in box.Words)
         {
             // append the text of selected word (handle partial selected words), unless it is not painted
@@ -329,8 +332,8 @@ internal sealed class DomUtils
             }
         }
 
-        // empty span box
-        if (box.Boxes.Count < 1 && box.Text.Length > 0 && box.Text.Span.IsWhiteSpace())
+        // the space between two boxes, which has no word, unlike a no-break space or white space that is kept
+        if (box.Boxes.Count < 1 && box.Words.Count < 1 && box.Text.Length > 0 && box.Text.Span.IsWhiteSpace())
             sb.Append(' ');
 
         // deep traversal
@@ -338,7 +341,7 @@ internal sealed class DomUtils
         {
             foreach (var childBox in box.Boxes)
             {
-                var innerLastWordIdx = GetSelectedPlainText(sb, childBox);
+                var innerLastWordIdx = GetSelectedPlainText(sb, childBox, isInField || isField);
                 lastWordIndex = Math.Max(lastWordIndex, innerLastWordIdx);
             }
         }
@@ -355,8 +358,13 @@ internal sealed class DomUtils
             sb.AppendLine(new string('-', 80));
         }
 
+        // The blocks in a form field are none of the page. Its text is in the line that the field is in.
+        if (isInField)
+            return lastWordIndex;
+
         // new line for css block
-        if (box.Display == CssConstants.Block || box.Display == CssConstants.ListItem || box.Display == CssConstants.TableRow)
+        if (box.Display == CssConstants.Block || box.Display == CssConstants.ListItem || box.Display == CssConstants.TableRow
+            || (isField && box.Display == "flex"))
         {
             if (!(box.IsBrElement && sb.Length > 1 && sb[^1] == '\n'))
                 sb.AppendLine();
@@ -485,9 +493,14 @@ internal sealed class DomUtils
         return false;
     }
 
+    /// <summary>
+    /// Whether <paramref name="box"/> is an <c>input</c>, a <c>select</c> or a <c>textarea</c>. The renderer arranges what is in them.
+    /// </summary>
+    private static bool IsFormField(CssBox box) => box.HtmlTag?.Name.ToLowerInvariant() is "input" or "select" or "textarea";
+
     private static void WriteHtml(StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen, Dictionary<CssBox, bool>? selectedBoxes, CssBox? selectionRoot)
     {
-        if (box.HtmlTag != null && selectedBoxes != null && !selectedBoxes.ContainsKey(box))
+        if (box is PlaceholderBox or SvgCopiesBox || (box.HtmlTag != null && selectedBoxes != null && !selectedBoxes.ContainsKey(box)))
             return;
 
         if (box.HtmlTag != null)
@@ -543,10 +556,14 @@ internal sealed class DomUtils
         // index solely for HTML serialization.
         var tagStyles = new Dictionary<string, string>();
 
-        if (box.HtmlTag.HasAttributes())
+        // The tags in an SVG have got the colours that they are painted in. The page may say something else.
+        var attributes = box.SourceElement is { } element && element.NamespaceUri == DomNamespaces.Svg
+            ? element.Attributes.Values.ToDictionary(static attribute => attribute.QualifiedName, static attribute => attribute.Value)
+            : box.HtmlTag.Attributes;
+        if (attributes.Count > 0)
         {
             sb.Append(' ');
-            foreach (var att in box.HtmlTag.Attributes)
+            foreach (var att in attributes)
             {
                 // handle image tags by inserting the image using base64 data
                 if (styleGen == HtmlGenerationStyle.Inline && att.Key == HtmlConstants.Style)
