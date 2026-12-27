@@ -6,14 +6,6 @@
   "attributes": {},
   "children": [
     {
-      "kind": "text",
-      "name": null,
-      "text": "\n",
-      "isSingle": false,
-      "attributes": {},
-      "children": []
-    },
-    {
       "kind": "element",
       "name": "html",
       "text": null,
@@ -22,14 +14,6 @@
         "lang": "en"
       },
       "children": [
-        {
-          "kind": "text",
-          "name": null,
-          "text": "\n",
-          "isSingle": false,
-          "attributes": {},
-          "children": []
-        },
         {
           "kind": "element",
           "name": "head",
@@ -233,30 +217,14 @@
             {
               "kind": "text",
               "name": null,
-              "text": "\n",
+              "text": "\n\n\n",
               "isSingle": false,
               "attributes": {},
               "children": []
             }
           ]
-        },
-        {
-          "kind": "text",
-          "name": null,
-          "text": "\n",
-          "isSingle": false,
-          "attributes": {},
-          "children": []
         }
       ]
-    },
-    {
-      "kind": "text",
-      "name": null,
-      "text": "\n",
-      "isSingle": false,
-      "attributes": {},
-      "children": []
     }
   ]
 }

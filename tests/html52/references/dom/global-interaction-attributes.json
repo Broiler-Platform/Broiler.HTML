@@ -28,14 +28,6 @@
           "attributes": {},
           "children": [
             {
-              "kind": "text",
-              "name": null,
-              "text": "\n",
-              "isSingle": false,
-              "attributes": {},
-              "children": []
-            },
-            {
               "kind": "element",
               "name": "section",
               "text": null,

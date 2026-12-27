@@ -6,22 +6,6 @@
   "attributes": {},
   "children": [
     {
-      "kind": "text",
-      "name": null,
-      "text": "\n",
-      "isSingle": false,
-      "attributes": {},
-      "children": []
-    },
-    {
-      "kind": "text",
-      "name": null,
-      "text": "\n",
-      "isSingle": false,
-      "attributes": {},
-      "children": []
-    },
-    {
       "kind": "element",
       "name": "html",
       "text": null,
@@ -31,14 +15,6 @@
         "xmlns": "http://www.w3.org/1999/xhtml"
       },
       "children": [
-        {
-          "kind": "text",
-          "name": null,
-          "text": "\n",
-          "isSingle": false,
-          "attributes": {},
-          "children": []
-        },
         {
           "kind": "element",
           "name": "head",
@@ -145,30 +121,14 @@
             {
               "kind": "text",
               "name": null,
-              "text": "\n",
+              "text": "\n\n\n",
               "isSingle": false,
               "attributes": {},
               "children": []
             }
           ]
-        },
-        {
-          "kind": "text",
-          "name": null,
-          "text": "\n",
-          "isSingle": false,
-          "attributes": {},
-          "children": []
         }
       ]
-    },
-    {
-      "kind": "text",
-      "name": null,
-      "text": "\n",
-      "isSingle": false,
-      "attributes": {},
-      "children": []
     }
   ]
 }
