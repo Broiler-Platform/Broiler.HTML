@@ -174,6 +174,8 @@ public sealed class EndlessWindowTests
     [InlineData("<img id=a style=\"height:5vh;display:block\" src=\"PICTURE\">", 30)]
     [InlineData("<div style=\"height:10vh\"><img id=a style=\"height:50%;display:block\" src=\"PICTURE\"></div>", 30)]
     [InlineData("<div style=\"height:10vh;position:relative\"><img id=a style=\"position:absolute;top:0;height:100%\" src=\"PICTURE\"></div>", 60)]
+    [InlineData("<div style=\"height:10vh;position:relative;display:grid\"><img id=a style=\"position:absolute;top:0;height:100%\" src=\"PICTURE\"></div>", 60)]
+    [InlineData("<div style=\"display:grid\"><img id=a style=\"position:fixed;top:0;height:100%;display:block\" src=\"PICTURE\"></div>", 600)]
     [InlineData("<iframe id=a style=\"height:50vh;border:0;display:block\"></iframe>", 300)]
     [InlineData("<div id=a style=\"height:50vh;background:url(PICTURE)\"></div>", 300)]
     [InlineData("<div id=a style=\"height:50vh;background:#eee\"></div>", 0)]

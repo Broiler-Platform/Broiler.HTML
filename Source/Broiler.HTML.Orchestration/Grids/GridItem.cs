@@ -27,12 +27,9 @@ internal sealed class GridItem
         Picture = box is { HtmlTag: null, Boxes: [CssBoxImage picture] } ? picture : null;
         var element = Picture ?? box;
         (Column, Row) = (element.GridColumn, element.GridRow);
-        (Justify, Align) = (GridAlignment.Of(element.JustifySelf, grid.JustifyItems), GridAlignment.Of(element.AlignSelf, grid.AlignItems));
 
-        // Margins that are auto take the room before any alignment does (CSS Box Alignment 3, 4.2). Those of a picture place it in the
-        // block around it, so that is as wide as the area.
-        if (Picture is { } inBlock && (inBlock.IsSpecifiedMarginLeftAuto || inBlock.IsSpecifiedMarginRightAuto))
-            Justify = GridAlignment.Read("stretch");
+        // The block around a picture has its alignment, auto margins counted in (ImageBlock), and places the picture in it.
+        (Justify, Align) = (GridAlignment.Of(box.JustifySelf, grid.JustifyItems), GridAlignment.Of(box.AlignSelf, grid.AlignItems));
 
         (Width, Height) = (box.Width, box.Height);
         IsField = IsFormField(box);
