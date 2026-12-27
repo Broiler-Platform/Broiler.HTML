@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Drawing;
 using Broiler.HTML.Core.Entities;
@@ -7,6 +8,7 @@ using Broiler.HTML.Core;
 using Broiler.Layout.Engine;
 using System.Net;
 using Broiler.CSS;
+using Broiler.Dom;
 using Broiler.HTML.Core.Utils;
 
 
@@ -498,7 +500,7 @@ internal sealed class DomUtils
 
     private static void WriteHtml(StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen, Dictionary<CssBox, bool>? selectedBoxes, CssBox? selectionRoot)
     {
-        if (box is PlaceholderBox || (box.HtmlTag != null && selectedBoxes != null && !selectedBoxes.ContainsKey(box)))
+        if (box is PlaceholderBox or SvgCopiesBox || (box.HtmlTag != null && selectedBoxes != null && !selectedBoxes.ContainsKey(box)))
             return;
 
         if (box.HtmlTag != null)
@@ -554,10 +556,14 @@ internal sealed class DomUtils
         // index solely for HTML serialization.
         var tagStyles = new Dictionary<string, string>();
 
-        if (box.HtmlTag.HasAttributes())
+        // The tags in an SVG have got the colours that they are painted in. The page may say something else.
+        var attributes = box.SourceElement is { } element && element.NamespaceUri == DomNamespaces.Svg
+            ? element.Attributes.Values.ToDictionary(static attribute => attribute.QualifiedName, static attribute => attribute.Value)
+            : box.HtmlTag.Attributes;
+        if (attributes.Count > 0)
         {
             sb.Append(' ');
-            foreach (var att in box.HtmlTag.Attributes)
+            foreach (var att in attributes)
             {
                 // handle image tags by inserting the image using base64 data
                 if (styleGen == HtmlGenerationStyle.Inline && att.Key == HtmlConstants.Style)

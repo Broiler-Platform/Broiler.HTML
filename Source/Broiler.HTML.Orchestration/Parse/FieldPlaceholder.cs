@@ -63,11 +63,16 @@ internal static class FieldPlaceholder
             text.LineHeight = CssConstants.Normal;
 
         text.Display = CssConstants.Block;
-        foreach (var (property, value) in engine.GetCascadedStyle(element, PseudoElement))
+        var style = engine.GetCascadedStyle(element, PseudoElement);
+        foreach (var (property, value) in style)
         {
             if (IsUpToThePage(property) || (isTextArea && property.Equals("line-height", StringComparison.OrdinalIgnoreCase)))
                 CssUtils.SetPropertyValue(text, property, value);
         }
+
+        if (BackgroundShorthand.ColorOf(style) is { } background)
+            CssUtils.SetPropertyValue(text, BackgroundSyntax.Color, background);
+        CurrentColor.Apply(text, style);
 
         var words = CssBoxHelper.CreateBox(text, baseUrl);
         words.Display = CssConstants.Inline;

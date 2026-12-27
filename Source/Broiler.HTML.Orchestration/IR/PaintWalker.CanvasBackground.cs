@@ -20,8 +20,9 @@ internal static partial class PaintWalker
     /// When <paramref name="viewport"/> is non-empty, CSS2.1&nbsp;§14.2 canvas background
     /// propagation is applied: the root element's background fills the entire viewport.
     /// </summary>
-    public static DisplayList Paint(PaintPlan plan, RectangleF viewport)
+    public static DisplayList Paint(PaintPlan plan, RectangleF viewport, PageDrawings drawings)
     {
+        drawings.Begin();
         var items = new List<DisplayItem>();
 
         // CSS2.1 §14.2: Propagate root/body background to the canvas.
@@ -32,7 +33,7 @@ internal static partial class PaintWalker
         if (viewport.Width > 0 && viewport.Height > 0)
             propagatedFrom = EmitCanvasBackground(plan.Root.Fragment, viewport, items);
 
-        var page = new Page(plan, viewport, propagatedFrom, new ClipState(items));
+        var page = new Page(plan, viewport, propagatedFrom, new ClipState(items, new PaintPlan.Scrolled(viewport)), drawings);
         PaintLayer(plan.Root, items, page);
 
         // CSS Position 4 §top-layer: modal dialogs, open popovers, and their ::backdrops paint
@@ -244,8 +245,12 @@ internal static partial class PaintWalker
         // color-scheme governing the canvas is the document root element's
         // (html). `root` may be the html fragment itself or a synthetic parent.
         var html = FindFragmentByTag(root, "html") ?? FindFirstBlockChild(root) ?? root;
+        return UsesDarkColorScheme(html.Style.ColorScheme);
+    }
 
-        var scheme = html.Style.ColorScheme;
+    /// <summary>Whether a <c>color-scheme</c> comes to a dark one (<see cref="RootUsesDarkColorScheme"/>).</summary>
+    private static bool UsesDarkColorScheme(string? scheme)
+    {
         if (string.IsNullOrWhiteSpace(scheme))
             return false;
 

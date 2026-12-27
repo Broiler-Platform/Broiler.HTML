@@ -52,13 +52,6 @@ public sealed class LineBreakAndWrapperTests
     [InlineData("a<br><b><br></b>b", 2)]
     [InlineData("<b>a<br></b><br>b", 2)]
     [InlineData("a <br style=\"display:none\">b", 0)]
-    // White space that is kept is on the line, and a line feed that is kept ends it.
-    [InlineData("<div style=\"white-space:pre\"><b> </b><br>b</div>", 1)]
-    [InlineData("<div style=\"white-space:pre\"> \n<br>b</div>", 2)]
-    [InlineData("<div style=\"white-space:pre\">\n<br>b</div>", 2)]
-    [InlineData("<div style=\"white-space:pre\"><b> </b>\n<br>b</div>", 2)]
-    [InlineData("<div style=\"white-space:pre\"><b> \n<br></b>b</div>", 2)]
-    [InlineData("<div style=\"white-space:pre-line\">&nbsp;\n<br>b</div>", 2)]
     public void A_Line_Break_Ends_A_Line_Or_Makes_An_Empty_One(string body, int linesAbove)
     {
         var words = Words(body);

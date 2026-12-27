@@ -68,8 +68,12 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
         string type = name == "input" ? HtmlFormQueries.GetInputType(element) : name;
         switch (type)
         {
-            case "hidden" or "checkbox" or "radio" or "range" or "color":
+            case "hidden" or "range" or "color":
             case "select" when element.HasAttribute("multiple"):
+                return;
+            case "checkbox" or "radio":
+                if (field is ToggleBox toggle)
+                    FieldToggle.Arrange(toggle, element, state, engine);
                 return;
             case "submit" or "reset" or "button":
                 ArrangeButton();

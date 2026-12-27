@@ -151,6 +151,12 @@ where the parser or layout cannot yet support the spec rule, or where legacy rul
   further from it. The `line-height` of a `button` has to wait until it centres its content:
   with a page's `line-height: 2`, the text of a 30px tall button is in its middle now, and
   would be 5px higher. Broiler.Layout has no `letter-spacing`.
+- **Checkboxes and radio buttons have a size.** Chromium's sheet gives them none. They are 13px
+  there if nothing else says how large they are, and a grid or a flex container stretches them
+  (WPT `css-grid/stretch-grid-item-checkbox-input`,
+  `css-flexbox/stretch-flex-item-checkbox-input`), with the box drawn in the middle. Here they
+  are 13px in these as well. The browser application lays controls with a white ground over them,
+  as large as their box, so change that with it.
 
 Exit gate:
 

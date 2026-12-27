@@ -258,6 +258,9 @@ public sealed class EndlessWindowTests
     [InlineData(".a{height:100vh;position:relative}.t{position:absolute;inset:0;display:flex;align-items:center}", "<div class=a><nav>Home</nav><div class=t><b>Title</b></div></div>Text")]
     [InlineData(".a{height:100vh;position:relative}.t,.u,.v{position:absolute;top:40%}.u{top:55%}.v{top:70%}", "<div class=a><h1 class=t>Title</h1><p class=u>Subtitle</p><p class=v>Button</p></div>Text")]
     [InlineData("body{min-height:100vh;position:relative}.f{position:absolute;bottom:0}", "Text<div class=f>Footer</div>")]
+    [InlineData("body{min-height:100vh;position:sticky}.f{position:absolute;bottom:0}", "Text<div class=f>Footer</div>")]
+    [InlineData(".a{height:100vh;position:sticky;top:0}.t{position:absolute;top:50%;margin-top:-30px;height:60px}", "<div class=a><div class=t>Title</div></div>Text")]
+    [InlineData(".s{position:sticky;top:0}.i{height:100vh}.c{position:absolute;bottom:20px;left:10px}", "<div class=s><div class=c>Caption</div><div class=i>Slide</div></div>Text")]
     [InlineData(".a{height:100vh;position:relative}.t{position:absolute;bottom:0;height:50%}", "<div class=a>Text<div class=t>Caption</div></div>Text")]
     [InlineData(".s{position:relative}.i{height:100vh}.c{position:absolute;bottom:20px;left:10px}", "<div class=s><div class=c>Caption</div><div class=i>Slide</div></div>Text")]
     [InlineData(".a{height:100vh;position:relative}.t{position:absolute;inset:10%;overflow:auto}", "<div class=a><div class=t>LINES</div></div>Text")]
@@ -383,6 +386,17 @@ public sealed class EndlessWindowTests
         container.MaxSize = new SizeF(800, 0);
         container.PerformLayout();
         Assert.Equal(inEndless, panes.Select(id => Box(container, id)));
+    }
+
+    /// <summary>What a least height leaves is for the row that shares it, and the others are as tall as what is in them.</summary>
+    [Fact]
+    public void A_Row_Takes_What_A_Least_Height_Leaves()
+    {
+        using var container = LaidOut(
+            Page(".a{height:100vh;min-height:300px;display:grid;grid-template-rows:auto minmax(0,1fr) auto}b{height:30px}", "<div class=a><b></b><main id=m>Text</main><b id=f></b></div>"),
+            new SizeF(800, 0));
+
+        Assert.Equal((30, 270, 300), (Box(container, "m").Top, Box(container, "f").Top, Box(container, "f").Bottom));
     }
 
     /// <summary>How wide an image is does not depend on whether the window has a height.</summary>

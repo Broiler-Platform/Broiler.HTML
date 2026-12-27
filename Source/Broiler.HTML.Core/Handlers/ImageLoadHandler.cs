@@ -148,7 +148,8 @@ internal sealed class ImageLoadHandler : IImageLoadHandler
         }
         else
         {
-            var fileInfo = CommonUtils.TryGetFileInfo((uri != null && uri.IsAbsoluteUri) ? uri.AbsolutePath : path);
+            // The path of a URL is encoded, and the name of a file is not: "photo (1).jpg" was looked for as "photo%20(1).jpg".
+            var fileInfo = CommonUtils.TryGetFileInfo(uri is { IsAbsoluteUri: true } ? Uri.UnescapeDataString(uri.AbsolutePath) : path);
             if (fileInfo != null)
             {
                 SetImageFromFile(fileInfo);
@@ -164,9 +165,8 @@ internal sealed class ImageLoadHandler : IImageLoadHandler
     /// <summary>
     /// A source <see cref="CommonUtils.TryGetUri"/> refused, parsed the way a browser's URL parser takes
     /// it: an <c>http(s)</c> URL with an unescaped space or <c>|</c>, which it percent-encodes and
-    /// loads, and -- for a document that may not read local files, where the source can only be a URL
-    /// -- anything that resolves against the document's base. <see langword="null"/> otherwise, which
-    /// leaves a local document's source to the file-path handling it has always had.
+    /// loads, and anything that resolves against the document's base. <see langword="null"/> for a rooted path in a document
+    /// that may read local files, which is the name of one as it stands.
     /// </summary>
     private Uri? ParseAsBrowserWould(string path, Uri? baseUrl)
     {
@@ -174,7 +174,7 @@ internal sealed class ImageLoadHandler : IImageLoadHandler
             (absolute.Scheme == Uri.UriSchemeHttp || absolute.Scheme == Uri.UriSchemeHttps))
             return absolute;
 
-        return !_htmlContainer.AllowsLocalFiles && baseUrl is { IsAbsoluteUri: true } &&
+        return !(_htmlContainer.AllowsLocalFiles && Path.IsPathRooted(path)) && baseUrl is { IsAbsoluteUri: true } &&
                Uri.TryCreate(baseUrl, path, out var resolved) ? resolved : null;
     }
 

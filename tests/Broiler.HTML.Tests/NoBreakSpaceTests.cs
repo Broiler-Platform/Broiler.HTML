@@ -85,8 +85,7 @@ public sealed class NoBreakSpaceTests
         Assert.Equal(Width, Words($"<div style=\"text-align:right\">{line}</div>")("a").Right, 0.1f);
 
     /// <summary>
-    /// A browser moves it out of a table, onto a line of its own above that. The parser leaves it in the table, where it
-    /// must not be a cell.
+    /// The parser moves it out of a table, as a browser's does, onto a line of its own above that. It is no cell there.
     /// </summary>
     [Theory]
     [InlineData("<tr>&nbsp;<td>a</td>&nbsp;<td>b</td>&nbsp;</tr>")]
@@ -94,7 +93,7 @@ public sealed class NoBreakSpaceTests
     [InlineData("<thead>&nbsp;<tr><td>a</td><td>b</td></tr></thead><tfoot>&nbsp;<tr><td>d</td></tr></tfoot>")]
     public void It_Is_No_Cell_Of_A_Table(string rows)
     {
-        var expected = Words($"<table>{rows.Replace("&nbsp;", "")}</table>c");
+        var expected = Words($"&nbsp;<table>{rows.Replace("&nbsp;", "")}</table>c");
         var words = Words($"<table>{rows}</table>c");
 
         Assert.Equal((expected("a"), expected("b"), expected("c")), (words("a"), words("b"), words("c")));

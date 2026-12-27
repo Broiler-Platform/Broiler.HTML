@@ -59,17 +59,15 @@ public static partial class HtmlGraphicsRenderListBuilder
         ArgumentNullException.ThrowIfNull(renderer);
         ArgumentNullException.ThrowIfNull(displayList);
 
-        var list = new BRenderList(displayList.Items.Count + 2);
+        var items = Arrangement.Of(displayList.Items, renderer);
+        var list = new BRenderList(items.Count + 2);
         var images = new List<BImageHandle>();
         var imageCache = new Dictionary<object, BImageHandle>();
         var opacityStack = new Stack<double>();
         var clipStack = new Stack<(bool IsPushed, RectangleF? Visible)>();
-        var transformStack = new Stack<(RectangleF? Visible, bool DrawsRoundBoxes)>();
+        var transformStack = new Stack<RectangleF?>();
         var unsupported = new SortedSet<string>(StringComparer.Ordinal);
         double opacity = 1.0;
-
-        // The software renderer neither turns nor mirrors boxes with round corners or images.
-        bool drawsRoundBoxes = true;
 
         // The box, in the coordinates of the item at hand, outside of which nothing shows; none without a clip.
         RectangleF? visible = IsDrawable(clip) ? clip : null;
@@ -77,9 +75,8 @@ public static partial class HtmlGraphicsRenderListBuilder
         if (IsDrawable(clip))
             list.PushClip(ToRect(clip));
 
-        for (int index = 0; index < displayList.Items.Count; index++)
+        foreach (var item in items)
         {
-            var item = displayList.Items[index];
             switch (item)
             {
                 case FillRectItem fill:
@@ -105,42 +102,11 @@ public static partial class HtmlGraphicsRenderListBuilder
                 case DrawLineItem line:
                     DrawLineFallback(list, line, opacity);
                     break;
-                case DrawSvgRectItem svgRect:
-                    DrawSvgRect(list, svgRect, opacity);
+                case RoundPartItem part:
+                    DrawRoundPart(list, renderer, images, imageCache, part, visible, opacity);
                     break;
-                case DrawSvgLineItem svgLine:
-                    DrawLineFallback(
-                        list,
-                        new DrawLineItem
-                        {
-                            Start = new PointF(svgLine.Bounds.X + svgLine.X1, svgLine.Bounds.Y + svgLine.Y1),
-                            End = new PointF(svgLine.Bounds.X + svgLine.X2, svgLine.Bounds.Y + svgLine.Y2),
-                            Color = svgLine.Stroke,
-                            Width = svgLine.StrokeWidth,
-                        },
-                        opacity);
-                    break;
-                case DrawSvgTextItem svgText:
-                    DrawText(
-                        list,
-                        new DrawTextItem
-                        {
-                            Text = svgText.Text,
-                            FontFamily = svgText.FontFamily,
-                            FontSize = svgText.FontSize,
-                            // The measured font, same as an HTML run carries. SvgTextEnvironment
-                            // builds it at FontSize * PxToPt, so handle.Size * PtToPx is exactly
-                            // FontSize and the two paths need no special case downstream.
-                            FontHandle = svgText.FontHandle,
-                            Color = svgText.Fill,
-                            Origin = new PointF(svgText.Bounds.X + svgText.X, svgText.Bounds.Y + svgText.Y),
-                        },
-                        opacity,
-                        baseline: null);
-                    break;
-                case ClipItem clipItem when drawsRoundBoxes && FindRoundPart(displayList.Items, index) is { } part:
-                    DrawRoundPart(list, renderer, images, imageCache, clipItem, part, visible, opacity);
-                    index += part.Count + 1;
+                case CornerItem corners:
+                    DrawCorners(list, renderer, images, corners, visible, opacity);
                     break;
                 case ClipItem clipItem:
                     bool clips = IsDrawable(clipItem.ClipRect);
@@ -162,9 +128,8 @@ public static partial class HtmlGraphicsRenderListBuilder
                 case TransformItem transform:
                     var matrix = ToMatrix(transform);
                     list.PushTransform(matrix);
-                    transformStack.Push((visible, drawsRoundBoxes));
+                    transformStack.Push(visible);
                     visible = visible is { } shown ? BeforeTransform(matrix, shown) : null;
-                    drawsRoundBoxes &= renderer is not BImageRenderer || matrix is { M11: > 0, M12: 0, M21: 0, M22: > 0 };
                     break;
                 case RestoreTransformItem:
                     // Like an unmatched RestoreItem, an unmatched restore is dropped: BRenderList
@@ -172,7 +137,7 @@ public static partial class HtmlGraphicsRenderListBuilder
                     if (transformStack.Count > 0)
                     {
                         list.PopTransform();
-                        (visible, drawsRoundBoxes) = transformStack.Pop();
+                        visible = transformStack.Pop();
                     }
                     break;
                 case OpacityItem opacityItem:
@@ -182,12 +147,9 @@ public static partial class HtmlGraphicsRenderListBuilder
                 case RestoreOpacityItem:
                     opacity = opacityStack.Count > 0 ? opacityStack.Pop() : 1.0;
                     break;
-                case DrawSvgEllipseItem svgEllipse:
-                    DrawSvgEllipse(list, svgEllipse, opacity);
-                    break;
-                case BlendModeItem when FindBlendedBackground(displayList.Items, index) is { } background:
-                    DrawBlendedBackground(list, renderer, images, background, visible, opacity);
-                    index += background.Items.Count + 1;
+                // As one image of it: the render list cannot blend.
+                case BlendedBackgroundItem background:
+                    DrawAsImage(list, renderer, images, background.Items, VisiblePart(background.Bounds, visible), scale: 1, opacity);
                     break;
                 case BlendModeItem:
                 case RestoreBlendModeItem:
@@ -235,27 +197,8 @@ public static partial class HtmlGraphicsRenderListBuilder
     /// The box around all that <paramref name="matrix"/> maps into <paramref name="shown"/>. It is empty for a
     /// matrix that flattens its content, of which nothing shows.
     /// </summary>
-    private static RectangleF BeforeTransform(BMatrix3x2 matrix, RectangleF shown)
-    {
-        double determinant = (matrix.M11 * matrix.M22) - (matrix.M12 * matrix.M21);
-        if (determinant == 0 || !double.IsFinite(determinant))
-            return RectangleF.Empty;
-
-        ReadOnlySpan<PointF> corners =
-            [new(shown.Left, shown.Top), new(shown.Right, shown.Top), new(shown.Right, shown.Bottom), new(shown.Left, shown.Bottom)];
-        double left = double.PositiveInfinity, top = double.PositiveInfinity;
-        double right = double.NegativeInfinity, bottom = double.NegativeInfinity;
-        foreach (var corner in corners)
-        {
-            double dx = corner.X - matrix.M31, dy = corner.Y - matrix.M32;
-            double x = ((dx * matrix.M22) - (dy * matrix.M21)) / determinant;
-            double y = ((dy * matrix.M11) - (dx * matrix.M12)) / determinant;
-            (left, right) = (Math.Min(left, x), Math.Max(right, x));
-            (top, bottom) = (Math.Min(top, y), Math.Max(bottom, y));
-        }
-
-        return RectangleF.FromLTRB((float)left, (float)top, (float)right, (float)bottom);
-    }
+    private static RectangleF BeforeTransform(BMatrix3x2 matrix, RectangleF shown) =>
+        Inverse(matrix) is { } back ? BoxAround(back, shown) : RectangleF.Empty;
 
     private static void FillRect(BRenderList list, RectangleF rect, BColor color, double opacity)
     {
@@ -276,11 +219,16 @@ public static partial class HtmlGraphicsRenderListBuilder
         bool bottomLeft = IsMitred(item.BottomColor, item.BottomStyle, widths.Bottom, item.LeftColor, item.LeftStyle, widths.Left, opacity);
         bool bottomRight = IsMitred(item.BottomColor, item.BottomStyle, widths.Bottom, item.RightColor, item.RightStyle, widths.Right, opacity);
 
-        // A side stops short of a mitred corner, which is drawn on its own below.
+        // A side stops short of a mitred corner, which is drawn on its own below. Where one lets something through, the corner
+        // belongs to the horizontal side alone, or it would be darker.
+        float rightStart = topRight || IsSeeThrough(item.TopColor, item.TopStyle, widths.Top, item.RightColor, item.RightStyle, widths.Right, opacity) ? top : 0;
+        float rightEnd = bottomRight || IsSeeThrough(item.BottomColor, item.BottomStyle, widths.Bottom, item.RightColor, item.RightStyle, widths.Right, opacity) ? bottom : 0;
+        float leftStart = topLeft || IsSeeThrough(item.TopColor, item.TopStyle, widths.Top, item.LeftColor, item.LeftStyle, widths.Left, opacity) ? top : 0;
+        float leftEnd = bottomLeft || IsSeeThrough(item.BottomColor, item.BottomStyle, widths.Bottom, item.LeftColor, item.LeftStyle, widths.Left, opacity) ? bottom : 0;
         DrawBorderSide(list, isHorizontal: true, RectangleF.FromLTRB(bounds.Left + (topLeft ? left : 0), bounds.Top, bounds.Right - (topRight ? right : 0), bounds.Top + top), item.TopColor, item.TopStyle, widths.Top, opacity);
-        DrawBorderSide(list, isHorizontal: false, RectangleF.FromLTRB(bounds.Right - right, bounds.Top + (topRight ? top : 0), bounds.Right, bounds.Bottom - (bottomRight ? bottom : 0)), item.RightColor, item.RightStyle, widths.Right, opacity);
+        DrawBorderSide(list, isHorizontal: false, RectangleF.FromLTRB(bounds.Right - right, bounds.Top + rightStart, bounds.Right, bounds.Bottom - rightEnd), item.RightColor, item.RightStyle, widths.Right, opacity);
         DrawBorderSide(list, isHorizontal: true, RectangleF.FromLTRB(bounds.Left + (bottomLeft ? left : 0), bounds.Bottom - bottom, bounds.Right - (bottomRight ? right : 0), bounds.Bottom), item.BottomColor, item.BottomStyle, widths.Bottom, opacity);
-        DrawBorderSide(list, isHorizontal: false, RectangleF.FromLTRB(bounds.Left, bounds.Top + (topLeft ? top : 0), bounds.Left + left, bounds.Bottom - (bottomLeft ? bottom : 0)), item.LeftColor, item.LeftStyle, widths.Left, opacity);
+        DrawBorderSide(list, isHorizontal: false, RectangleF.FromLTRB(bounds.Left, bounds.Top + leftStart, bounds.Left + left, bounds.Bottom - leftEnd), item.LeftColor, item.LeftStyle, widths.Left, opacity);
 
         if (topLeft)
             DrawMitredCorner(list, RectangleF.FromLTRB(bounds.Left, bounds.Top, bounds.Left + left, bounds.Top + top),
@@ -305,15 +253,22 @@ public static partial class HtmlGraphicsRenderListBuilder
     /// Each side used to be a rectangle the full length of its edge, so at a corner the side drawn
     /// last covered the other. Acid2's nose is two boxes of nothing but borders, a black side between
     /// two yellow ones, whose joins draw a black diamond; Broiler drew a black square. A corner whose
-    /// sides agree keeps the overlapping rectangles, which look the same and need no triangle, and a
-    /// translucent one keeps them too, since the mitre is drawn over a filled corner and would
-    /// composite twice.
+    /// sides agree keeps the overlapping rectangles, which look the same and need no triangle. One
+    /// that lets something through has no mitre either, which is drawn over a filled corner and
+    /// would composite twice: it belongs to the horizontal side.
     /// </remarks>
     private static bool IsMitred(BColor horizontalColor, string horizontalStyle, double horizontalWidth,
         BColor verticalColor, string verticalStyle, double verticalWidth, double opacity) =>
         opacity >= 1
         && horizontalColor != verticalColor
         && horizontalColor.A == 255 && verticalColor.A == 255
+        && IsSolidFill(horizontalStyle, horizontalWidth)
+        && IsSolidFill(verticalStyle, verticalWidth);
+
+    /// <summary>Whether something shows through a corner that both of its sides would fill.</summary>
+    private static bool IsSeeThrough(BColor horizontalColor, string horizontalStyle, double horizontalWidth,
+        BColor verticalColor, string verticalStyle, double verticalWidth, double opacity) =>
+        (opacity < 1 || horizontalColor.A < 255 || verticalColor.A < 255)
         && IsSolidFill(horizontalStyle, horizontalWidth)
         && IsSolidFill(verticalStyle, verticalWidth);
 
@@ -334,29 +289,6 @@ public static partial class HtmlGraphicsRenderListBuilder
     {
         FillRect(list, corner, verticalColor, opacity);
         list.FillTriangle(ToPoint(outer), ToPoint(alongEdge), ToPoint(inner), ToColor(horizontalColor, opacity));
-    }
-
-    /// <summary>
-    /// An SVG ellipse, as a rounded rectangle whose corner radii are its own semi-axes — which is
-    /// an ellipse exactly, not an approximation of one. Without this the item had no case at all
-    /// and every <c>&lt;ellipse&gt;</c> and <c>&lt;circle&gt;</c> vanished from the page.
-    /// </summary>
-    private static void DrawSvgEllipse(BRenderList list, DrawSvgEllipseItem item, double opacity)
-    {
-        if (item.Rx <= 0 || item.Ry <= 0 || opacity <= 0)
-            return;
-
-        var bounds = new BRect(
-            item.Bounds.X + item.Cx - item.Rx,
-            item.Bounds.Y + item.Cy - item.Ry,
-            item.Rx * 2,
-            item.Ry * 2);
-
-        if (!item.Fill.IsEmpty && item.Fill.A > 0)
-            list.FillRoundedRect(bounds, ToColor(item.Fill, opacity), item.Rx, item.Ry);
-
-        if (!item.Stroke.IsEmpty && item.Stroke.A > 0 && item.StrokeWidth > 0)
-            list.StrokeRoundedRect(bounds, ToColor(item.Stroke, opacity), item.Rx, item.Ry, item.StrokeWidth);
     }
 
     private static void DrawBorderSide(BRenderList list, bool isHorizontal, RectangleF rect, BColor color, string style, double width, double opacity)
@@ -397,12 +329,10 @@ public static partial class HtmlGraphicsRenderListBuilder
     private static void DrawTextBackground(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
         DrawTextItem item, RectangleF? visible, double opacity)
     {
-        if (item.FontHandle is not BFont font || opacity <= 0)
+        if (item.FontHandle is not BFont || opacity <= 0)
             return;
 
-        // Letters may reach some way out of the box of their word: leaning ones, or those of a script.
-        float reach = (float)font.Height * 0.3f;
-        RectangleF shown = VisiblePart(RectangleF.Inflate(item.Bounds, reach, reach), visible);
+        RectangleF shown = VisiblePart(RGraphicsRasterBackend.ReachOf(item), visible);
         if (!IsDrawable(shown))
             return;
 
@@ -456,17 +386,12 @@ public static partial class HtmlGraphicsRenderListBuilder
             item is BlendModeItem group && string.Equals(group.Mode, "normal", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>A background whose images blend, as one image of it: <see cref="BRenderList"/> cannot blend.</summary>
-    private static void DrawBlendedBackground(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
-        DisplayList background, RectangleF? visible, double opacity)
-    {
-        var bounds = background.Items
-            .Where(static item => item is FillRectItem or DrawTiledImageItem or DrawTiledGradientItem or DrawBorderItem)
-            .Select(static item => item.Bounds)
-            .DefaultIfEmpty()
-            .Aggregate(RectangleF.Union);
-        DrawAsImage(list, renderer, images, background, VisiblePart(bounds, visible), scale: 1, opacity);
-    }
+    /// <summary>The box around all that is painted.</summary>
+    private static RectangleF BoundsOf(DisplayList items) => items.Items
+        .Where(static item => item is FillRectItem or DrawTiledImageItem or DrawTiledGradientItem or DrawBorderItem)
+        .Select(static item => item.Bounds)
+        .DefaultIfEmpty()
+        .Aggregate(RectangleF.Union);
 
     /// <summary>What <paramref name="items"/> show in <paramref name="shown"/>, as one image.</summary>
     private static void DrawAsImage(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
@@ -614,36 +539,28 @@ public static partial class HtmlGraphicsRenderListBuilder
     private static void DrawImage(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
         Dictionary<object, BImageHandle> imageCache, object? imageHandle, RectangleF source, RectangleF destination, double opacity)
     {
-        if (imageHandle == null || !IsDrawable(destination) || opacity <= 0)
+        if (imageHandle is not BImage picture || !IsDrawable(destination) || opacity <= 0)
             return;
 
-        BImageHandle image = GetImage(renderer, images, imageCache, imageHandle);
-        if (!image.IsValid)
-            return;
-
-        if (!IsDrawable(source))
-            source = new RectangleF(0, 0, (float)image.PixelSize.Width, (float)image.PixelSize.Height);
-
-        list.DrawImage(image, ToRect(source), ToRect(destination), opacity);
+        BImageHandle image = GetImage(renderer, images, imageCache, picture, destination.Size, ref source);
+        if (image.IsValid)
+            list.DrawImage(image, ToRect(source), ToRect(destination), opacity);
     }
 
     private static void DrawTiledImage(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
         Dictionary<object, BImageHandle> imageCache, DrawTiledImageItem item, double opacity)
     {
-        if (item.ImageHandle == null || !IsDrawable(item.FillRect) || opacity <= 0)
+        if (item.ImageHandle is not BImage picture || !IsDrawable(item.FillRect) || opacity <= 0)
             return;
 
-        BImageHandle image = GetImage(renderer, images, imageCache, item.ImageHandle);
-        if (!image.IsValid)
-            return;
-
-        RectangleF source = IsDrawable(item.SourceRect)
-            ? item.SourceRect
-            : new RectangleF(0, 0, (float)image.PixelSize.Width, (float)image.PixelSize.Height);
-
-        float tileWidth = item.TileWidth > 0 ? item.TileWidth : source.Width;
-        float tileHeight = item.TileHeight > 0 ? item.TileHeight : source.Height;
+        RectangleF source = item.SourceRect;
+        float tileWidth = item.TileWidth > 0 ? item.TileWidth : IsDrawable(source) ? source.Width : (float)picture.Width;
+        float tileHeight = item.TileHeight > 0 ? item.TileHeight : IsDrawable(source) ? source.Height : (float)picture.Height;
         if (tileWidth <= 0 || tileHeight <= 0)
+            return;
+
+        BImageHandle image = GetImage(renderer, images, imageCache, picture, new SizeF(tileWidth, tileHeight), ref source);
+        if (!image.IsValid)
             return;
 
         RectangleF fill = item.FillRect;
@@ -693,18 +610,26 @@ public static partial class HtmlGraphicsRenderListBuilder
         list.PopClip();
     }
 
-    private static BImageHandle GetImage(IBroilerRenderer renderer, List<BImageHandle> images, 
-        Dictionary<object, BImageHandle> imageCache, object imageHandle)
+    /// <summary>The image of a picture as it is best drawn in a size (<see cref="ISizedPicture"/>).</summary>
+    /// <param name="shown">The size in which the part is shown.</param>
+    /// <param name="part">The part of the picture that is shown, all of it if that is empty. It comes back in pixels of the image.</param>
+    private static BImageHandle GetImage(IBroilerRenderer renderer, List<BImageHandle> images,
+        Dictionary<object, BImageHandle> imageCache, BImage picture, SizeF shown, ref RectangleF part)
     {
-        if (imageCache.TryGetValue(imageHandle, out BImageHandle cached))
+        if (!IsDrawable(part))
+            part = new RectangleF(0, 0, (float)picture.Width, (float)picture.Height);
+
+        int scale = ImageScale(renderer);
+        (picture, part) = ISizedPicture.ForSize(picture, part, shown, new SizeF(scale, scale));
+        if (imageCache.TryGetValue(picture, out BImageHandle cached))
             return cached;
 
-        if (!Image.HtmlRender.TryCreatePixelBuffer(imageHandle, out BPixelBuffer? pixels))
+        if (!Image.HtmlRender.TryCreatePixelBuffer(picture, out BPixelBuffer? pixels))
             return BImageHandle.Invalid;
 
         BImageHandle image = renderer.CreateImage(pixels);
         images.Add(image);
-        imageCache[imageHandle] = image;
+        imageCache[picture] = image;
         return image;
     }
 
@@ -712,52 +637,16 @@ public static partial class HtmlGraphicsRenderListBuilder
         string.Equals(style, "dashed", StringComparison.OrdinalIgnoreCase)
         || string.Equals(style, "dotted", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// A dashed or dotted side, as a run of solid rectangles. Both styles used to fall through to
-    /// the solid case, so a dashed rule was indistinguishable from a solid one.
-    /// </summary>
-    /// <remarks>
-    /// CSS does not specify dash geometry, and engines differ; these are the conventional
-    /// proportions — dashes three times the border width with equal gaps, dots one width square
-    /// with one width between. The run is fitted to the side's length so it starts and ends on a
-    /// dash rather than being cut mid-gap, which is what makes a short side still read as dashed.
-    /// </remarks>
-    private static void DrawDashedBorderSide(BRenderList list, bool horizontal, RectangleF rect, BColor color, string style, double width, double opacity)
+    /// <summary>A dashed or dotted side, as a rectangle for each dash and a circle for each dot, if that is not too small for one.</summary>
+    private static void DrawDashedBorderSide(BRenderList list, bool isHorizontal, RectangleF side, BColor color, string style, double width, double opacity)
     {
-        double length = horizontal ? rect.Width : rect.Height;
-        if (length <= 0)
-            return;
-
-        bool dotted = string.Equals(style, "dotted", StringComparison.OrdinalIgnoreCase);
-        double dash = Math.Max(1d, dotted ? width : width * 3d);
-        double gap = Math.Max(1d, width);
-
-        // Fit a whole number of periods so the side ends on a dash. One period minimum: a side
-        // shorter than a single dash is drawn solid, which is what every engine does.
-        int periods = (int)Math.Round((length + gap) / (dash + gap), MidpointRounding.AwayFromZero);
-        if (periods <= 1)
+        bool isDotted = string.Equals(style, "dotted", StringComparison.OrdinalIgnoreCase);
+        foreach (var part in DashedSide.PartsOf(side, isHorizontal, width, isDotted))
         {
-            FillRect(list, rect, color, opacity);
-            return;
-        }
-
-        double period = (length + gap) / periods;
-        double dashLength = Math.Max(1d, period - gap);
-
-        for (int index = 0; index < periods; index++)
-        {
-            double offset = index * period;
-            double span = Math.Min(dashLength, length - offset);
-            if (span <= 0)
-                break;
-
-            FillRect(
-                list,
-                horizontal
-                    ? new RectangleF((float)(rect.X + offset), rect.Y, (float)span, rect.Height)
-                    : new RectangleF(rect.X, (float)(rect.Y + offset), rect.Width, (float)span),
-                color,
-                opacity);
+            if (DashedSide.HasRoundDots(width, isDotted))
+                list.FillRoundedRect(ToRect(part), ToColor(color, opacity), part.Width / 2, part.Height / 2);
+            else
+                FillRect(list, part, color, opacity);
         }
     }
 
@@ -812,9 +701,8 @@ public static partial class HtmlGraphicsRenderListBuilder
         }
 
         // A diagonal segment: the two cases above are the axis-aligned ones, and anything else used
-        // to fall off the end of this method and simply not be drawn — which is every SVG diagonal
-        // and every slanted rule. Rotating the coordinate system turns it back into the horizontal
-        // case, which needs no primitive BRenderList lacks.
+        // to fall off the end of this method and simply not be drawn. Rotating the coordinate system
+        // turns it back into the horizontal case, which needs no primitive BRenderList lacks.
         double dx = item.End.X - item.Start.X;
         double dy = item.End.Y - item.Start.Y;
         double length = Math.Sqrt((dx * dx) + (dy * dy));
@@ -829,14 +717,6 @@ public static partial class HtmlGraphicsRenderListBuilder
             new BRect(0, -item.Width / 2d, length, item.Width),
             ToColor(item.Color, opacity));
         list.PopTransform();
-    }
-
-    private static void DrawSvgRect(BRenderList list, DrawSvgRectItem item, double opacity)
-    {
-        var rect = new RectangleF(item.Bounds.X + item.X, item.Bounds.Y + item.Y, item.Width, item.Height);
-        FillRect(list, rect, item.Fill, opacity);
-        if (!item.Stroke.IsEmpty && item.StrokeWidth > 0)
-            list.StrokeRect(ToRect(rect), ToColor(item.Stroke, opacity), item.StrokeWidth);
     }
 
     private static BMatrix3x2 ToMatrix(TransformItem item)
