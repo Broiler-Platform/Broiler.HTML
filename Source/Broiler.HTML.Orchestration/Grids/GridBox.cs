@@ -94,6 +94,11 @@ internal sealed partial class GridBox : CssBox
             grid.Display = "flow-root";
         else if (grid.VerticalAlign is CssConstants.Top or CssConstants.Bottom)
             grid.Display = CssConstants.InlineBlock;
+
+        // Layout leaves an item without words for later, and then measures the words in it. If this box got its first ones only then, it was no such item
+        // any more, and was not laid out at all. That was so in a grid with a width of its own, which nobody measures before. So it has a word from the start.
+        if (_isOnLine)
+            Words.Add(new CssRectWord(this, "", hasSpaceBefore: false, hasSpaceAfter: false));
         grid.AlignContent = CssConstants.Normal;
         grid.GridTemplateColumns = grid.GridTemplateRows = CssConstants.None;
         grid.GridAutoColumns = grid.GridAutoRows = CssConstants.Auto;

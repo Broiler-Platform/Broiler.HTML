@@ -260,4 +260,36 @@ public sealed class GridContentTests
     private static string Styled(string style, params string[] content) => $"<div style=\"{style}\">{string.Concat(content)}</div>";
 
     private static string Picture(string style = "") => $"<img src=\"{TestContent.Picture(BColor.FromArgb(255, 0, 128, 128))}\" style=\"{style}\">";
+
+    /// <summary>
+    /// A grid on a line that says how wide it is has its items in it, whatever it stands on. There was nothing in one that stood on the text of
+    /// the line, and it was as tall as its borders.
+    /// </summary>
+    [Theory]
+    [InlineData("width:50px")]
+    [InlineData("width:25%")]
+    [InlineData("width:50px;vertical-align:top")]
+    [InlineData("width:50px;vertical-align:middle")]
+    [InlineData("width:50px;height:20px")]
+    [InlineData("max-width:50px")]
+    public void One_On_A_Line_With_A_Width_Has_Its_Items(string style)
+    {
+        string letters = string.Join(' ', Letter("20x10", "red"), Letter("20x10", "lime"), Letter("20x10", "blue"));
+        foreach (string content in new[] { $"<div>{letters}</div>", $"<span>{letters}</span>" })
+        {
+            AssertShows(Styled("font-size:0;line-height:0", Grid("display:inline-grid;" + style, content)) + Below,
+                "0 0 20 10 red, 20 0 20 10 lime, 0 10 20 10 blue, 0 20 200 4 black");
+        }
+    }
+
+    [Theory]
+    [InlineData("div")]
+    [InlineData("button")]
+    public void Text_In_One_On_A_Line_Wraps_At_Its_Width(string tag)
+    {
+        AssertAlike(PageOf("inline-flex"), PageOf("inline-grid"));
+
+        string PageOf(string display) =>
+            $"<{tag} style=\"font:16px/20px sans-serif;text-align:left;width:90px;display:{display}\">Two words that wrap here</{tag}>{Below}";
+    }
 }
