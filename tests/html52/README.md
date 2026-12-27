@@ -23,7 +23,7 @@ tests/html52/
   coverage/                  Coverage maps for spec areas and planned work.
   assets/                    Local fonts, images, SVG, CSS, and XML fixtures.
   cases/                     Hand-authored input documents.
-  references/                Checked-in expected outputs.
+  references/                Checked-in expected outputs; a linux/ folder overrides them on Linux.
   generated/                 Reproducible generated cases and expectations.
 ```
 

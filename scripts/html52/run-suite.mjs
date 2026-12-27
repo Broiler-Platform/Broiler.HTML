@@ -16,6 +16,7 @@ import {
   readManifestWithGenerated,
   repositoryRoot,
   resolveFrom,
+  resolvePlatformReference,
   writeJson,
   writeText
 } from './common.mjs';
@@ -336,7 +337,7 @@ async function executeRenderExpectation(testCase, expectationPath, caseDirectory
   const actualPath = path.join(caseDirectory, 'render.actual.png');
   const diffPath = path.join(caseDirectory, 'render.diff.png');
   const reportPath = path.join(caseDirectory, 'render.report.json');
-  const expectedPath = resolveFrom(options.manifestPath, expectationPath);
+  const expectedPath = await resolvePlatformReference(resolveFrom(options.manifestPath, expectationPath));
   const inputPath = resolveFrom(options.manifestPath, testCase.input);
 
   if (!(await fileExists(expectedPath))) {
@@ -413,7 +414,7 @@ async function executeRenderExpectation(testCase, expectationPath, caseDirectory
 async function executeJsonExpectation(testCase, expectationName, expectationPath, caseDirectory, options, defaults) {
   const command = supportedExpectations.get(expectationName);
   const actualPath = path.join(caseDirectory, `${expectationName}.actual.json`);
-  const expectedPath = resolveFrom(options.manifestPath, expectationPath);
+  const expectedPath = await resolvePlatformReference(resolveFrom(options.manifestPath, expectationPath));
   const inputPath = resolveFrom(options.manifestPath, testCase.input);
 
   if (!(await fileExists(expectedPath))) {

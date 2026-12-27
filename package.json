@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Playwright-based non-JS WPT runner for Broiler.HTML compliance checks.",
   "scripts": {
-    "test": "node --test scripts/wpt/*.test.mjs",
+    "test": "node --test scripts/wpt/*.test.mjs scripts/html52/*.test.mjs",
     "html52:coverage": "node ./scripts/html52/summarize-coverage.mjs",
     "html52:css": "node ./scripts/html52/run-suite.mjs --cluster css --cluster layout --cluster painting --cluster text-i18n --cluster css-modules",
     "html52:css-generate-phase2-implementation": "node ./scripts/html52/generate-css-module-phase2-implementation-fixtures.mjs",
