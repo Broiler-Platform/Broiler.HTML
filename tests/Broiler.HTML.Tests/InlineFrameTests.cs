@@ -209,6 +209,53 @@ public sealed class InlineFrameTests
         Assert.Equal(new PointF(180, 62), Rounded(container.GetElementRectangle("p")!.Value).Location);
     }
 
+    private const string Anchor = "<div style=\"position:absolute;left:10px;top:4px;width:20px;height:6px;anchor-name:--a\"></div>";
+
+    /// <summary>
+    /// A box with its place, and maybe its size, from an anchor in the same element. The anchor is laid out again when all is where it stays, and
+    /// the box, which goes by it, had no size after that.
+    /// </summary>
+    [Theory]
+    [InlineData("position-area:bottom right;place-self:stretch", "30 35 30 9")]
+    [InlineData("position-area:bottom left;place-self:stretch", "0 35 10 9")]
+    [InlineData("position-area:bottom right;width:100%;height:100%", "30 35 30 9")]
+    [InlineData("position-area:bottom right;width:12px;height:8px", "30 35 12 8")]
+    [InlineData("left:anchor(right);top:anchor(bottom);width:12px;height:8px", "30 35 12 8")]
+    public void A_Box_In_It_Goes_By_An_Anchor(string style, string expected)
+    {
+        string box = $"<div id=p style=\"position:absolute;position-anchor:--a;{style}\"></div>";
+        AssertAnchored($"<div style=\"height:25px\"></div><a style=\"position:relative\">{Word(60)}{Anchor}{box}</a>", expected);
+    }
+
+    /// <summary>Boxes that are anchored elsewhere are placed once more with those in an element, and stay as they are.</summary>
+    [Theory]
+    [InlineData("position-area:bottom right;place-self:stretch;padding:10%")]
+    [InlineData("position-area:bottom right;place-self:stretch;margin:5%")]
+    [InlineData("position-area:bottom right;width:50%;height:20px;padding:5%")]
+    [InlineData("position-area:right;padding:10%")]
+    public void An_Anchored_Box_Elsewhere_Stays(string style)
+    {
+        string page = $"<div style=\"position:relative;width:100px;height:60px\">{Anchor}<div id=p style=\"position:absolute;position-anchor:--a;{style}\"></div></div>";
+        var alone = AnchoredPlaceOf(page);
+        Assert.Equal(alone, AnchoredPlaceOf(page + $"<a style=\"position:relative\">{Word(60)}<b style=\"position:absolute;left:0;top:0\">x</b></a>"));
+    }
+
+    private static void AssertAnchored(string body, string expected)
+    {
+        var found = AnchoredPlaceOf(body);
+        float[] wanted = [.. expected.Split(' ').Select(float.Parse)];
+        float[] places = [found.X, found.Y, found.Width, found.Height];
+        Assert.True(places.Zip(wanted).All(static pair => Math.Abs(pair.First - pair.Second) <= 1.1), $"The box is at {found} instead of {expected}.");
+    }
+
+    private static RectangleF AnchoredPlaceOf(string body)
+    {
+        using var container = new HtmlContainer { MaxSize = new SizeF(Width, Height), PlacesAnchoredBoxes = true };
+        container.SetHtmlWithStyleSet($"<!DOCTYPE html><html><body style=\"margin:0;font:16px/20px monospace\">{body}</body></html>");
+        container.PerformLayout();
+        return container.GetElementRectangle("p")!.Value;
+    }
+
     private static void AssertPlaces(string page, string style, string content, string places)
     {
         foreach (var (place, expected) in Places.Zip(places.Split(", ")))

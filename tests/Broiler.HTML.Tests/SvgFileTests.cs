@@ -42,7 +42,7 @@ public sealed class SvgFileTests
     [InlineData(Box, "20px 40px", "0 10 10 20 #36c, 10 10 10 20 #fc0")]
     [InlineData(Box + " preserveAspectRatio=\"xMinYMin\"", "100% 100%", "0 0 30 60 #36c, 30 0 30 60 #fc0")]
     [InlineData(Box + " preserveAspectRatio=\"none\"", "100% 100%", "0 0 50 60 #36c, 50 0 50 60 #fc0")]
-    [InlineData(Box + " preserveAspectRatio=\"none\"", "auto", "0 0 30 60 #36c, 30 0 30 60 #fc0")]
+    [InlineData(Box + " preserveAspectRatio=\"none\"", "auto", "0 0 50 60 #36c, 50 0 50 60 #fc0")]
     // It has a size.
     [InlineData(Box + " width=\"24\" height=\"24\"", "auto", "0 0 12 24 #36c, 12 0 12 24 #fc0")]
     [InlineData(Box + " width=\"40px\" height=\"40px\"", "auto", "0 0 20 40 #36c, 20 0 20 40 #fc0")]

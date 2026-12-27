@@ -1782,9 +1782,16 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
                 Root.Size = new SizeF(width, rootHeight);
                 ActualSize = SizeF.Empty;
                 LayoutPassCounter.Record();
+                var spacing = NativeAnchorPlacement.Enabled ? new AnchoredSpacing(Root) : null;
                 Grids.Grids.LayOut(Root, environment);
                 PlacedPictures.LayOut(Root, environment, moves: PlacesAnchoredBoxes);
-                PlacedAgain.LayOutInlineFrames(Root, environment);
+
+                // That moves anchors, and takes the size and the place from the boxes that have these from one.
+                if (PlacedAgain.LayOutInlineFrames(Root, environment) && spacing is not null)
+                {
+                    spacing.Restore();
+                    CssBox.RunNativeAnchorPlacement(Root);
+                }
             }
         }
     }
