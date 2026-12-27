@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using Broiler.CSS;
 using Broiler.Layout;
@@ -10,10 +11,10 @@ namespace Broiler.HTML.Orchestration.Parse;
 /// Marks the place in the text of a positioned box that the page gives no other, and tells the box where that is (CSS 2.1 §10.3.7 and §10.6.4):
 /// what is inline is where the text has got to, and a block is below that line, where the lines begin.
 /// </summary>
-internal sealed class TextPlace : CssBox
+internal sealed class TextPlace : CssBox, IPlacesBoxes
 {
-    private readonly CssBox _box;
-    private readonly bool _isInline, _isLineEmpty;
+    private readonly bool _isInline, _isLineEmpty, _isPicture;
+    private CssBox _box;
 
     /// <param name="isInline">Whether the box is one that would stand in the text.</param>
     /// <param name="isLineEmpty">Whether there is nothing on the line before the box. Then a block is at the top of the line.</param>
@@ -21,8 +22,10 @@ internal sealed class TextPlace : CssBox
     {
         InheritStyle();
         Position = CssConstants.Absolute;
-        (_box, _isInline, _isLineEmpty) = (box, isInline, isLineEmpty);
+        (_box, _isInline, _isLineEmpty, _isPicture) = (box, isInline, isLineEmpty, box is CssBoxImage);
     }
+
+    public void Replace(IReadOnlyDictionary<CssBox, CssBox> replaced) => _box = replaced.GetValueOrDefault(_box, _box);
 
     /// <summary>Layout comes to what is positioned on its lines once they are made, in the order it is there.</summary>
     protected override void PerformLayoutImp(ILayoutEnvironment g)
@@ -50,7 +53,7 @@ internal sealed class TextPlace : CssBox
             block, Location.X - block.Location.X, Location.Y - block.Location.Y, 0, IsRightToLeft: false, IsAligned: false);
 
         // A picture is in a float, which has been laid out with the lines.
-        if (_box is CssBoxImage)
+        if (_isPicture)
             _box.PerformLayout(g);
     }
 

@@ -49,6 +49,9 @@ internal sealed class LayoutTreeBuilder
     private HtmlStyleSet? _documentIndependentStyleSet;
     private HtmlContainerInt? _htmlContainer;
 
+    // The generated texts of the document that is being styled.
+    private GeneratedContent _generatedContent = new();
+
     public LayoutTreeBuilder(IStylesheetLoader stylesheetLoader)
     {
         ArgumentNullException.ThrowIfNull(stylesheetLoader);
@@ -149,6 +152,7 @@ internal sealed class LayoutTreeBuilder
                 engine,
                 GeneratesPseudoElements(styleSet, before: true),
                 GeneratesPseudoElements(styleSet, before: false));
+            _generatedContent.Complete(root, engine);
             GenerateNativeBackdrops(root, engine, baseUrl);
             CurrentColor.Resolve(root);
             if (engine is not null)
@@ -175,10 +179,9 @@ internal sealed class LayoutTreeBuilder
             CorrectFramesetBoxes(root);
             CorrectIframeBoxes(root);
             CorrectVideoBoxes(root);
-            CorrectCanvasBoxes(root);
+            CorrectCanvasBoxes(root, htmlContainer.ShowsCanvasFallback);
             CorrectVerticalPictures(root);
             CorrectProgressBoxes(root, baseUrl);
-            CorrectSelectMultipleBoxes(root, baseUrl);
 
             // CSS2.1 §17.2.1 'generate missing parents': a table-row / row group /
             // table-cell sitting outside the table box it requires is neither block nor
@@ -236,7 +239,8 @@ internal sealed class LayoutTreeBuilder
             Broiler.Layout.Engine.CssStyleRecalc.Warm(nestedRoot, engine);
 
         var parentAuthorEngine = _authorEngine;
-        _authorEngine = authorEngine;
+        var parentContent = _generatedContent;
+        (_authorEngine, _generatedContent) = (authorEngine, new GeneratedContent());
         try
         {
             CascadeApplyStyles(
@@ -246,12 +250,13 @@ internal sealed class LayoutTreeBuilder
                 engine,
                 GeneratesPseudoElements(styleSet, before: true),
                 GeneratesPseudoElements(styleSet, before: false));
+            _generatedContent.Complete(nestedRoot, engine);
             if (engine is not null)
                 SvgPresentation.Prepare(nestedRoot, engine, authorEngine);
         }
         finally
         {
-            _authorEngine = parentAuthorEngine;
+            (_authorEngine, _generatedContent) = (parentAuthorEngine, parentContent);
         }
     }
 
@@ -657,7 +662,7 @@ internal sealed class LayoutTreeBuilder
     /// <summary>
     /// Creates generated-content boxes from the shared pseudo-element cascade.
     /// </summary>
-    private static void ApplyPseudoElementBoxes(
+    private void ApplyPseudoElementBoxes(
         CssBox box,
         Broiler.CSS.Dom.CssStyleEngine? engine,
         Uri baseUrl,
@@ -689,7 +694,7 @@ internal sealed class LayoutTreeBuilder
     /// For <c>::before</c>, the box is inserted as the first child;
     /// for <c>::after</c>, it is appended as the last child.
     /// </summary>
-    private static void CreatePseudoElementBox(
+    private void CreatePseudoElementBox(
         CssBox parentBox,
         IReadOnlyDictionary<string, string> properties,
         bool isBefore,
@@ -738,29 +743,50 @@ internal sealed class LayoutTreeBuilder
         // inline, a floated ::after with text laid out no content and painted nothing.
         BlockifyFloat(pseudoBox);
 
-        if (TryExtractPseudoElementImageUrl(contentValue, out var imageUrl))
-        {
-            // The image is rendered by the nested CssBoxImage below. Reset the
-            // wrapper box's content value so the extracted URL is not retained as
-            // generic generated content on the wrapper, which would otherwise
-            // make later pseudo-box handling treat the wrapper as still owning
-            // the original url(...) payload instead of the nested image box.
+        _generatedContent.Add(pseudoBox, properties);
+
+        // A host that has taken the style over itself may write an address or a text as it stands.
+        var items = ContentItem.Parse(contentValue, parentBox.SourceElement)
+            ?? [TryExtractPseudoElementImageUrl(contentValue, out var address) ? new ContentItem.Picture(address) : new ContentItem.Text(contentValue.Trim('\'', '"'))];
+
+        // The pictures are rendered by the nested boxes below. Reset the wrapper box's content
+        // value so that the extracted URL is not retained as generic generated content on the
+        // wrapper, which would otherwise make later pseudo-box handling treat the wrapper as still
+        // owning the original url(...) payload instead of the nested image box.
+        if (items.Exists(static item => item is ContentItem.Picture))
             pseudoBox.Content = CssConstants.Normal;
 
-            var imageTag = new HtmlTag(
-                HtmlConstants.Img,
-                true,
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["src"] = imageUrl
-                });
-            _ = new CssBoxImage(pseudoBox, imageTag, baseUrl);
-            return;
+        for (int start = 0; start < items.Count;)
+        {
+            if (items[start] is ContentItem.Picture picture)
+            {
+                var imageTag = new HtmlTag(
+                    HtmlConstants.Img,
+                    true,
+                    new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["src"] = picture.Url
+                    });
+                _ = new CssBoxImage(pseudoBox, imageTag, baseUrl);
+                start++;
+                continue;
+            }
+
+            int end = items.FindIndex(start, static item => item is ContentItem.Picture);
+            var words = items.GetRange(start, (end < 0 ? items.Count : end) - start);
+            start += words.Count;
+            CreateGeneratedText(pseudoBox, words, baseUrl);
         }
 
-        // Set text content (strip surrounding quotes from CSS content value).
-        var text = contentValue.Trim('\'', '"');
-        if (text.Length == 0)
+        PushTextDecorationDown(pseudoBox);
+    }
+
+    /// <summary>Creates the box for a text in a pseudo-element, which gets the text at once or when all that comes before it has been counted.</summary>
+    private void CreateGeneratedText(CssBox pseudoBox, List<ContentItem> words, Uri baseUrl)
+    {
+        bool isCounted = words.Exists(GeneratedContent.IsCounted);
+        string text = isCounted ? string.Empty : string.Concat(words.OfType<ContentItem.Text>().Select(static word => word.Value));
+        if (text.Length == 0 && !isCounted)
             return;
 
         // CSS Generated Content 3 §2: the generated text is the pseudo-element's content, so it
@@ -775,8 +801,10 @@ internal sealed class LayoutTreeBuilder
         // as the cascade hands an element's down to the element's text.
         var textBox = CssBoxHelper.CreateBox(pseudoBox, baseUrl);
         textBox.Display = CssConstants.Inline;
-        textBox.Text = text.AsMemory();
-        PushTextDecorationDown(pseudoBox);
+        if (isCounted)
+            _generatedContent.AddText(textBox, words);
+        else
+            textBox.Text = text.AsMemory();
     }
 
     // Bridge markers (mirrored from DomBridge.AnchorResolver.Dialogs): the resolved backdrop
@@ -1573,15 +1601,18 @@ internal sealed class LayoutTreeBuilder
     /// a CSS width and height: the distinction only shows once <c>max-width</c>/<c>max-height</c>
     /// clamp it, where the two axes stay tied by the natural ratio (CSS2.1 §10.4), which is what WPT
     /// <c>css-sizing/replaced-max-size-saturation</c> asserts. Broiler has no 2D context, so the
-    /// bitmap is transparent and only the element's own background and border paint — and, like any
-    /// UA that supports canvas, it never renders the fallback content between the tags. Runs
+    /// bitmap is transparent and only the element's own background and border paint. The fallback
+    /// content between the tags is not rendered. Where no scripts run and the host says so
+    /// (<see cref="HtmlContainerInt.ShowsCanvasFallback"/>) the element stands for that content
+    /// instead, as any other inline element does, unless the host has given it a bitmap. Runs
     /// post-cascade for the same reason <see cref="CorrectIframeBoxes"/> does: a cascade-time hide of
     /// a block fallback child can be re-shown afterwards.
     /// </summary>
-    private static void CorrectCanvasBoxes(CssBox box)
+    private static void CorrectCanvasBoxes(CssBox box, bool showsFallback)
     {
         if (box.HtmlTag != null
-            && box.HtmlTag.Name.Equals("canvas", StringComparison.OrdinalIgnoreCase))
+            && box.HtmlTag.Name.Equals("canvas", StringComparison.OrdinalIgnoreCase)
+            && (!showsFallback || box is CssBoxImage))
         {
             // Only the UA default display is replaced by the atomic inline-level box; an author
             // `display` (block, grid, none, …) is theirs to keep.
@@ -1598,7 +1629,7 @@ internal sealed class LayoutTreeBuilder
         }
 
         foreach (var child in box.Boxes)
-            CorrectCanvasBoxes(child);
+            CorrectCanvasBoxes(child, showsFallback);
     }
 
     /// <summary>
@@ -1782,138 +1813,6 @@ internal sealed class LayoutTreeBuilder
         box.SourceElement is { } element
             ? Broiler.Dom.Html.HtmlElementQueries.ResolveProgressLikeValueRatio(element, tag)
             : 0;
-
-    private const int SelectMultipleDefaultVisibleTracks = 4;
-    private const int SelectMultipleTrackThicknessPx = 16;
-    private const int SelectMultipleInlineExtentPx = 72;
-    private const int SelectMultipleChromeThicknessPx = 10;
-
-    /// <summary>
-    /// HTML §4.10.7: a <c>&lt;select multiple&gt;</c> is a replaced list-box control. Broiler has no native
-    /// control chrome, so — matching the bridge's <c>HtmlPostProcessor.ReplaceSelectMultipleWithPlaceholder</c>
-    /// fallback (native-appearance case) — a post-cascade pass renders it as an <c>inline-block</c> list box
-    /// with one row track per visible option (the first row painted as the selection highlight, the rest
-    /// alternating), an edge scrollbar-chrome strip, honouring <c>writing-mode</c> for vertical/reversed
-    /// boxes, and hides the real <c>&lt;option&gt;</c> children. Runs post-cascade (absolute row/chrome boxes
-    /// are laid out because the engine discovers absolutes by walking the tree at layout time).
-    /// </summary>
-    /// <remarks>
-    /// Both appearance modes are covered: <c>appearance:auto</c> (native — chrome strip, grey field) and
-    /// <c>appearance:none</c> (no chrome, white field, lighter border), branched on the box's cascaded
-    /// <c>Appearance</c> value.
-    /// </remarks>
-    private static void CorrectSelectMultipleBoxes(CssBox box, Uri baseUrl)
-    {
-        if (box.HtmlTag != null
-            && box.HtmlTag.Name.Equals("select", StringComparison.OrdinalIgnoreCase)
-            && box.HtmlTag.HasAttribute("multiple"))
-        {
-            bool vertical = box.WritingMode != null
-                && (box.WritingMode.StartsWith("vertical", StringComparison.OrdinalIgnoreCase)
-                    || box.WritingMode.StartsWith("sideways", StringComparison.OrdinalIgnoreCase));
-            bool reverseBlock = box.WritingMode != null
-                && box.WritingMode.EndsWith("-rl", StringComparison.OrdinalIgnoreCase);
-
-            // 'appearance:none' opts out of the native list-box chrome (no scrollbar strip, white field,
-            // lighter border) — CSS Basic UI; the box's Appearance is populated by the cascade.
-            bool nativeAppearance = !string.Equals(box.Appearance, "none", StringComparison.OrdinalIgnoreCase);
-
-            // The renderer's own reading of size, kept as it was: the shared reader gives the
-            // fallback only for a missing or malformed value, so size="0" and size="2.5" clamp to
-            // two tracks. HtmlSelectQueries.GetSize is not used, because it reports all of those —
-            // and a missing size — as 0, which would draw four.
-            int visibleTracks = (int)Math.Clamp(
-                box.SourceElement is { } select
-                    ? Broiler.Dom.Html.HtmlElementQueries.ReadNumericAttribute(select, "size", SelectMultipleDefaultVisibleTracks)
-                    : SelectMultipleDefaultVisibleTracks,
-                2, 8);
-
-            int chromeInset = nativeAppearance ? SelectMultipleChromeThicknessPx : 2;
-            int blockExtent = (visibleTracks * SelectMultipleTrackThicknessPx) + 4;
-            int hostWidth = vertical ? blockExtent : SelectMultipleInlineExtentPx;
-            int hostHeight = vertical ? SelectMultipleInlineExtentPx : blockExtent;
-            int contentWidth = vertical
-                ? visibleTracks * SelectMultipleTrackThicknessPx
-                : SelectMultipleInlineExtentPx - chromeInset;
-            int contentHeight = vertical
-                ? SelectMultipleInlineExtentPx - chromeInset
-                : visibleTracks * SelectMultipleTrackThicknessPx;
-
-            // Host (list box) — forced geometry/appearance, matching the string fallback.
-            bool isPlaced = IsPlaced(box);
-            box.Display = CssConstants.InlineBlock;
-            box.Position = CssConstants.Relative;
-            box.BoxSizing = "border-box";
-            box.Overflow = CssConstants.Hidden;
-            box.VerticalAlign = "middle";
-            box.FontSize = "13px";
-            box.FontFamily = "sans-serif";
-            box.Width = hostWidth + "px";
-            box.Height = hostHeight + "px";
-            SetUniformBorder(box, "1px", "solid", nativeAppearance ? "#767676" : "#9a9a9a");
-            box.BackgroundColor = nativeAppearance ? "#f0f0f0" : "#ffffff";
-
-            // The real <option> children do not paint; the row tracks replace them.
-            foreach (var child in box.Boxes)
-                child.Display = CssConstants.None;
-
-            for (int i = 0; i < visibleTracks; i++)
-            {
-                var background = i == 0 ? "#3875d7" : (i % 2 == 0 ? "#ffffff" : "#f7f7f7");
-                int offset = 1 + (i * SelectMultipleTrackThicknessPx);
-                var track = ControlPart.AddTo(box, baseUrl, isPlaced);
-                track.BackgroundColor = background;
-                if (vertical)
-                {
-                    track.Top = "1px";
-                    if (reverseBlock) track.Right = offset + "px"; else track.Left = offset + "px";
-                    track.Width = SelectMultipleTrackThicknessPx + "px";
-                    track.Height = Math.Max(contentHeight, 8) + "px";
-                }
-                else
-                {
-                    track.Left = "1px";
-                    track.Top = offset + "px";
-                    track.Width = Math.Max(contentWidth, 8) + "px";
-                    track.Height = SelectMultipleTrackThicknessPx + "px";
-                    track.BorderBottomWidth = "1px";
-                    track.BorderBottomStyle = "solid";
-                    track.BorderBottomColor = "#d0d0d0";
-                }
-            }
-
-            // Scrollbar-chrome strip along the block-end edge — native appearance only.
-            if (nativeAppearance)
-            {
-                var chrome = ControlPart.AddTo(box, baseUrl, isPlaced);
-                chrome.BackgroundColor = "#dcdcdc";
-                if (vertical)
-                {
-                    chrome.Left = "1px";
-                    if (reverseBlock) chrome.Top = "1px"; else chrome.Bottom = "1px";
-                    chrome.Width = (hostWidth - 2) + "px";
-                    chrome.Height = (SelectMultipleChromeThicknessPx - 2) + "px";
-                    chrome.BorderTopWidth = "1px";
-                    chrome.BorderTopStyle = "solid";
-                    chrome.BorderTopColor = "#b8b8b8";
-                }
-                else
-                {
-                    chrome.Top = "1px";
-                    chrome.Right = "1px";
-                    chrome.Width = (SelectMultipleChromeThicknessPx - 2) + "px";
-                    chrome.Height = (hostHeight - 2) + "px";
-                    chrome.BorderLeftWidth = "1px";
-                    chrome.BorderLeftStyle = "solid";
-                    chrome.BorderLeftColor = "#b8b8b8";
-                }
-            }
-            return;
-        }
-
-        foreach (var child in box.Boxes)
-            CorrectSelectMultipleBoxes(child, baseUrl);
-    }
 
     /// <summary>
     /// Lays out <c>&lt;frameset&gt;</c> / <c>&lt;frame&gt;</c> as a nested-browsing-

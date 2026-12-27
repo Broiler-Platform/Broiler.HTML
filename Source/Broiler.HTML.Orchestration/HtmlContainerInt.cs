@@ -115,6 +115,12 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// </remarks>
     public bool PlacesAnchoredBoxes { get; set; }
 
+    /// <summary>
+    /// Whether a <c>&lt;canvas&gt;</c> shows what stands between its tags, as HTML §4.12.5 has it where no scripts run. Off by default, when
+    /// it is a transparent picture of the size its attributes give, for a scripting host to draw. Read when the document is styled.
+    /// </summary>
+    public bool ShowsCanvasFallback { get; set; }
+
     private bool _selectionPaintDirty;
 
     /// <summary>
@@ -1683,14 +1689,17 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         try
         {
-            if (isHeightKnown)
+            // Pictures that a load on another thread has not found since the last layout.
+            AlternativeText.ShowIn(Root, layoutEnvironment, this);
+            LayOutInWindow();
+
+            // The layout has loaded the pictures. Those that are not there are none in the next one, so that it finds no others.
+            if (AlternativeText.ShowIn(Root, layoutEnvironment, this))
             {
-                LayOutPage(height: null);
-            }
-            else
-            {
-                _endlessWindow = new EndlessWindow(this, Root, writingMode);
-                _endlessWindow.LayOut();
+                _endlessWindow?.Close();
+                ActualSize = SizeF.Empty;
+                Root.Location = Location;
+                LayOutInWindow();
             }
         }
         finally
@@ -1711,6 +1720,19 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         _selectionPaintDirty = false;
         if (_endlessWindow?.End is { } end)
             ActualSize = new SizeF(ActualSize.Width, Math.Max(ActualSize.Height, end - Location.Y));
+
+        void LayOutInWindow()
+        {
+            if (isHeightKnown)
+            {
+                LayOutPage(height: null);
+            }
+            else
+            {
+                _endlessWindow = new EndlessWindow(this, Root, writingMode);
+                _endlessWindow.LayOut();
+            }
+        }
     }
 
     /// <summary>Lays the page out, and nothing else.</summary>

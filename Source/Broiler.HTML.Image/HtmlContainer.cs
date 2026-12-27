@@ -269,6 +269,16 @@ public sealed class HtmlContainer : IDisposable
     }
 
     /// <summary>
+    /// Whether a <c>&lt;canvas&gt;</c> shows what stands between its tags, as HTML §4.12.5 has it where no scripts run. Off by default, when
+    /// it is a transparent picture of the size its attributes give, for a scripting host to draw. Read when the document is styled.
+    /// </summary>
+    public bool ShowsCanvasFallback
+    {
+        get => HtmlContainerInt.ShowsCanvasFallback;
+        set => HtmlContainerInt.ShowsCanvasFallback = value;
+    }
+
+    /// <summary>
     /// Styles the document again as it is now, without parsing it again -- after a change of what
     /// <see cref="TargetFragment"/> or <see cref="VisitedLinkPredicate"/> answers. Values the user typed
     /// into its fields stay.

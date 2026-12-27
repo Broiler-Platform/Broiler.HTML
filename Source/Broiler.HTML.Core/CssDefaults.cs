@@ -76,6 +76,8 @@ internal static class CssDefaults
                           font-size: 13.3333px; font-family: Arial, sans-serif; }
         /* How large a field is goes by what is in it, and so does the rest of a select's padding (FieldContent). */
         select           { padding: 1px 0; }
+        select[multiple],
+        select[size]:not([size=""0""]):not([size=""1""]) { padding: 0; }
         /* HTML §15.5 (Form controls): the size of these is the one of the border box. Other fields have none of that. */
         button, select,
         input[type=""search""],

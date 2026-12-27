@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Broiler.CSS;
 using Broiler.Graphics.Adapters;
 using Broiler.HTML.Core;
+using Broiler.Layout;
 using Broiler.Layout.Engine;
 
 namespace Broiler.HTML.Dom;
@@ -29,7 +30,8 @@ namespace Broiler.HTML.Dom;
 /// a part of, for a block that wide shrinks to its content as soon as that has been laid out.
 /// </para>
 /// </remarks>
-internal sealed partial class PictureLayoutEnvironment(IHtmlContainerInt container, HtmlLayoutEnvironment page, CssBox picture)
+/// <param name="isBrokenIcon">Whether the picture is the icon that stands for a broken one.</param>
+internal sealed partial class PictureLayoutEnvironment(IHtmlContainerInt container, HtmlLayoutEnvironment page, CssBox picture, bool isBrokenIcon = false)
     : HtmlLayoutEnvironment(container)
 {
     /// <summary>A box at least this wide has no width of its own. Layout draws the line there as well.</summary>
@@ -55,6 +57,16 @@ internal sealed partial class PictureLayoutEnvironment(IHtmlContainerInt contain
     internal override BGraphics Graphics => page.Graphics;
 
     public override Dictionary<object, double> RoomFor => page.RoomFor;
+
+    public override BrokenPictures BrokenPictures => page.BrokenPictures;
+
+    public override ILayoutImageLoader CreateImageLoader(Action<object?, RectangleF, bool> onComplete)
+    {
+        if (isBrokenIcon)
+            return CreateBrokenIconLoader(onComplete);
+
+        return picture is CssBoxImage image ? new Loader(this, image, onComplete) : base.CreateImageLoader(onComplete);
+    }
 
     /// <summary>Layout asks a picture itself where a printed page ends.</summary>
     public override bool IsWithoutPages { get => page.IsWithoutPages; set => page.IsWithoutPages = value; }
@@ -147,6 +159,49 @@ internal sealed partial class PictureLayoutEnvironment(IHtmlContainerInt contain
 
         return own > 0 ? (float)(picture.ContainingBlock.Location.X - RootLocation.X + own) : 0;
     }
+
+    /// <summary>Loads the picture or one of its backgrounds, and takes note if there is no picture in the end.</summary>
+    private sealed class Loader : ILayoutImageLoader
+    {
+        private readonly PictureLayoutEnvironment _environment;
+        private readonly CssBoxImage _picture;
+        private readonly Action<object?, RectangleF, bool> _onComplete;
+        private readonly ILayoutImageLoader _loader;
+        private bool _isOfPicture;
+
+        public Loader(PictureLayoutEnvironment environment, CssBoxImage picture, Action<object?, RectangleF, bool> onComplete)
+        {
+            (_environment, _picture, _onComplete) = (environment, picture, onComplete);
+            _loader = environment.CreatePageImageLoader(Complete);
+        }
+
+        public object? Image => _loader.Image;
+
+        public RectangleF Rectangle => _loader.Rectangle;
+
+        public void LoadImage(string src, IReadOnlyDictionary<string, string>? attributes, Uri baseUrl)
+        {
+            _isOfPicture = BrokenPictures.IsLoadOf(_picture, src);
+            _loader.LoadImage(src, attributes, baseUrl);
+        }
+
+        public void Dispose() => _loader.Dispose();
+
+        private void Complete(object? image, RectangleF rectangle, bool async)
+        {
+            bool isBroken = image is null && _isOfPicture;
+            if (isBroken)
+                _environment.BrokenPictures.Add(_picture);
+
+            _onComplete(image, rectangle, async);
+
+            // Layout only asks for a new one if the picture has no size.
+            if (isBroken && async)
+                _environment.RequestRefresh(relayout: true);
+        }
+    }
+
+    private ILayoutImageLoader CreatePageImageLoader(Action<object?, RectangleF, bool> onComplete) => base.CreateImageLoader(onComplete);
 
     [GeneratedRegex(@"(\d+\.?\d*|\.\d+)(e[+-]?\d+)?%", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Percentages();

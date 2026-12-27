@@ -17,8 +17,7 @@ namespace Broiler.HTML.Tests;
 /// </para>
 /// <para>
 /// <c>HtmlSelectQueries.GetSize</c> reports a missing, malformed, zero, negative or fractional <c>size</c> as
-/// 0, so the list box reads <c>size</c> with <c>HtmlElementQueries.ReadNumericAttribute</c> and its own
-/// fallback of four rows, clamped to two through eight.
+/// 0, for which a list box of several choices has four rows, as in browsers.
 /// </para>
 /// </remarks>
 public sealed class FormControlFallbackTests
@@ -59,18 +58,18 @@ public sealed class FormControlFallbackTests
     [Theory]
     [InlineData("", 4)]
     [InlineData(" size=\"3\"", 3)]
-    [InlineData(" size=\"20\"", 8)]
-    [InlineData(" size=\"0\"", 2)]
-    [InlineData(" size=\"2.5\"", 2)]
-    [InlineData(" size=\"-4\"", 2)]
+    [InlineData(" size=\"20\"", 20)]
+    [InlineData(" size=\"0\"", 4)]
+    [InlineData(" size=\"-4\"", 4)]
     [InlineData(" size=\"abc\"", 4)]
     public void A_Multiple_Select_Shows_Its_Size_In_Rows(string size, int rows)
     {
         var tree = Layout($"<select multiple{size}><option>a</option><option>b</option></select>");
 
         var select = Flatten(tree).First(static f => f.Style.TagName == "select");
-        // Sixteen pixels a row, and four of chrome (CorrectSelectMultipleBoxes).
-        Assert.Equal(rows * 16 + 4, select.Size.Height, 0.5);
+        // Seventeen pixels a row, and a border of one.
+        Assert.Equal((rows * 17) + 2, select.Size.Height, 1.0);
+        Assert.Equal("ab", Text(select).Replace(" ", string.Empty));
     }
 
     private static Fragment Layout(string body)

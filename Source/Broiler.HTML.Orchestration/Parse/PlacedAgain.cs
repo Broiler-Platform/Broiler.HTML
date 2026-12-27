@@ -10,7 +10,7 @@ namespace Broiler.HTML.Orchestration.Parse;
 /// Stands at the end of a box, and lays out again what is positioned in there. Layout comes to it when it is through with the lines and blocks of the
 /// box, and in an inline block once more when that is on its line.
 /// </summary>
-internal sealed class PlacedAgain : CssBox
+internal sealed class PlacedAgain : CssBox, IPlacesBoxes
 {
     private readonly List<CssBox> _placed;
     private readonly InlineFrame? _frame;
@@ -21,6 +21,12 @@ internal sealed class PlacedAgain : CssBox
         InheritStyle();
         (Display, Position) = (CssConstants.Block, CssConstants.Absolute);
         (_placed, _frame) = (placed, frame);
+    }
+
+    public void Replace(IReadOnlyDictionary<CssBox, CssBox> replaced)
+    {
+        for (int i = 0; i < _placed.Count; i++)
+            _placed[i] = replaced.GetValueOrDefault(_placed[i], _placed[i]);
     }
 
     /// <summary>

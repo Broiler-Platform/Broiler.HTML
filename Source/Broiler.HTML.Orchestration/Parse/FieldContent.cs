@@ -31,6 +31,9 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
     /// <summary>How wide browsers make a field for each of its characters, in em. As all widths in here, that is for Arial.</summary>
     private const double CharacterWidth = 0.58125;
 
+    /// <summary>How many options a list shows that has more than one selected, and no size.</summary>
+    private const int MultipleRows = 4;
+
     /// <summary>Arranges what is in <paramref name="field"/>, the box of <paramref name="element"/>, if that is a form field.</summary>
     internal static void Arrange(
         CssBox field, DomElement element, HtmlFormState state, CssStyleEngine engine, Uri baseUrl)
@@ -111,7 +114,6 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
         switch (type)
         {
             case "hidden" or "range" or "color":
-            case "select" when element.HasAttribute("multiple"):
                 return;
             case "checkbox" or "radio":
                 if (field is ToggleBox toggle)
@@ -170,9 +172,11 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
     /// </summary>
     private void ArrangeSelect()
     {
-        if (HtmlSelectQueries.GetSize(element) is > 1 and var rows)
+        int rows = HtmlSelectQueries.GetSize(element);
+        bool isMultiple = element.HasAttribute("multiple");
+        if (isMultiple || rows > 1)
         {
-            ArrangeOptions(rows);
+            ArrangeOptions(isMultiple && rows < 1 ? MultipleRows : rows);
             return;
         }
 
@@ -196,22 +200,31 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
     private static string LabelOf(DomElement option) =>
         option.GetAttribute("label") is { Length: > 0 } label ? label : HtmlSelectQueries.GetOptionText(option);
 
-    /// <summary>Puts the options of a list below each other.</summary>
+    /// <summary>
+    /// Puts the options of a list below each other, and those of a group under its label. The ones that are selected stand out, unless the page
+    /// gives them a look of their own.
+    /// </summary>
     private void ArrangeOptions(int rows)
     {
         var text = CreateText(CssConstants.NoWrap);
         SetNormalLines(text);
-        var options = new List<CssBox>();
-        CollectOptions(text, options);
-        foreach (var option in options)
+        var lines = new List<Line>();
+        CollectOptions(text, lines, indent: 0);
+
+        var selected = SelectedOptions();
+        foreach (var (line, _, indent) in lines)
         {
-            option.Display = CssConstants.Block;
-            option.MinHeight = "1.2em";
-            option.PaddingLeft = option.PaddingRight = "2px";
-            option.PaddingBottom = "1px";
+            line.Display = CssConstants.Block;
+            line.MinHeight = "1.2em";
+            line.PaddingLeft = Pixels(2 + indent);
+            line.PaddingRight = "2px";
+            line.PaddingBottom = "1px";
+
+            if (line.SourceElement is { } option)
+                Colour(line, option, selected.Contains(option));
         }
 
-        var width = new WidthBox(field, baseUrl) { Labels = [.. options.Select(static option => LabelOf(option.SourceElement!))] };
+        var width = new WidthBox(field, baseUrl) { Lines = lines };
         if (TryArrangeVertical(text, width, rows))
             return;
 
@@ -220,19 +233,71 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
         field.Display = IsInline() ? CssConstants.InlineBlock : CssConstants.Block;
     }
 
-    /// <summary>Finds the options in <paramref name="box"/> that the page does not hide. A text beside them is not shown.</summary>
-    private static void CollectOptions(CssBox box, List<CssBox> options)
+    /// <summary>The options of a list that are selected. Unlike in a menu, that is none if nobody has selected one.</summary>
+    private List<DomElement> SelectedOptions()
     {
-        foreach (var child in box.Boxes)
+        var options = HtmlSelectQueries.GetOptions(element);
+        if (!element.HasAttribute("multiple") && state.GetDirtySelectedIndexOrNull(element) is { } index)
+            return index >= 0 && index < options.Count ? [options[index]] : [];
+
+        List<DomElement> selected = [.. options.Where(state.GetEffectiveOptionSelected)];
+        return element.HasAttribute("multiple") || selected.Count == 0 ? selected : [selected[^1]];
+    }
+
+    /// <summary>Gives an option the colours that Chromium has for it, where the page says nothing of them.</summary>
+    private static void Colour(CssBox line, DomElement option, bool isSelected)
+    {
+        bool isDisabled = option.HasAttribute("disabled") || (option.ParentNode as DomElement)?.HasAttribute("disabled") == true;
+        if (isSelected && line.BackgroundColor is null or "" or "transparent")
+            line.BackgroundColor = "#cecece";
+        if ((isSelected || isDisabled) && !line.ColorSpecified)
+            ForAll(line, box => box.Color = !isDisabled ? "#101010" : isSelected ? "#808080" : "#6d6d6d");
+    }
+
+    /// <summary>
+    /// Finds the options in <paramref name="box"/> that the page does not hide, and the labels of their groups. A text beside them is not shown.
+    /// </summary>
+    private void CollectOptions(CssBox box, List<Line> lines, double indent)
+    {
+        foreach (var child in box.Boxes.ToArray())
         {
             if (child.SourceElement is not { } source)
+            {
                 child.Display = CssConstants.None;
+            }
             else if (child.Display == CssConstants.None)
+            {
                 continue;
+            }
             else if (HtmlSelectQueries.IsHtmlOption(source))
-                options.Add(child);
+            {
+                if (source.GetAttribute("label") is { Length: > 0 } shown)
+                {
+                    foreach (var content in child.Boxes)
+                        content.Display = CssConstants.None;
+                    CreateLine(child, shown).LineHeight = CssConstants.Normal;
+                }
+
+                lines.Add(new(child, LabelOf(source), indent));
+            }
+            else if (source.LocalName.Equals("optgroup", StringComparison.OrdinalIgnoreCase))
+            {
+                child.Display = CssConstants.Block;
+                int first = lines.Count;
+                CollectOptions(child, lines, indent: 18);
+
+                // It comes before all that is in the group, and is bold, which they are not.
+                string label = source.GetAttribute("label") is { Length: > 0 } given ? given : NoText;
+                var name = CreateLine(child, label);
+                ForAll(name, static part => (part.FontWeight, part.LineHeight) = ("bold", CssConstants.Normal));
+                child.Boxes.Remove(name);
+                child.Boxes.Insert(0, name);
+                lines.Insert(first, new(name, label, Indent: 0));
+            }
             else
-                CollectOptions(child, options);
+            {
+                CollectOptions(child, lines, indent);
+            }
         }
     }
 
@@ -436,6 +501,10 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
             ForAll(child, action);
     }
 
+    /// <summary>What a list shows on a line: an option, or the label of a group.</summary>
+    /// <param name="Indent">How far it is from where the options begin that are in no group.</param>
+    private readonly record struct Line(CssBox Box, string Label, double Indent);
+
     /// <summary>The box that the text of a field is in.</summary>
     private sealed class TextBox(CssBox field, Uri baseUrl) : CssBox(field, null, baseUrl);
 
@@ -464,6 +533,9 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
 
         public IReadOnlyList<string> Labels { get; init; } = [];
 
+        /// <summary>The lines of a list, each in a font of its own.</summary>
+        public IReadOnlyList<Line> Lines { get; init; } = [];
+
         internal override void MeasureWordsSize(ILayoutEnvironment g)
         {
             base.MeasureWordsSize(g);
@@ -473,7 +545,8 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
                 _widestLabel = Labels.Count > 0 ? Labels.Max(label => g.MeasureText(_font, label).Width) : 0;
             }
 
-            Width = Given ?? Pixels(Math.Max(WidthOf(Shown, g), _widestLabel));
+            double widestLine = Lines.Count > 0 ? Lines.Max(line => g.MeasureText(line.Box.ActualFont, line.Label).Width + line.Indent) : 0;
+            Width = Given ?? Pixels(Math.Max(Math.Max(WidthOf(Shown, g), _widestLabel), widestLine));
         }
 
         private static double WidthOf(CssBox? text, ILayoutEnvironment g)
