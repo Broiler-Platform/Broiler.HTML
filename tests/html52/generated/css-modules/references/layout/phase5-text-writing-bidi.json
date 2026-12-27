@@ -2,7 +2,7 @@
   "x": 0,
   "y": 0,
   "width": 800,
-  "height": 334,
+  "height": 244,
   "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
   "border": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
   "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -14,7 +14,7 @@
       "x": 0,
       "y": 0,
       "width": 800,
-      "height": 334,
+      "height": 244,
       "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
       "border": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
       "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -34,6 +34,32 @@
           "createsStackingContext": false,
           "lines": [],
           "children": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 0,
+              "height": 0,
+              "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "border": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "stackLevel": 0,
+              "createsStackingContext": false,
+              "lines": [],
+              "children": []
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "width": 0,
+              "height": 0,
+              "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "border": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "stackLevel": 0,
+              "createsStackingContext": false,
+              "lines": [],
+              "children": []
+            },
             {
               "x": 0,
               "y": 0,
@@ -85,6 +111,19 @@
               "stackLevel": 0,
               "createsStackingContext": false,
               "lines": [],
+              "children": []
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "width": 0,
+              "height": 0,
+              "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "border": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "stackLevel": 0,
+              "createsStackingContext": false,
+              "lines": [],
               "children": [
                 {
                   "x": 0,
@@ -100,6 +139,19 @@
                   "children": []
                 }
               ]
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "width": 0,
+              "height": 0,
+              "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "border": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "stackLevel": 0,
+              "createsStackingContext": false,
+              "lines": [],
+              "children": []
             }
           ]
         },
@@ -107,7 +159,7 @@
           "x": 0,
           "y": 8,
           "width": 800,
-          "height": 326,
+          "height": 228,
           "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
           "border": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
           "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -119,7 +171,7 @@
               "x": 8,
               "y": 8,
               "width": 640,
-              "height": 326,
+              "height": 228,
               "margin": { "top": 8, "right": 8, "bottom": 8, "left": 8 },
               "border": { "top": 2, "right": 2, "bottom": 2, "left": 2 },
               "padding": { "top": 8, "right": 8, "bottom": 8, "left": 8 },
@@ -128,137 +180,60 @@
               "lines": [],
               "children": [
                 {
-                  "x": 468,
+                  "x": 18,
                   "y": 18,
-                  "width": 170,
-                  "height": 90,
-                  "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
-                  "border": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
-                  "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+                  "width": 176,
+                  "height": 94,
+                  "margin": { "top": 0, "right": 0, "bottom": 12, "left": 0 },
+                  "border": { "top": 0, "right": 0, "bottom": 4, "left": 0 },
+                  "padding": { "top": 0, "right": 6, "bottom": 0, "left": 0 },
                   "stackLevel": 0,
                   "createsStackingContext": false,
                   "lines": [
                     {
-                      "x": 619.44,
-                      "y": 18.7,
+                      "x": 169.44,
+                      "y": 19.58,
                       "width": 18.56,
-                      "height": 89.3,
+                      "height": 88.42,
                       "baseline": 0,
                       "inlines": [
                         {
-                          "x": 619.44,
-                          "y": 53.81,
-                          "width": 6.77,
-                          "height": 18.56,
-                          "text": "V"
+                          "x": 169.44,
+                          "y": 56.48,
+                          "width": 18.56,
+                          "height": 51.52,
+                          "text": "lacitreV"
                         },
                         {
-                          "x": 619.44,
-                          "y": 60.59,
-                          "width": 6.77,
-                          "height": 18.56,
-                          "text": "e"
-                        },
-                        {
-                          "x": 619.44,
-                          "y": 67.36,
-                          "width": 6.77,
-                          "height": 18.56,
-                          "text": "r"
-                        },
-                        {
-                          "x": 619.44,
-                          "y": 74.13,
-                          "width": 6.77,
-                          "height": 18.56,
-                          "text": "t"
-                        },
-                        {
-                          "x": 619.44,
-                          "y": 80.91,
-                          "width": 6.77,
-                          "height": 18.56,
-                          "text": "i"
-                        },
-                        {
-                          "x": 619.44,
-                          "y": 87.68,
-                          "width": 6.77,
-                          "height": 18.56,
-                          "text": "c"
-                        },
-                        {
-                          "x": 619.44,
-                          "y": 94.45,
-                          "width": 6.77,
-                          "height": 18.56,
-                          "text": "a"
-                        },
-                        {
-                          "x": 619.44,
-                          "y": 101.23,
-                          "width": 6.77,
-                          "height": 18.56,
-                          "text": "l"
-                        },
-                        {
-                          "x": 619.44,
-                          "y": 18.7,
-                          "width": 10.27,
-                          "height": 18.56,
-                          "text": "A"
-                        },
-                        {
-                          "x": 619.44,
-                          "y": 28.97,
-                          "width": 10.27,
-                          "height": 18.56,
-                          "text": "B"
-                        },
-                        {
-                          "x": 619.44,
-                          "y": 39.24,
-                          "width": 10.27,
-                          "height": 18.56,
-                          "text": "C"
+                          "x": 169.44,
+                          "y": 19.58,
+                          "width": 18.56,
+                          "height": 32.9,
+                          "text": "CBA"
                         }
                       ]
                     },
                     {
-                      "x": 599.44,
-                      "y": 86.72,
+                      "x": 149.44,
+                      "y": 87.65,
                       "width": 18.56,
-                      "height": 21.28,
+                      "height": 20.35,
                       "baseline": 0,
                       "inlines": [
                         {
-                          "x": 599.44,
-                          "y": 86.72,
-                          "width": 7.09,
-                          "height": 18.56,
-                          "text": "א"
-                        },
-                        {
-                          "x": 599.44,
-                          "y": 93.81,
-                          "width": 7.09,
-                          "height": 18.56,
-                          "text": "ב"
-                        },
-                        {
-                          "x": 599.44,
-                          "y": 100.91,
-                          "width": 7.09,
-                          "height": 18.56,
-                          "text": "ג"
+                          "x": 149.44,
+                          "y": 87.65,
+                          "width": 18.56,
+                          "height": 20.35,
+                          "text": "אבג"
                         }
                       ]
                     }
                   ],
                   "children": [
                     {
-                      "x": 656,
-                      "y": 0,
+                      "x": 188,
+                      "y": 18,
                       "width": 0,
                       "height": 0,
                       "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -273,19 +248,19 @@
                 },
                 {
                   "x": 18,
-                  "y": 122,
-                  "width": 280,
+                  "y": 126,
+                  "width": 296,
                   "height": 60,
                   "margin": { "top": 14, "right": 0, "bottom": 0, "left": 0 },
-                  "border": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
-                  "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+                  "border": { "top": 0, "right": 0, "bottom": 0, "left": 4 },
+                  "padding": { "top": 0, "right": 12, "bottom": 0, "left": 0 },
                   "stackLevel": 0,
                   "createsStackingContext": false,
                   "lines": [],
                   "children": [
                     {
-                      "x": 18,
-                      "y": 122,
+                      "x": 22,
+                      "y": 126,
                       "width": 280,
                       "height": 20,
                       "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -295,23 +270,23 @@
                       "createsStackingContext": false,
                       "lines": [
                         {
-                          "x": 18,
-                          "y": 122,
-                          "width": 81.16,
+                          "x": 22,
+                          "y": 126,
+                          "width": 76.88,
                           "height": 18.56,
                           "baseline": 0,
                           "inlines": [
                             {
-                              "x": 47.4,
-                              "y": 122,
-                              "width": 51.77,
+                              "x": 22,
+                              "y": 126,
+                              "width": 48.89,
                               "height": 18.56,
                               "text": "English"
                             },
                             {
-                              "x": 18,
-                              "y": 122,
-                              "width": 25.1,
+                              "x": 74.89,
+                              "y": 126,
+                              "width": 23.99,
                               "height": 18.56,
                               "text": "line"
                             }
@@ -320,8 +295,8 @@
                       ],
                       "children": [
                         {
-                          "x": 0,
-                          "y": 0,
+                          "x": 22,
+                          "y": 126,
                           "width": 0,
                           "height": 0,
                           "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -335,8 +310,8 @@
                       ]
                     },
                     {
-                      "x": 18,
-                      "y": 142,
+                      "x": 22,
+                      "y": 146,
                       "width": 280,
                       "height": 0,
                       "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -344,20 +319,11 @@
                       "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
                       "stackLevel": 0,
                       "createsStackingContext": false,
-                      "lines": [
-                        {
-                          "x": 0,
-                          "y": 0,
-                          "width": 0,
-                          "height": 0,
-                          "baseline": 0,
-                          "inlines": []
-                        }
-                      ],
+                      "lines": [],
                       "children": [
                         {
-                          "x": 0,
-                          "y": 0,
+                          "x": 302,
+                          "y": 146,
                           "width": 0,
                           "height": 0,
                           "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -371,8 +337,8 @@
                       ]
                     },
                     {
-                      "x": 18,
-                      "y": 142,
+                      "x": 22,
+                      "y": 146,
                       "width": 280,
                       "height": 20,
                       "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -382,30 +348,30 @@
                       "createsStackingContext": false,
                       "lines": [
                         {
-                          "x": 190.69,
-                          "y": 142,
-                          "width": 107.31,
+                          "x": 200.76,
+                          "y": 146,
+                          "width": 101.24,
                           "height": 18.56,
                           "baseline": 0,
                           "inlines": [
                             {
-                              "x": 269.62,
-                              "y": 142,
-                              "width": 28.38,
+                              "x": 272.75,
+                              "y": 146,
+                              "width": 29.25,
                               "height": 18.56,
                               "text": "שלום"
                             },
                             {
-                              "x": 221.96,
-                              "y": 142,
-                              "width": 43.37,
+                              "x": 200.76,
+                              "y": 146,
+                              "width": 39.99,
                               "height": 18.56,
                               "text": "mixed"
                             },
                             {
-                              "x": 190.69,
-                              "y": 142,
-                              "width": 26.98,
+                              "x": 244.75,
+                              "y": 146,
+                              "width": 24,
                               "height": 18.56,
                               "text": "123"
                             }
@@ -414,8 +380,8 @@
                       ],
                       "children": [
                         {
-                          "x": 0,
-                          "y": 0,
+                          "x": 22,
+                          "y": 146,
                           "width": 0,
                           "height": 0,
                           "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -429,8 +395,8 @@
                       ]
                     },
                     {
-                      "x": 18,
-                      "y": 162,
+                      "x": 22,
+                      "y": 166,
                       "width": 280,
                       "height": 0,
                       "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -438,20 +404,11 @@
                       "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
                       "stackLevel": 0,
                       "createsStackingContext": false,
-                      "lines": [
-                        {
-                          "x": 0,
-                          "y": 0,
-                          "width": 0,
-                          "height": 0,
-                          "baseline": 0,
-                          "inlines": []
-                        }
-                      ],
+                      "lines": [],
                       "children": [
                         {
-                          "x": 0,
-                          "y": 0,
+                          "x": 302,
+                          "y": 166,
                           "width": 0,
                           "height": 0,
                           "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -465,8 +422,8 @@
                       ]
                     },
                     {
-                      "x": 18,
-                      "y": 162,
+                      "x": 22,
+                      "y": 166,
                       "width": 280,
                       "height": 20,
                       "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -476,23 +433,23 @@
                       "createsStackingContext": false,
                       "lines": [
                         {
-                          "x": 18,
-                          "y": 162,
-                          "width": 81.37,
+                          "x": 22,
+                          "y": 166,
+                          "width": 75.97,
                           "height": 18.56,
                           "baseline": 0,
                           "inlines": [
                             {
-                              "x": 47.4,
-                              "y": 162,
-                              "width": 51.97,
+                              "x": 22,
+                              "y": 166,
+                              "width": 47.98,
                               "height": 18.56,
                               "text": "Neutral"
                             },
                             {
-                              "x": 18,
-                              "y": 162,
-                              "width": 25.1,
+                              "x": 73.98,
+                              "y": 166,
+                              "width": 23.99,
                               "height": 18.56,
                               "text": "line"
                             }
@@ -501,8 +458,8 @@
                       ],
                       "children": [
                         {
-                          "x": 0,
-                          "y": 0,
+                          "x": 22,
+                          "y": 166,
                           "width": 0,
                           "height": 0,
                           "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -519,9 +476,9 @@
                 },
                 {
                   "x": 18,
-                  "y": 194,
-                  "width": 28,
-                  "height": 130,
+                  "y": 198,
+                  "width": 130,
+                  "height": 28,
                   "margin": { "top": 12, "right": 0, "bottom": 0, "left": 0 },
                   "border": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
                   "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -530,102 +487,41 @@
                   "lines": [
                     {
                       "x": 18,
-                      "y": 194,
+                      "y": 164.67,
                       "width": 18.56,
-                      "height": 98.64,
+                      "height": 61.33,
                       "baseline": 0,
                       "inlines": [
                         {
                           "x": 18,
-                          "y": 194,
-                          "width": 8.43,
-                          "height": 18.56,
-                          "text": "S"
-                        },
+                          "y": 164.67,
+                          "width": 18.56,
+                          "height": 61.33,
+                          "text": "Sideways"
+                        }
+                      ]
+                    },
+                    {
+                      "x": 38,
+                      "y": 202.01,
+                      "width": 18.56,
+                      "height": 23.99,
+                      "baseline": 0,
+                      "inlines": [
                         {
-                          "x": 18,
-                          "y": 202.43,
-                          "width": 8.43,
-                          "height": 18.56,
-                          "text": "i"
-                        },
-                        {
-                          "x": 18,
-                          "y": 210.86,
-                          "width": 8.43,
-                          "height": 18.56,
-                          "text": "d"
-                        },
-                        {
-                          "x": 18,
-                          "y": 219.29,
-                          "width": 8.43,
-                          "height": 18.56,
-                          "text": "e"
-                        },
-                        {
-                          "x": 18,
-                          "y": 227.73,
-                          "width": 8.43,
-                          "height": 18.56,
-                          "text": "w"
-                        },
-                        {
-                          "x": 18,
-                          "y": 236.16,
-                          "width": 8.43,
-                          "height": 18.56,
-                          "text": "a"
-                        },
-                        {
-                          "x": 18,
-                          "y": 244.59,
-                          "width": 8.43,
-                          "height": 18.56,
-                          "text": "y"
-                        },
-                        {
-                          "x": 18,
-                          "y": 253.02,
-                          "width": 8.43,
-                          "height": 18.56,
-                          "text": "s"
-                        },
-                        {
-                          "x": 18,
-                          "y": 265.75,
-                          "width": 6.72,
-                          "height": 18.56,
-                          "text": "t"
-                        },
-                        {
-                          "x": 18,
-                          "y": 272.47,
-                          "width": 6.72,
-                          "height": 18.56,
-                          "text": "e"
-                        },
-                        {
-                          "x": 18,
-                          "y": 279.2,
-                          "width": 6.72,
-                          "height": 18.56,
-                          "text": "x"
-                        },
-                        {
-                          "x": 18,
-                          "y": 285.92,
-                          "width": 6.72,
-                          "height": 18.56,
-                          "text": "t"
+                          "x": 38,
+                          "y": 202.01,
+                          "width": 18.56,
+                          "height": 23.99,
+                          "text": "text"
                         }
                       ]
                     }
                   ],
                   "children": [
                     {
-                      "x": -176,
-                      "y": 176,
+                      "x": 18,
+                      "y": 226,
                       "width": 0,
                       "height": 0,
                       "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
