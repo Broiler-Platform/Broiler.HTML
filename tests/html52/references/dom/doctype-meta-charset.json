@@ -30,6 +30,14 @@
               "children": []
             },
             {
+              "kind": "text",
+              "name": null,
+              "text": "\n",
+              "isSingle": false,
+              "attributes": {},
+              "children": []
+            },
+            {
               "kind": "element",
               "name": "title",
               "text": null,
@@ -45,6 +53,14 @@
                   "children": []
                 }
               ]
+            },
+            {
+              "kind": "text",
+              "name": null,
+              "text": "\n",
+              "isSingle": false,
+              "attributes": {},
+              "children": []
             }
           ]
         },
@@ -55,30 +71,6 @@
           "isSingle": false,
           "attributes": {},
           "children": [
-            {
-              "kind": "text",
-              "name": null,
-              "text": "\n",
-              "isSingle": false,
-              "attributes": {},
-              "children": []
-            },
-            {
-              "kind": "text",
-              "name": null,
-              "text": "\n",
-              "isSingle": false,
-              "attributes": {},
-              "children": []
-            },
-            {
-              "kind": "text",
-              "name": null,
-              "text": "\n",
-              "isSingle": false,
-              "attributes": {},
-              "children": []
-            },
             {
               "kind": "element",
               "name": "p",

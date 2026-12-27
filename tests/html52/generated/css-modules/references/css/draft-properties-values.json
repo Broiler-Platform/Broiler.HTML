@@ -1,28 +1,4 @@
 {
-  "fontFaces": [],
-  "fontFeatureValues": {},
-  "keyframes": {},
-  "mediaBlocks": {
-    "all": {
-      ".phase4-registered": [
-        {
-          "attributeConditions": null,
-          "hover": false,
-          "importantProperties": [],
-          "isUserAgent": false,
-          "properties": {
-            "--phase4-color": "color-mix(in srgb, red 40%, blue)",
-            "--phase4-length": "clamp(1px, 2vw, 20px)",
-            "color": "color-mix(in srgb, red 40%, blue)",
-            "transition-property": "--phase4-length, --phase4-color"
-          },
-          "pseudoClass": null,
-          "selector": ".phase4-registered",
-          "selectors": null,
-          "sourceOrder": 0,
-          "specificity": 1000
-        }
-      ]
-    }
-  }
+  "cssText": "@property --phase4-length {\n  syntax: \u0022\u003Clength\u003E\u0022;\n  inherits: false;\n  initial-value: 0px;\n}\n@property --phase4-color {\n  syntax: \u0022\u003Ccolor\u003E\u0022;\n  inherits: true;\n  initial-value: black;\n}\n.phase4-registered {\n  --phase4-length: clamp(1px, 2vw, 20px);\n  --phase4-color: color-mix(in srgb, red 40%, blue);\n  width: var(--phase4-length);\n  color: var(--phase4-color);\n  transition-property: --phase4-length, --phase4-color;\n}",
+  "diagnostics": []
 }

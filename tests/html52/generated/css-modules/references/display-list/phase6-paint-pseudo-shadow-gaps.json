@@ -7,7 +7,7 @@
     },
     {
       "$type": "DrawBorder",
-      "bounds": { "x": 8, "y": 8, "width": 720, "height": 274.56 },
+      "bounds": { "x": 8, "y": 8, "width": 720, "height": 274 },
       "topColor": "#212529",
       "rightColor": "#212529",
       "bottomColor": "#212529",
@@ -46,22 +46,22 @@
     },
     {
       "$type": "FillRect",
-      "bounds": { "x": 24, "y": 130.56, "width": 342, "height": 6 },
+      "bounds": { "x": 24, "y": 130, "width": 342, "height": 6 },
       "color": "#52C2255C"
     },
     {
       "$type": "FillRect",
-      "bounds": { "x": 360, "y": 92, "width": 6, "height": 38.56 },
+      "bounds": { "x": 360, "y": 92, "width": 6, "height": 38 },
       "color": "#52C2255C"
     },
     {
       "$type": "FillRect",
-      "bounds": { "x": 18, "y": 86, "width": 342, "height": 44.56 },
+      "bounds": { "x": 18, "y": 86, "width": 342, "height": 44 },
       "color": "#FFF0F6"
     },
     {
       "$type": "DrawBorder",
-      "bounds": { "x": 18, "y": 86, "width": 342, "height": 44.56 },
+      "bounds": { "x": 18, "y": 86, "width": 342, "height": 44 },
       "topColor": "#C2255C",
       "rightColor": "#C2255C",
       "bottomColor": "#C2255C",
@@ -78,12 +78,12 @@
     },
     {
       "$type": "FillRect",
-      "bounds": { "x": 18, "y": 144.56, "width": 382, "height": 56 },
+      "bounds": { "x": 18, "y": 144, "width": 382, "height": 56 },
       "color": "#E3FAFC"
     },
     {
       "$type": "DrawBorder",
-      "bounds": { "x": 18, "y": 144.56, "width": 382, "height": 56 },
+      "bounds": { "x": 18, "y": 144, "width": 382, "height": 56 },
       "topColor": "#0B7285",
       "rightColor": "#0B7285",
       "bottomColor": "#0B7285",
@@ -97,51 +97,6 @@
       "cornerNe": 0,
       "cornerSe": 0,
       "cornerSw": 0
-    },
-    {
-      "$type": "FillRect",
-      "bounds": { "x": 32, "y": 189.56, "width": 56, "height": 3 },
-      "color": "#0B7285"
-    },
-    {
-      "$type": "FillRect",
-      "bounds": { "x": 85, "y": 158.56, "width": 3, "height": 31 },
-      "color": "#0B7285"
-    },
-    {
-      "$type": "FillRect",
-      "bounds": { "x": 29, "y": 155.56, "width": 56, "height": 34 },
-      "color": "#66D9E8"
-    },
-    {
-      "$type": "FillRect",
-      "bounds": { "x": 106, "y": 189.56, "width": 56, "height": 3 },
-      "color": "#0B7285"
-    },
-    {
-      "$type": "FillRect",
-      "bounds": { "x": 159, "y": 158.56, "width": 3, "height": 31 },
-      "color": "#0B7285"
-    },
-    {
-      "$type": "FillRect",
-      "bounds": { "x": 103, "y": 155.56, "width": 56, "height": 34 },
-      "color": "#66D9E8"
-    },
-    {
-      "$type": "FillRect",
-      "bounds": { "x": 180, "y": 189.56, "width": 56, "height": 3 },
-      "color": "#0B7285"
-    },
-    {
-      "$type": "FillRect",
-      "bounds": { "x": 233, "y": 158.56, "width": 3, "height": 31 },
-      "color": "#0B7285"
-    },
-    {
-      "$type": "FillRect",
-      "bounds": { "x": 177, "y": 155.56, "width": 56, "height": 34 },
-      "color": "#66D9E8"
     },
     {
       "$type": "DrawText",
@@ -202,6 +157,49 @@
     },
     {
       "$type": "DrawText",
+      "bounds": { "x": 103, "y": 97, "width": 46.23, "height": 18.56 },
+      "text": "Pseudo",
+      "fontFamily": "serif",
+      "fontSize": 16,
+      "fontWeight": "400",
+      "color": "#000000",
+      "origin": { "x": 103, "y": 97 },
+      "isRtl": false,
+      "glyphRotationDeg": 0,
+      "textShadowOffsetX": 0,
+      "textShadowOffsetY": 0,
+      "textShadowColor": "#00000000",
+      "gradientAngle": 180,
+      "gradientInterpolationSpace": "srgb",
+      "gradientBounds": { "x": 103, "y": 97, "width": 46.23, "height": 18.56 },
+      "gradientStops": []
+    },
+    {
+      "$type": "DrawText",
+      "bounds": { "x": 153.23, "y": 97, "width": 47.09, "height": 18.56 },
+      "text": "content",
+      "fontFamily": "serif",
+      "fontSize": 16,
+      "fontWeight": "400",
+      "color": "#000000",
+      "origin": { "x": 153.23, "y": 97 },
+      "isRtl": false,
+      "glyphRotationDeg": 0,
+      "textShadowOffsetX": 0,
+      "textShadowOffsetY": 0,
+      "textShadowColor": "#00000000",
+      "gradientAngle": 180,
+      "gradientInterpolationSpace": "srgb",
+      "gradientBounds": { "x": 153.23, "y": 97, "width": 47.09, "height": 18.56 },
+      "gradientStops": []
+    },
+    {
+      "$type": "FillRect",
+      "bounds": { "x": 29, "y": 97, "width": 66, "height": 22 },
+      "color": "#FCC2D7"
+    },
+    {
+      "$type": "DrawText",
       "bounds": { "x": 29, "y": 97, "width": 40.86, "height": 18.56 },
       "text": "before",
       "fontFamily": "serif",
@@ -220,52 +218,19 @@
       "gradientStops": []
     },
     {
-      "$type": "DrawText",
-      "bounds": { "x": 77.86, "y": 97, "width": 46.23, "height": 18.56 },
-      "text": "Pseudo",
-      "fontFamily": "serif",
-      "fontSize": 16,
-      "fontWeight": "400",
-      "color": "#000000",
-      "origin": { "x": 77.86, "y": 97 },
-      "isRtl": false,
-      "glyphRotationDeg": 0,
-      "textShadowOffsetX": 0,
-      "textShadowOffsetY": 0,
-      "textShadowColor": "#00000000",
-      "gradientAngle": 180,
-      "gradientInterpolationSpace": "srgb",
-      "gradientBounds": { "x": 77.86, "y": 97, "width": 46.23, "height": 18.56 },
-      "gradientStops": []
+      "$type": "FillRect",
+      "bounds": { "x": 208.32, "y": 97, "width": 54, "height": 22 },
+      "color": "#FAA2C1"
     },
     {
       "$type": "DrawText",
-      "bounds": { "x": 128.09, "y": 97, "width": 47.09, "height": 18.56 },
-      "text": "content",
-      "fontFamily": "serif",
-      "fontSize": 16,
-      "fontWeight": "400",
-      "color": "#000000",
-      "origin": { "x": 128.09, "y": 97 },
-      "isRtl": false,
-      "glyphRotationDeg": 0,
-      "textShadowOffsetX": 0,
-      "textShadowOffsetY": 0,
-      "textShadowColor": "#00000000",
-      "gradientAngle": 180,
-      "gradientInterpolationSpace": "srgb",
-      "gradientBounds": { "x": 128.09, "y": 97, "width": 47.09, "height": 18.56 },
-      "gradientStops": []
-    },
-    {
-      "$type": "DrawText",
-      "bounds": { "x": 183.18, "y": 97, "width": 29.3, "height": 18.56 },
+      "bounds": { "x": 208.32, "y": 97, "width": 29.3, "height": 18.56 },
       "text": "after",
       "fontFamily": "serif",
       "fontSize": 16,
       "fontWeight": "400",
       "color": "#000000",
-      "origin": { "x": 183.18, "y": 97 },
+      "origin": { "x": 208.32, "y": 97 },
       "isRtl": false,
       "glyphRotationDeg": 0,
       "textShadowOffsetX": 0,
@@ -273,28 +238,63 @@
       "textShadowColor": "#00000000",
       "gradientAngle": 180,
       "gradientInterpolationSpace": "srgb",
-      "gradientBounds": { "x": 183.18, "y": 97, "width": 29.3, "height": 18.56 },
+      "gradientBounds": { "x": 208.32, "y": 97, "width": 29.3, "height": 18.56 },
       "gradientStops": []
     },
     {
       "$type": "FillRect",
-      "bounds": { "x": 29, "y": 97, "width": 40.86, "height": 18.56 },
-      "color": "#FCC2D7"
+      "bounds": { "x": 32, "y": 189, "width": 56, "height": 3 },
+      "color": "#0B7285"
     },
     {
       "$type": "FillRect",
-      "bounds": { "x": 183.18, "y": 97, "width": 29.3, "height": 18.56 },
-      "color": "#FAA2C1"
+      "bounds": { "x": 85, "y": 158, "width": 3, "height": 31 },
+      "color": "#0B7285"
+    },
+    {
+      "$type": "FillRect",
+      "bounds": { "x": 29, "y": 155, "width": 56, "height": 34 },
+      "color": "#66D9E8"
+    },
+    {
+      "$type": "FillRect",
+      "bounds": { "x": 106, "y": 189, "width": 56, "height": 3 },
+      "color": "#0B7285"
+    },
+    {
+      "$type": "FillRect",
+      "bounds": { "x": 159, "y": 158, "width": 3, "height": 31 },
+      "color": "#0B7285"
+    },
+    {
+      "$type": "FillRect",
+      "bounds": { "x": 103, "y": 155, "width": 56, "height": 34 },
+      "color": "#66D9E8"
+    },
+    {
+      "$type": "FillRect",
+      "bounds": { "x": 180, "y": 189, "width": 56, "height": 3 },
+      "color": "#0B7285"
+    },
+    {
+      "$type": "FillRect",
+      "bounds": { "x": 233, "y": 158, "width": 3, "height": 31 },
+      "color": "#0B7285"
+    },
+    {
+      "$type": "FillRect",
+      "bounds": { "x": 177, "y": 155, "width": 56, "height": 34 },
+      "color": "#66D9E8"
     },
     {
       "$type": "DrawText",
-      "bounds": { "x": 18, "y": 200.56, "width": 25.77, "height": 18.56 },
+      "bounds": { "x": 18, "y": 200, "width": 25.77, "height": 18.56 },
       "text": "Part",
       "fontFamily": "serif",
       "fontSize": 16,
       "fontWeight": "400",
       "color": "#000000",
-      "origin": { "x": 18, "y": 200.56 },
+      "origin": { "x": 18, "y": 200 },
       "isRtl": false,
       "glyphRotationDeg": 0,
       "textShadowOffsetX": 0,
@@ -302,18 +302,18 @@
       "textShadowColor": "#00000000",
       "gradientAngle": 180,
       "gradientInterpolationSpace": "srgb",
-      "gradientBounds": { "x": 18, "y": 200.56, "width": 25.77, "height": 18.56 },
+      "gradientBounds": { "x": 18, "y": 200, "width": 25.77, "height": 18.56 },
       "gradientStops": []
     },
     {
       "$type": "DrawText",
-      "bounds": { "x": 47.77, "y": 200.56, "width": 49.75, "height": 18.56 },
+      "bounds": { "x": 47.77, "y": 200, "width": 49.75, "height": 18.56 },
       "text": "selector",
       "fontFamily": "serif",
       "fontSize": 16,
       "fontWeight": "400",
       "color": "#000000",
-      "origin": { "x": 47.77, "y": 200.56 },
+      "origin": { "x": 47.77, "y": 200 },
       "isRtl": false,
       "glyphRotationDeg": 0,
       "textShadowOffsetX": 0,
@@ -321,18 +321,18 @@
       "textShadowColor": "#00000000",
       "gradientAngle": 180,
       "gradientInterpolationSpace": "srgb",
-      "gradientBounds": { "x": 47.77, "y": 200.56, "width": 49.75, "height": 18.56 },
+      "gradientBounds": { "x": 47.77, "y": 200, "width": 49.75, "height": 18.56 },
       "gradientStops": []
     },
     {
       "$type": "DrawText",
-      "bounds": { "x": 101.52, "y": 200.56, "width": 36.43, "height": 18.56 },
+      "bounds": { "x": 101.52, "y": 200, "width": 36.43, "height": 18.56 },
       "text": "probe",
       "fontFamily": "serif",
       "fontSize": 16,
       "fontWeight": "400",
       "color": "#000000",
-      "origin": { "x": 101.52, "y": 200.56 },
+      "origin": { "x": 101.52, "y": 200 },
       "isRtl": false,
       "glyphRotationDeg": 0,
       "textShadowOffsetX": 0,
@@ -340,18 +340,18 @@
       "textShadowColor": "#00000000",
       "gradientAngle": 180,
       "gradientInterpolationSpace": "srgb",
-      "gradientBounds": { "x": 101.52, "y": 200.56, "width": 36.43, "height": 18.56 },
+      "gradientBounds": { "x": 101.52, "y": 200, "width": 36.43, "height": 18.56 },
       "gradientStops": []
     },
     {
       "$type": "DrawText",
-      "bounds": { "x": 40, "y": 232.56, "width": 47.09, "height": 18.56 },
+      "bounds": { "x": 40, "y": 232, "width": 47.09, "height": 18.56 },
       "text": "Marker",
       "fontFamily": "serif",
       "fontSize": 16,
       "fontWeight": "400",
       "color": "#000000",
-      "origin": { "x": 40, "y": 232.56 },
+      "origin": { "x": 40, "y": 232 },
       "isRtl": false,
       "glyphRotationDeg": 0,
       "textShadowOffsetX": 0,
@@ -359,18 +359,18 @@
       "textShadowColor": "#00000000",
       "gradientAngle": 180,
       "gradientInterpolationSpace": "srgb",
-      "gradientBounds": { "x": 40, "y": 232.56, "width": 47.09, "height": 18.56 },
+      "gradientBounds": { "x": 40, "y": 232, "width": 47.09, "height": 18.56 },
       "gradientStops": []
     },
     {
       "$type": "DrawText",
-      "bounds": { "x": 91.09, "y": 232.56, "width": 45.33, "height": 18.56 },
+      "bounds": { "x": 91.09, "y": 232, "width": 45.33, "height": 18.56 },
       "text": "pseudo",
       "fontFamily": "serif",
       "fontSize": 16,
       "fontWeight": "400",
       "color": "#000000",
-      "origin": { "x": 91.09, "y": 232.56 },
+      "origin": { "x": 91.09, "y": 232 },
       "isRtl": false,
       "glyphRotationDeg": 0,
       "textShadowOffsetX": 0,
@@ -378,18 +378,18 @@
       "textShadowColor": "#00000000",
       "gradientAngle": 180,
       "gradientInterpolationSpace": "srgb",
-      "gradientBounds": { "x": 91.09, "y": 232.56, "width": 45.33, "height": 18.56 },
+      "gradientBounds": { "x": 91.09, "y": 232, "width": 45.33, "height": 18.56 },
       "gradientStops": []
     },
     {
       "$type": "DrawText",
-      "bounds": { "x": 29.4, "y": 232.56, "width": 5.6, "height": 18.56 },
+      "bounds": { "x": 29.4, "y": 232, "width": 5.6, "height": 18.56 },
       "text": "•",
       "fontFamily": "serif",
       "fontSize": 16,
       "fontWeight": "400",
       "color": "#000000",
-      "origin": { "x": 29.4, "y": 232.56 },
+      "origin": { "x": 29.4, "y": 232 },
       "isRtl": false,
       "glyphRotationDeg": 0,
       "textShadowOffsetX": 0,
@@ -397,18 +397,18 @@
       "textShadowColor": "#00000000",
       "gradientAngle": 180,
       "gradientInterpolationSpace": "srgb",
-      "gradientBounds": { "x": 29.4, "y": 232.56, "width": 5.6, "height": 18.56 },
+      "gradientBounds": { "x": 29.4, "y": 232, "width": 5.6, "height": 18.56 },
       "gradientStops": []
     },
     {
       "$type": "DrawText",
-      "bounds": { "x": 40, "y": 252.56, "width": 47.1, "height": 18.56 },
+      "bounds": { "x": 40, "y": 252, "width": 47.1, "height": 18.56 },
       "text": "Second",
       "fontFamily": "serif",
       "fontSize": 16,
       "fontWeight": "400",
       "color": "#000000",
-      "origin": { "x": 40, "y": 252.56 },
+      "origin": { "x": 40, "y": 252 },
       "isRtl": false,
       "glyphRotationDeg": 0,
       "textShadowOffsetX": 0,
@@ -416,18 +416,18 @@
       "textShadowColor": "#00000000",
       "gradientAngle": 180,
       "gradientInterpolationSpace": "srgb",
-      "gradientBounds": { "x": 40, "y": 252.56, "width": 47.1, "height": 18.56 },
+      "gradientBounds": { "x": 40, "y": 252, "width": 47.1, "height": 18.56 },
       "gradientStops": []
     },
     {
       "$type": "DrawText",
-      "bounds": { "x": 91.1, "y": 252.56, "width": 45.3, "height": 18.56 },
+      "bounds": { "x": 91.1, "y": 252, "width": 45.3, "height": 18.56 },
       "text": "marker",
       "fontFamily": "serif",
       "fontSize": 16,
       "fontWeight": "400",
       "color": "#000000",
-      "origin": { "x": 91.1, "y": 252.56 },
+      "origin": { "x": 91.1, "y": 252 },
       "isRtl": false,
       "glyphRotationDeg": 0,
       "textShadowOffsetX": 0,
@@ -435,18 +435,18 @@
       "textShadowColor": "#00000000",
       "gradientAngle": 180,
       "gradientInterpolationSpace": "srgb",
-      "gradientBounds": { "x": 91.1, "y": 252.56, "width": 45.3, "height": 18.56 },
+      "gradientBounds": { "x": 91.1, "y": 252, "width": 45.3, "height": 18.56 },
       "gradientStops": []
     },
     {
       "$type": "DrawText",
-      "bounds": { "x": 29.4, "y": 252.56, "width": 5.6, "height": 18.56 },
+      "bounds": { "x": 29.4, "y": 252, "width": 5.6, "height": 18.56 },
       "text": "•",
       "fontFamily": "serif",
       "fontSize": 16,
       "fontWeight": "400",
       "color": "#000000",
-      "origin": { "x": 29.4, "y": 252.56 },
+      "origin": { "x": 29.4, "y": 252 },
       "isRtl": false,
       "glyphRotationDeg": 0,
       "textShadowOffsetX": 0,
@@ -454,7 +454,7 @@
       "textShadowColor": "#00000000",
       "gradientAngle": 180,
       "gradientInterpolationSpace": "srgb",
-      "gradientBounds": { "x": 29.4, "y": 252.56, "width": 5.6, "height": 18.56 },
+      "gradientBounds": { "x": 29.4, "y": 252, "width": 5.6, "height": 18.56 },
       "gradientStops": []
     }
   ]
