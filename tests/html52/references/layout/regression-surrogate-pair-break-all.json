@@ -103,21 +103,21 @@
                   "x": 33,
                   "y": 40,
                   "width": 40.01,
-                  "height": 27.84,
+                  "height": 27,
                   "baseline": 0,
                   "inlines": [
                     {
                       "x": 33,
                       "y": 40,
                       "width": 24,
-                      "height": 27.84,
+                      "height": 27,
                       "text": "😀"
                     },
                     {
                       "x": 57,
                       "y": 40,
                       "width": 16.01,
-                      "height": 27.84,
+                      "height": 27,
                       "text": "A"
                     }
                   ]
