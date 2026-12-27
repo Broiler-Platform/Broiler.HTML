@@ -132,25 +132,25 @@ where the parser or layout cannot yet support the spec rule, or where legacy rul
   bottom margin. §15.3.3 gives `listing`, `plaintext`, `pre` and `xmp` the same rule
   (`margin-block: 1em`, no font size), and the other three follow it. Align `pre` and triage
   the changed references, including `pre-whitespace.png`, and the WPT results.
-- **`basefont` and `rp` are not hidden.** §15.3.1 hides both. Broiler.Dom.Html does not
+- **`basefont` is not hidden.** §15.3.1 hides it. Broiler.Dom.Html does not
   parse `basefont` (or `bgsound` and `keygen`) as a void element, so hiding a `basefont`
-  would hide the siblings it swallows. Without ruby layout (section 1), the `rp`
-  parentheses are the only separator between an `rt` and its base text; hiding them
-  changes the ruby references. Broiler.CSS.Dom's `CssUserAgentDefaults.DisplayValues`
-  leaves both out for the same reasons, so change both sheets together.
+  would hide the siblings it swallows. Broiler.CSS.Dom's `CssUserAgentDefaults.DisplayValues`
+  leaves it out for the same reason, so change both sheets together.
 - **Broiler.CSS.Dom has no `box-sizing` for controls.** `button`, `select` and the `search`, `submit`,
   `reset` and `button` inputs are `border-box` here, as in browsers. Broiler.CSS.Dom's
   `CssUserAgentDefaults` has to say so, too.
-- **Controls inherit text properties of the page.** §15.3.10 resets `letter-spacing`,
+- **Controls inherit text properties of the page.** §15.3.10 resets
   `line-height`, `text-transform`, `text-indent` and `text-shadow` of `button`, `input`,
-  `select` and `textarea` with their `word-spacing`. Only that one is reset here, and the
+  `select` and `textarea` with their `word-spacing` and `letter-spacing`. Only those two are reset here, and the
   `line-height` of all but `button`.
   Compared with Chromium, resetting `text-transform` and `text-indent` moved no control
   further from it. The `line-height` of a `button` can go with them now that its content is centred.
-  Broiler.Layout has no `letter-spacing`.
-- **Text of the html52 cases `phase5-text-fonts` and `phase5-text-inline-ruby`.** Broiler.Layout stands every text on a baseline
-  at 0.8 of its font's height. The one of Vazirmatn is at 0.66, so its text is 4px too low. There is no ruby layout, no
-  `letter-spacing` and no `text-wrap: balance` either. The references keep what is right, and the two cases fail until then.
+- **Text of the html52 case `phase5-text-fonts`.** Broiler.Layout stands every text on a baseline
+  at 0.8 of its font's height. The one of Vazirmatn is at 0.66, so its text is 4px too low. The reference keeps what is right, and the case fails until then.
+- **Lines of a text.** Without a `text-decoration-thickness`, an underline is as thick as 0.07em. In Chromium it is 0.1em, and leaves
+  room for the letters that reach through it (`text-decoration-skip-ink`). In vertical text, `text-underline-offset` does nothing.
+- **Lines of `text-wrap: balance`.** They are as narrow as they can be without another line. Chromium also weighs how much room each
+  of them leaves, and can end one a word earlier if there are three or more. `text-wrap: pretty` does nothing.
 - **Parts of controls.** The button of an `input type=file` does not take the style of `::file-selector-button`, or the dark colours of
   `color-scheme`. Fields for dates and times have no icon. Chromium draws a `progress` and a `meter` without a style of the page as a thin
   bar with round ends, 10em and 5em long. Here they are 120px long and as high as their box.
@@ -167,7 +167,7 @@ Exit gate:
 
 - none of the departures above remains in `CssDefaults.cs`, and Broiler.CSS.Dom's
   `CssUserAgentDefaults` matches it; and
-- owned cases pin the leading-line-feed, `pre` sizing, `basefont`, `rp` and button sizing behavior.
+- owned cases pin the leading-line-feed, `pre` sizing, `basefont` and button sizing behavior.
 
 ## 6. Release and review gates
 

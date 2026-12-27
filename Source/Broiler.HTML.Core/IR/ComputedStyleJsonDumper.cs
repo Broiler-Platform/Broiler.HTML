@@ -67,8 +67,14 @@ public static class ComputedStyleJsonDumper
         writer.WriteStartObject();
         foreach (var property in StyleProperties)
         {
+            object? value = property.GetValue(style);
+
+            // Few pages say how thick their underlines are, and where. Nothing about it where a page does not.
+            if (value is null && property.Name is (nameof(ComputedStyle.TextDecorationThickness) or nameof(ComputedStyle.TextUnderlineOffset)))
+                continue;
+
             writer.WritePropertyName(property.Name);
-            WriteNormalizedValue(writer, property.GetValue(style));
+            WriteNormalizedValue(writer, value);
         }
         writer.WriteEndObject();
     }
