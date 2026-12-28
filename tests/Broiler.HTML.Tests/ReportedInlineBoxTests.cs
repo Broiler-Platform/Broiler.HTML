@@ -10,11 +10,16 @@ namespace Broiler.HTML.Tests;
 /// </summary>
 /// <remarks>
 /// Script was told of a box around all that is in the element, and a script that places a menu by that had it in another place than the page. All
-/// places are those in Chromium, but for the ascent and the height of the font.
+/// places are those in Chromium with Arial, but for the ascent and the height of the font. A machine without Arial would lay the pages out in
+/// another font, of another height, so they bring a font with its measures.
 /// </remarks>
 public sealed class ReportedInlineBoxTests
 {
     private const string Box = "<i style=\"display:inline-block;width:40px;height:80px\"></i>";
+
+    /// <summary>The font "Measured": the ascent, the descent and the widths of Arial.</summary>
+    private static readonly string Face = "@font-face{font-family:Measured;src:url(data:font/ttf;base64," + Convert.ToBase64String(RectangleFont.Build(
+        905, 212, missing: null, new RectangleFont.Glyph('a', 556, 0, 0, 500, 500), new RectangleFont.Glyph('b', 556, 0, 0, 500, 700))) + ")}";
 
     /// <param name="page">What is on the page, with a <c>*</c> for what tells of the containing block, in the element <c>a</c>.</param>
     /// <param name="expected">The left, top, width and height of its border box.</param>
@@ -34,7 +39,7 @@ public sealed class ReportedInlineBoxTests
     [InlineData("<div style=\"direction:rtl;width:300px\"><a>BOX*</a></div>", "260 62 40 22")]
     public void It_Is_The_Containing_Block(string page, string expected, int border = 0)
     {
-        var (element, first, last) = Reported(page, "font:20px/30px Arial");
+        var (element, first, last) = Reported(page, "font:20px/30px Measured");
         float[] wanted = [.. expected.Split(' ').Select(float.Parse)];
 
         AssertNear(new RectangleF(wanted[0], wanted[1], wanted[2], wanted[3]), element, 2.1f);
@@ -74,7 +79,7 @@ public sealed class ReportedInlineBoxTests
     {
         const string marks = "<u style=\"position:absolute;left:0;top:0;width:1px;height:1px\"></u><s style=\"position:absolute;right:0;bottom:0;width:1px;height:1px\"></s>";
         string body = page.Replace("BOX", Box).Replace("*", marks);
-        var document = HtmlDocumentParser.ParseDocument($"<!DOCTYPE html><style>body{{margin:0}}a{{position:relative}}</style><div style=\"{style}\">{body}</div>").Document;
+        var document = HtmlDocumentParser.ParseDocument($"<!DOCTYPE html><style>{Face}body{{margin:0}}a{{position:relative}}</style><div style=\"{style}\">{body}</div>").Document;
         using var container = TestContent.Container();
         container.SetDocumentWithStyleSet(document, baseUrl: "https://example.test/");
         var geometry = container.GetLayoutGeometry(new SizeF(800, 600));
