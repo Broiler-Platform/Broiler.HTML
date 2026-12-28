@@ -106,6 +106,15 @@ internal static class TestContent
     /// <summary>Bytes served as a font. The renderer's parser rejects them, which a load through the network does not see.</summary>
     public static readonly byte[] Font = "wOF2 not really a font"u8.ToArray();
 
+    /// <summary>The font that Broiler.HTML brings along.</summary>
+    public static byte[] Vazirmatn()
+    {
+        using var font = System.Reflection.Assembly.Load("Broiler.HTML.Image.Compat").GetManifestResourceStream("Broiler.HTML.Image.Compat.Fonts.Vazirmatn-Regular.ttf")!;
+        using var bytes = new MemoryStream();
+        font.CopyTo(bytes);
+        return bytes.ToArray();
+    }
+
     /// <summary>A container that loads images synchronously during layout, as the Broiler browser's does.</summary>
     public static HtmlContainer Container(IBrowserRequestTransport? transport = null, DocumentRequestContext? document = null) => new()
     {

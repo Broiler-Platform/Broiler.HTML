@@ -122,7 +122,7 @@ public sealed class FontAscentTests
     private static HtmlContainer LoadInVazirmatn(string style, string content)
     {
         using var server = new LoopbackHttpServer(static request => request.Path == "/font.ttf"
-            ? LoopbackResponse.Ok("font/ttf", Vazirmatn()) : LoopbackResponse.NotFound());
+            ? LoopbackResponse.Ok("font/ttf", TestContent.Vazirmatn()) : LoopbackResponse.NotFound());
         string family = "AscentTest" + Guid.NewGuid().ToString("N")[..8];
         return Load($"""
             <!DOCTYPE html><style>@font-face {"{"} font-family: {family}; src: url({server.Url("/font.ttf")}) {"}"}</style>
@@ -141,13 +141,4 @@ public sealed class FontAscentTests
     /// <summary>How far down the last row is that has ink in the first columns, and its height.</summary>
     private static int FootOf(Func<int, int, BColor> pixel, int width) =>
         Enumerable.Range(0, Height).Last(y => Enumerable.Range(0, width).Any(x => pixel(x, y).G < 128)) + 1;
-
-    /// <summary>The font that Broiler.HTML brings along.</summary>
-    private static byte[] Vazirmatn()
-    {
-        using var font = System.Reflection.Assembly.Load("Broiler.HTML.Image.Compat").GetManifestResourceStream("Broiler.HTML.Image.Compat.Fonts.Vazirmatn-Regular.ttf")!;
-        using var bytes = new MemoryStream();
-        font.CopyTo(bytes);
-        return bytes.ToArray();
-    }
 }
