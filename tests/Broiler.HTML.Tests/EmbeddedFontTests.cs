@@ -62,6 +62,26 @@ public sealed class EmbeddedFontTests
         AssertLoaded(true, family, Face(family, source), transport);
     }
 
+    /// <summary>
+    /// <c>encodeURIComponent</c> leaves parentheses as they are, and in quotes they do not end the URL. These are
+    /// in the checksum of the font's first table, which is not read, so what is before them is no font.
+    /// </summary>
+    [Theory]
+    [InlineData('"', false)]
+    [InlineData('"', true)]
+    [InlineData('\'', false)]
+    [InlineData('\'', true)]
+    public void A_Parenthesis_In_Quotes_Does_Not_End_The_Url(char quote, bool transport)
+    {
+        byte[] font = [.. WideFont];
+        ")()("u8.CopyTo(font.AsSpan(16));
+        string url = PercentUrl(font).Replace("%29%28%29%28", ")()(", StringComparison.Ordinal);
+        Assert.Contains(")()(", url);
+
+        string family = UniqueFamily();
+        AssertLoaded(true, family, Face(family, $"url({quote}{url}{quote}) format({quote}truetype{quote})"), transport);
+    }
+
     /// <summary>A URL longer than any path, as a real font's is.</summary>
     [Theory]
     [InlineData(false)]

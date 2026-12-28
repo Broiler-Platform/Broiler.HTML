@@ -4,8 +4,8 @@
   </PropertyGroup>
   <!-- Every pin must exist on nuget.org, the only restore source. -->
   <ItemGroup>
-    <PackageVersion Include="Broiler.CSS" Version="0.1.0-preview.28" />
-    <PackageVersion Include="Broiler.CSS.Dom" Version="0.1.0-preview.28" />
+    <PackageVersion Include="Broiler.CSS" Version="0.1.0-preview.29" />
+    <PackageVersion Include="Broiler.CSS.Dom" Version="0.1.0-preview.29" />
     <PackageVersion Include="Broiler.Dom.Html" Version="0.1.0-preview.20" />
     <!-- BFontStyle.Face, the web-font program a render list carries to the backend; it must reach nuget.org before this pin ships. -->
     <PackageVersion Include="Broiler.Graphics" Version="0.1.0-preview.24" />
