@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace Broiler.HTML.Tests;
 
 /// <summary>A minimal TrueType font whose glyphs are rectangles, so that it shows where and how each one is drawn.</summary>
-/// <remarks>1000 units per em, ascent 800, descent 200. What it does not have takes a full em.</remarks>
+/// <remarks>1000 units per em, ascent 800 and descent 200 unless it is given others. What it does not have takes a full em.</remarks>
 internal static class RectangleFont
 {
     /// <summary>A character, how wide it is, and its rectangle, if it has one, with y growing upwards from the baseline.</summary>
@@ -11,7 +11,13 @@ internal static class RectangleFont
 
     /// <param name="missing">What it draws for characters it does not have, if anything.</param>
     /// <param name="glyphs">Its characters, in ascending order.</param>
-    internal static byte[] Build(Glyph? missing, params Glyph[] glyphs)
+    internal static byte[] Build(Glyph? missing, params Glyph[] glyphs) => Build(800, 200, missing, glyphs);
+
+    /// <param name="ascent">How far it reaches above the baseline.</param>
+    /// <param name="descent">How far it reaches below the baseline.</param>
+    /// <param name="missing">What it draws for characters it does not have, if anything.</param>
+    /// <param name="glyphs">Its characters, in ascending order.</param>
+    internal static byte[] Build(short ascent, short descent, Glyph? missing, params Glyph[] glyphs)
     {
         var tables = new List<(string Tag, byte[] Data)>();
         int count = glyphs.Length + 1;
@@ -23,8 +29,8 @@ internal static class RectangleFont
 
         byte[] hhea = new byte[36];
         BinaryPrimitives.WriteUInt32BigEndian(hhea.AsSpan(0), 0x00010000);
-        BinaryPrimitives.WriteInt16BigEndian(hhea.AsSpan(4), 800);
-        BinaryPrimitives.WriteInt16BigEndian(hhea.AsSpan(6), -200);
+        BinaryPrimitives.WriteInt16BigEndian(hhea.AsSpan(4), ascent);
+        BinaryPrimitives.WriteInt16BigEndian(hhea.AsSpan(6), (short)-descent);
         BinaryPrimitives.WriteUInt16BigEndian(hhea.AsSpan(34), (ushort)count);
         tables.Add(("hhea", hhea));
 
