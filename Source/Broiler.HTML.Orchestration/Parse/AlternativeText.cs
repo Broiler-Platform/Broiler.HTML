@@ -80,7 +80,9 @@ internal static class AlternativeText
         bool isBlock = picture.IsBlockLevel || picture.Float != CssConstants.None || picture.Position is CssConstants.Absolute or CssConstants.Fixed;
         if (isBlock)
         {
-            box.Display = CssConstants.Block;
+            // In vertical text, layout goes by the display to tell whether the place of a positioned box is in the line or below it.
+            bool isPlacedInLine = picture is { Display: CssConstants.Inline, Position: CssConstants.Absolute or CssConstants.Fixed };
+            box.Display = isPlacedInLine ? CssConstants.InlineBlock : CssConstants.Block;
         }
         else if (box.Display == CssConstants.Inline)
         {

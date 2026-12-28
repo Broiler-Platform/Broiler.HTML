@@ -48,9 +48,12 @@ internal sealed class TextPlace : CssBox, IPlacesBoxes
         InlineStaticPosition = null;
 
         // Layout comes back to an inline block when that has been put on its line, which may have moved it down.
+        // In vertical text, which layout turns with this place, a line from right to left starts at the other end.
         var block = ContainingBlock;
+        bool isRightToLeft = !_isInline && IsVerticalWritingMode(block.WritingMode) && block.Direction == CssConstants.Rtl;
+        double fromLeft = isRightToLeft ? block.ClientRight : Location.X;
         _box.InlineStaticPosition = new InlineStaticPosition(
-            block, Location.X - block.Location.X, Location.Y - block.Location.Y, 0, IsRightToLeft: false, IsAligned: false);
+            block, fromLeft - block.Location.X, Location.Y - block.Location.Y, 0, isRightToLeft, IsAligned: false);
 
         // A picture is in a float, which has been laid out with the lines.
         if (_isPicture)
