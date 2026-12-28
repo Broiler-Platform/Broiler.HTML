@@ -118,16 +118,6 @@ Exit gate:
 `Broiler.HTML.Core/CssDefaults.cs` departs from the HTML Standard's rendering section
 where the parser or layout cannot yet support the spec rule, or where legacy rules remain:
 
-- **Line feed after `pre`, `listing` and `textarea` start tags.** The tree builder
-  (§13.2.6.4.7 "in body") ignores a U+000A token right after these start tags.
-  Broiler.Dom.Html keeps it, and `white-space: pre`/`pre-wrap` paints it as an empty first
-  line. `pre` already does this; `listing` and `textarea` do it since they got their
-  §15.3.3 and §15.3.10 `white-space` rules. Fix it in Broiler.Dom.Html's tree builder, not
-  here: a renderer-side strip would drop a second line feed once the parser is fixed.
-  Until then `FieldPlaceholder` takes a `textarea` that has nothing but a line feed for
-  empty, and shows its placeholder. That goes with the fix.
-  Then add a `layout` case whose `pre`, `listing` and `textarea` content starts on the
-  line after the tag.
 - **`pre` legacy sizing.** `pre` keeps `font-size: 10pt; margin-top: 15px` and has no
   bottom margin. §15.3.3 gives `listing`, `plaintext`, `pre` and `xmp` the same rule
   (`margin-block: 1em`, no font size), and the other three follow it. Align `pre` and triage

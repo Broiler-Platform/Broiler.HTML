@@ -59,12 +59,9 @@ internal static class CssDefaults
            `margin: 1em 0`, as for p, which has the same rule), and pre in the two rules below.
            The HTML Standard tokenizes xmp as RAWTEXT and plaintext as PLAINTEXT (Broiler.Dom.Html
            does so from its tokenizer update on), so their content is literal text whose line
-           breaks only survive with white-space: pre. Two known gaps, tracked in docs/roadmap.md.
-           The tree builder drops a line feed right after a pre or listing start tag, but
-           Broiler.Dom.Html keeps it, so white-space: pre paints it as an empty first line; pre
-           already had this, and listing now has it too. And pre's legacy `font-size: 10pt;
-           margin-top: 15px` further down stays pre-only, so pre still renders smaller than
-           listing, plaintext and xmp, with no bottom margin. */
+           breaks only survive with white-space: pre. A known gap, tracked in docs/roadmap.md:
+           pre's legacy `font-size: 10pt; margin-top: 15px` further down stays pre-only, so pre
+           still renders smaller than listing, plaintext and xmp, with no bottom margin. */
         listing, plaintext,
         pre, xmp, tt, code,
         kbd, samp       { font-family: monospace }
@@ -119,10 +116,7 @@ internal static class CssDefaults
         input[type=""file""]:disabled,
         input[type=""image""]:disabled { padding: 0; border: none; background-color: transparent; }
         /* HTML §15.3.10 (Form controls): textarea { white-space: pre-wrap }. Its text content
-           is the control's value, so its line breaks and indentation must show. Known gap,
-           tracked in docs/roadmap.md: the tree builder drops a line feed right after the
-           textarea start tag, but Broiler.Dom.Html keeps it, so content that starts on the
-           line after the tag paints an empty first line. */
+           is the control's value, so its line breaks and indentation must show. */
         textarea         { white-space: pre-wrap; }
         /* The text of an empty field, as Chromium has it: grey on a light and on a dark page, and with all of its
            spaces. Where it is in the field is up to FieldContent. */
