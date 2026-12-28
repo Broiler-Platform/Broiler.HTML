@@ -1,7 +1,6 @@
 using Broiler.Dom.Html;
 using Broiler.Dom;
 using System;
-using System.Collections.Generic;
 using System.IO;
 using Broiler.Layout.Engine;
 using Broiler.Layout;
@@ -135,20 +134,24 @@ internal static class HtmlParser
         if (node is not DomElement element)
             return;
 
-        Dictionary<string, string>? attrs = null;
+        // The tree builder's own classification: an element it closes at once is one the
+        // renderer's exports write as a single tag.
+        var isSingle = HtmlSerializer.VoidElements.Contains(element.LocalName);
+        var tag = new HtmlTag(element.LocalName, isSingle);
         if (element.Attributes.Count > 0)
         {
-            attrs = new Dictionary<string, string>(StringComparer.InvariantCultureIgnoreCase);
+            // Straight into the tag, which alone says when two names are the same. A map in between
+            // compared them by the rules of a culture. It took an `href` with a soft hyphen in it for
+            // the `href`, and told names apart that are one to the tag, which threw.
+            //
             // Taken as they stand: the tokenizer decodes an attribute value's character references
             // where every other consumer of the DOM sees them (WHATWG §13.2.5). Decoding again here
             // would eat a second level of escaping — `title="&amp;amp;"` means a literal `&amp;`,
             // not `&`.
             foreach (var attribute in element.Attributes.Values)
-                attrs[attribute.QualifiedName] = attribute.Value;
+                tag.SetAttribute(attribute.QualifiedName, attribute.Value);
         }
 
-        // The tree builder's own classification: an element it closes at once is one the
-        // renderer's exports write as a single tag.
         // HTML §4.10.5.4 / §4.10.11: what the user typed into a field is its dirty value, held in
         // the form state; the value attribute and a textarea's text are its default value, which
         // typing leaves alone. The box shows the dirty value where there is one, and the box's own
@@ -157,13 +160,8 @@ internal static class HtmlParser
         var isDirty = projection.FormState?.TryGetDirtyValue(element, out dirtyValue) == true;
         var isTextArea = element.LocalName.Equals("textarea", StringComparison.OrdinalIgnoreCase);
         if (isDirty && element.LocalName.Equals("input", StringComparison.OrdinalIgnoreCase))
-        {
-            attrs ??= new Dictionary<string, string>(StringComparer.InvariantCultureIgnoreCase);
-            attrs["value"] = dirtyValue ?? string.Empty;
-        }
+            tag.SetAttribute("value", dirtyValue ?? string.Empty);
 
-        var isSingle = HtmlSerializer.VoidElements.Contains(element.LocalName);
-        var tag = new HtmlTag(element.LocalName, isSingle, attrs);
         var inputType = element.LocalName.Equals("input", StringComparison.OrdinalIgnoreCase) ? HtmlFormQueries.GetInputType(element) : null;
         var box = inputType switch
         {
