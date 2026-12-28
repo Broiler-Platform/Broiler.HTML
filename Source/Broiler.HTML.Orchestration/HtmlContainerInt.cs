@@ -1551,13 +1551,12 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
             // Inline boxes (display:inline) lay out as one rectangle per line box
             // rather than a single border box, so box.Location/Size — and hence
-            // box.Bounds — are unset (empty). Reconstruct the border box from the
-            // union of the per-line rectangles so an inline element (e.g. an inline
-            // anchor, or any inline queried via getBoundingClientRect) reports its
-            // real geometry instead of a zero-size box at the origin.
+            // box.Bounds — are unset (empty). Its border box is the one around its boxes
+            // on the lines. These are as tall as its font, whatever it holds, and not
+            // its rectangles there, which are around that and what its background is painted in.
             if (borderBox is { Width: 0, Height: 0 } && box.Rectangles.Count > 0)
             {
-                borderBox = UnionLineRectangles(box.Rectangles.Values);
+                borderBox = box.BoxAroundItsLines;
                 // A non-replaced inline contributes no box-model padding/border to line geometry
                 // in this engine, so its three levels coincide — but a *replaced* one's do not:
                 // the line rectangle already includes its border and padding, so they have to be
@@ -1582,28 +1581,6 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         foreach (var child in box.Boxes)
             CollectLayoutGeometry(child, result);
-    }
-
-    /// <summary>
-    /// Returns the smallest rectangle enclosing every per-line rectangle of an
-    /// inline box — its rendered border box across the lines it spans.
-    /// </summary>
-    private static RectangleF UnionLineRectangles(IEnumerable<RectangleF> rectangles)
-    {
-        float left = float.MaxValue, top = float.MaxValue;
-        float right = float.MinValue, bottom = float.MinValue;
-        foreach (var r in rectangles)
-        {
-            if (r.Width == 0 && r.Height == 0)
-                continue;
-            if (r.Left < left) left = r.Left;
-            if (r.Top < top) top = r.Top;
-            if (r.Right > right) right = r.Right;
-            if (r.Bottom > bottom) bottom = r.Bottom;
-        }
-        return right < left || bottom < top
-            ? RectangleF.Empty
-            : RectangleF.FromLTRB(left, top, right, bottom);
     }
 
     /// <summary>
