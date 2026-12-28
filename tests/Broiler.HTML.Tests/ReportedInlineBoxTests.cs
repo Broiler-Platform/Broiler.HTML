@@ -18,6 +18,9 @@ public sealed class ReportedInlineBoxTests
 {
     private const string Box = "<i style=\"display:inline-block;width:40px;height:80px\"></i>";
 
+    /// <summary>The name the font has on the page, which is that of no installed one.</summary>
+    private const string Family = "ReportedInlineBoxTest";
+
     /// <param name="page">What is on the page, with a <c>*</c> for what tells of the containing block, in the element <c>a</c>.</param>
     /// <param name="expected">The left, top, width and height of its border box.</param>
     /// <param name="border">The width of its border.</param>
@@ -36,7 +39,7 @@ public sealed class ReportedInlineBoxTests
     [InlineData("<div style=\"direction:rtl;width:300px\"><a>BOX*</a></div>", "260 59 40 32")]
     public void It_Is_The_Containing_Block(string page, string expected, int border = 0)
     {
-        var (element, first, last) = Reported(page, "font:20px/30px Vazirmatn");
+        var (element, first, last) = Reported(page, $"font:20px/30px {Family}");
         float[] wanted = [.. expected.Split(' ').Select(static number => float.Parse(number, CultureInfo.InvariantCulture))];
 
         AssertNear(new RectangleF(wanted[0], wanted[1], wanted[2], wanted[3]), element, 0.1f);
@@ -75,11 +78,14 @@ public sealed class ReportedInlineBoxTests
     private static (RectangleF Element, RectangleF First, RectangleF Last) Reported(string page, string style)
     {
         const string marks = "<u style=\"position:absolute;left:0;top:0;width:1px;height:1px\"></u><s style=\"position:absolute;right:0;bottom:0;width:1px;height:1px\"></s>";
+        using var server = new LoopbackHttpServer(static request => request.Path == "/font.ttf"
+            ? LoopbackResponse.Ok("font/ttf", TestContent.Vazirmatn()) : LoopbackResponse.NotFound());
         string body = page.Replace("BOX", Box).Replace("*", marks);
-        var document = HtmlDocumentParser.ParseDocument($"<!DOCTYPE html><style>@font-face{{font-family:Vazirmatn;src:url(data:font/ttf;base64,{Convert.ToBase64String(TestContent.Vazirmatn())})}}body{{margin:0}}a{{position:relative}}</style><div style=\"{style}\">{body}</div>").Document;
+        var document = HtmlDocumentParser.ParseDocument($"<!DOCTYPE html><style>@font-face{{font-family:{Family};src:url({server.Url("/font.ttf")})}}body{{margin:0}}a{{position:relative}}</style><div style=\"{style}\">{body}</div>").Document;
         using var container = TestContent.Container();
         container.SetDocumentWithStyleSet(document, baseUrl: "https://example.test/");
         var geometry = container.GetLayoutGeometry(new SizeF(800, 600));
+        Assert.Contains(server.Requests, static request => request.Path == "/font.ttf");
 
         return (Of("a"), Of("u"), Of("s"));
 
