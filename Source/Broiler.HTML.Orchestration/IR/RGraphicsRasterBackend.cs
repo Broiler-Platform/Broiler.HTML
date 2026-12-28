@@ -244,7 +244,7 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                 Math.Min(line.Start.Y, line.End.Y),
                 Math.Max(line.Start.X, line.End.X),
                 Math.Max(line.Start.Y, line.End.Y)),
-            line.Width + 1f),
+            line.Width + 1f + (line.DashStyle == DecorationWave.Style ? DecorationWave.HeightOf(line.Width) / 2f : 0f)),
         _ => null,
     };
 
@@ -1044,7 +1044,21 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
 
     private static void RenderDrawLine(BGraphics g, DrawLineItem item)
     {
+        if (item.DashStyle == DecorationWave.Style)
+        {
+            using var smooth = Broiler.Layout.Engine.BorderAntialiasing.Pin();
+            foreach (var part in DecorationWave.PartsOf(item))
+                g.DrawPolygon(g.GetSolidBrush(item.Color), part);
+            return;
+        }
+
         float dx = item.End.X - item.Start.X, dy = item.End.Y - item.Start.Y;
+        if (DecorationWave.SideOf(item) is { } side)
+        {
+            DrawDashedSide(g, side, dy == 0f, item.Color, item.DashStyle, item.Width);
+            return;
+        }
+
         if (dx != 0f && dy != 0f && item.DashStyle is not ("dotted" or "dashed"))
         {
             // A slanted line, as in a tick, has straight ends and smooth sides, as in a window. The surface draws one with
@@ -1056,6 +1070,15 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
                 new(item.Start.X + x, item.Start.Y + y), new(item.End.X + x, item.End.Y + y),
                 new(item.End.X - x, item.End.Y - y), new(item.Start.X - x, item.Start.Y - y),
             ]);
+            return;
+        }
+
+        if (item.Width > 1f)
+        {
+            // This one, too, has straight ends.
+            g.DrawRectangle(g.GetSolidBrush(item.Color),
+                Math.Min(item.Start.X, item.End.X) - (dx == 0f ? item.Width / 2f : 0f), Math.Min(item.Start.Y, item.End.Y) - (dy == 0f ? item.Width / 2f : 0f),
+                dx == 0f ? item.Width : Math.Abs(dx), dy == 0f ? item.Width : Math.Abs(dy));
             return;
         }
 

@@ -17,7 +17,7 @@ namespace Broiler.HTML.Orchestration.Parse;
 internal static class FieldToggle
 {
     private const string Size = "13px";
-    private static readonly CssSelectorMatcher Matcher = new();
+    internal static readonly CssSelectorMatcher Matcher = new();
 
     // Broiler.CSS 0.1.0-preview.18 does not know this state yet, and so no checkbox has it there.
     private static readonly CssElementState Indeterminate =
@@ -60,7 +60,7 @@ internal static class FieldToggle
     /// The <c>accent-color</c> of <paramref name="element"/>, or null if that is <c>auto</c> (CSS Basic User Interface 4). It is
     /// inherited, but boxes do not have it.
     /// </summary>
-    private static BColor? AccentOf(CssBox box, DomElement element, CssStyleEngine engine)
+    internal static BColor? AccentOf(CssBox box, DomElement element, CssStyleEngine engine)
     {
         for (DomElement? source = element; source is not null; source = source.ParentElement)
         {

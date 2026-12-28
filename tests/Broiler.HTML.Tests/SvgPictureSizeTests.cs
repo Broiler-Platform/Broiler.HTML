@@ -37,6 +37,13 @@ public sealed class SvgPictureSizeTests
     [InlineData("width=\"60\"", "0 0 60 120")]
     [InlineData("height=\"30\"", "0 0 200 30")]
     [InlineData("", "0 0 200 120")]
+    // One that can be stretched has no shape, and no side unless it has both.
+    [InlineData("viewBox=\"0 0 4 1\" preserveAspectRatio=\"none\"", "0 0 200 120")]
+    [InlineData("viewBox=\"0 0 4 1\" preserveAspectRatio=\" none slice\"", "0 0 200 120")]
+    [InlineData("width=\"60\" viewBox=\"0 0 2 1\" preserveAspectRatio=\"none\"", "0 0 200 120")]
+    [InlineData("height=\"30\" preserveAspectRatio=\"none\"", "0 0 200 120")]
+    [InlineData("width=\"60\" height=\"20\" preserveAspectRatio=\"none\"", "0 0 60 20")]
+    [InlineData("viewBox=\"0 0 4 1\" preserveAspectRatio=\"NONE\"", "0 0 200 50")]
     public void It_Has_The_Size_That_It_Asks_For(string file, string box) => AssertSize(file, "", box);
 
     /// <summary>What the page says about one side goes for the other one as well.</summary>

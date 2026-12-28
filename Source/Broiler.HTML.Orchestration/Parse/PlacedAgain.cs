@@ -63,13 +63,20 @@ internal sealed class PlacedAgain : CssBox, IPlacesBoxes
             LayOutPlaced(g);
     }
 
-    internal static void LayOutInlineFrames(CssBox root, ILayoutEnvironment g)
+    /// <summary>Lays out again what is placed in inline elements, now that all of these are where they stay.</summary>
+    /// <returns>Whether there is anything of the kind. If so, boxes with an anchor have to be placed again.</returns>
+    internal static bool LayOutInlineFrames(CssBox root, ILayoutEnvironment g)
     {
+        bool hasAny = false;
         if (root is PlacedAgain { _frame: not null } marker)
+        {
             marker.LayOutPlaced(g);
+            hasAny = true;
+        }
 
         for (int i = 0; i < root.Boxes.Count; i++)
-            LayOutInlineFrames(root.Boxes[i], g);
+            hasAny |= LayOutInlineFrames(root.Boxes[i], g);
+        return hasAny;
     }
 
     private void LayOutPlaced(ILayoutEnvironment g)

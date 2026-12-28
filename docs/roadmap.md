@@ -118,36 +118,32 @@ Exit gate:
 `Broiler.HTML.Core/CssDefaults.cs` departs from the HTML Standard's rendering section
 where the parser or layout cannot yet support the spec rule, or where legacy rules remain:
 
-- **Line feed after `pre`, `listing` and `textarea` start tags.** The tree builder
-  (§13.2.6.4.7 "in body") ignores a U+000A token right after these start tags.
-  Broiler.Dom.Html keeps it, and `white-space: pre`/`pre-wrap` paints it as an empty first
-  line. `pre` already does this; `listing` and `textarea` do it since they got their
-  §15.3.3 and §15.3.10 `white-space` rules. Fix it in Broiler.Dom.Html's tree builder, not
-  here: a renderer-side strip would drop a second line feed once the parser is fixed.
-  Until then `FieldPlaceholder` takes a `textarea` that has nothing but a line feed for
-  empty, and shows its placeholder. That goes with the fix.
-  Then add a `layout` case whose `pre`, `listing` and `textarea` content starts on the
-  line after the tag.
 - **`pre` legacy sizing.** `pre` keeps `font-size: 10pt; margin-top: 15px` and has no
   bottom margin. §15.3.3 gives `listing`, `plaintext`, `pre` and `xmp` the same rule
   (`margin-block: 1em`, no font size), and the other three follow it. Align `pre` and triage
   the changed references, including `pre-whitespace.png`, and the WPT results.
-- **`basefont` and `rp` are not hidden.** §15.3.1 hides both. Broiler.Dom.Html does not
+- **`basefont` is not hidden.** §15.3.1 hides it. Broiler.Dom.Html does not
   parse `basefont` (or `bgsound` and `keygen`) as a void element, so hiding a `basefont`
-  would hide the siblings it swallows. Without ruby layout (section 1), the `rp`
-  parentheses are the only separator between an `rt` and its base text; hiding them
-  changes the ruby references. Broiler.CSS.Dom's `CssUserAgentDefaults.DisplayValues`
-  leaves both out for the same reasons, so change both sheets together.
+  would hide the siblings it swallows. Broiler.CSS.Dom's `CssUserAgentDefaults.DisplayValues`
+  leaves it out for the same reason, so change both sheets together.
 - **Broiler.CSS.Dom has no `box-sizing` for controls.** `button`, `select` and the `search`, `submit`,
   `reset` and `button` inputs are `border-box` here, as in browsers. Broiler.CSS.Dom's
   `CssUserAgentDefaults` has to say so, too.
-- **Controls inherit text properties of the page.** §15.3.10 resets `letter-spacing`,
+- **Controls inherit text properties of the page.** §15.3.10 resets
   `line-height`, `text-transform`, `text-indent` and `text-shadow` of `button`, `input`,
-  `select` and `textarea` with their `word-spacing`. Only that one is reset here, and the
+  `select` and `textarea` with their `word-spacing` and `letter-spacing`. Only those two are reset here, and the
   `line-height` of all but `button`.
   Compared with Chromium, resetting `text-transform` and `text-indent` moved no control
   further from it. The `line-height` of a `button` can go with them now that its content is centred.
-  Broiler.Layout has no `letter-spacing`.
+- **Lines of a text.** Without a `text-decoration-thickness`, an underline is as thick as 0.07em. In Chromium it is 0.1em, and leaves
+  room for the letters that reach through it (`text-decoration-skip-ink`). In vertical text, `text-underline-offset` does nothing.
+- **Lines of `text-wrap: balance`.** They are as narrow as they can be without another line. Chromium also weighs how much room each
+  of them leaves, and can end one a word earlier if there are three or more. `text-wrap: pretty` does nothing.
+- **Parts of controls.** The button of an `input type=file` does not take the style of `::file-selector-button`, or the dark colours of
+  `color-scheme`. Fields for dates and times have no icon. Chromium draws a `progress` and a `meter` without a style of the page as a thin
+  bar with round ends, 10em and 5em long. Here they are 120px long and as high as their box.
+- **Small capitals of a font.** `font-variant: small-caps` always makes them of the capitals. Chromium takes those of the font (`smcp`) if it has
+  any, which are a bit larger and bolder.
 - **Checkboxes and radio buttons have a size.** Chromium's sheet gives them none. They are 13px
   there if nothing else says how large they are, and a grid or a flex container stretches them
   (WPT `css-grid/stretch-grid-item-checkbox-input`,
@@ -159,7 +155,7 @@ Exit gate:
 
 - none of the departures above remains in `CssDefaults.cs`, and Broiler.CSS.Dom's
   `CssUserAgentDefaults` matches it; and
-- owned cases pin the leading-line-feed, `pre` sizing, `basefont`, `rp` and button sizing behavior.
+- owned cases pin the leading-line-feed, `pre` sizing, `basefont` and button sizing behavior.
 
 ## 6. Release and review gates
 

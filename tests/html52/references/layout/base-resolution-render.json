@@ -2,7 +2,7 @@
   "x": 0,
   "y": 0,
   "width": 800,
-  "height": 201.15,
+  "height": 201,
   "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
   "border": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
   "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -14,7 +14,7 @@
       "x": 0,
       "y": 0,
       "width": 800,
-      "height": 201.15,
+      "height": 201,
       "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
       "border": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
       "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -145,7 +145,7 @@
           "x": 0,
           "y": 16,
           "width": 800,
-          "height": 185.15,
+          "height": 185,
           "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
           "border": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
           "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -166,51 +166,51 @@
               "lines": [
                 {
                   "x": 0,
-                  "y": 14,
+                  "y": 15,
                   "width": 265.07,
-                  "height": 18.56,
+                  "height": 17,
                   "baseline": 0,
                   "inlines": [
                     {
                       "x": 0,
-                      "y": 14,
+                      "y": 15,
                       "width": 41.81,
-                      "height": 18.56,
+                      "height": 17,
                       "text": "Sheet"
                     },
                     {
                       "x": 46.26,
-                      "y": 14,
+                      "y": 15,
                       "width": 41.8,
-                      "height": 18.56,
+                      "height": 17,
                       "text": "linked"
                     },
                     {
                       "x": 92.51,
-                      "y": 14,
+                      "y": 15,
                       "width": 45.37,
-                      "height": 18.56,
+                      "height": 17,
                       "text": "before"
                     },
                     {
                       "x": 142.32,
-                      "y": 14,
+                      "y": 15,
                       "width": 22.24,
-                      "height": 18.56,
+                      "height": 17,
                       "text": "the"
                     },
                     {
                       "x": 169.01,
-                      "y": 14,
+                      "y": 15,
                       "width": 34.7,
-                      "height": 18.56,
+                      "height": 17,
                       "text": "base"
                     },
                     {
                       "x": 208.15,
-                      "y": 14,
+                      "y": 15,
                       "width": 56.92,
-                      "height": 18.56,
+                      "height": 17,
                       "text": "element"
                     }
                   ]
@@ -236,7 +236,7 @@
               "x": 0,
               "y": 48,
               "width": 800,
-              "height": 63.15,
+              "height": 63,
               "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
               "border": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
               "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
@@ -278,7 +278,7 @@
             },
             {
               "x": 0,
-              "y": 111.15,
+              "y": 111,
               "width": 120,
               "height": 90,
               "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },

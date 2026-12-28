@@ -32,9 +32,8 @@ internal static class FieldPlaceholder
                 HtmlFormQueries.GetInputType(field) is "text" or "search" or "url" or "tel" or "email" or "password" or "number"))
             return null;
 
-        // The line feed right after the tag of a text area is not in its value. The parser keeps it (docs/roadmap.md).
         if (field.GetAttribute("placeholder") is not { Length: > 0 } text ||
-            state.GetEffectiveValue(field) is not ("" or "\n") ||
+            state.GetEffectiveValue(field).Length > 0 ||
             CssStyleEngine.NormalizePseudoElement(PseudoElement) is null)
             return null;
 
@@ -52,7 +51,7 @@ internal static class FieldPlaceholder
         if (TextOf(element, state) is not { } placeholder)
             return null;
 
-        // What is there is the line feed of an empty text area.
+        // What is there is the text in the markup of a text area that a script has emptied.
         field.Boxes.Clear();
         var text = new PlaceholderBox(field, baseUrl);
         text.InheritStyle();

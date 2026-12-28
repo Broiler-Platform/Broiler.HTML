@@ -72,11 +72,17 @@ internal static class AlternativeText
         string text = alt ?? picture.HtmlTag.TryGetAttribute("title") ?? "";
         bool keepsSize = hasSize && (text.Length == 0 || DocumentModeContext.CurrentQuirksMode);
 
+        // A button is there to be pressed, whatever its picture was (HTML §4.10.5.1.19).
+        if (alt is null && text.Length == 0 && picture.SourceElement?.LocalName == "input")
+            text = picture.HtmlTag.TryGetAttribute("value") ?? "Submit";
+
         // An image that is no block stands in the text. A box that is out of the flow is a block, whatever its display was made.
         bool isBlock = picture.IsBlockLevel || picture.Float != CssConstants.None || picture.Position is CssConstants.Absolute or CssConstants.Fixed;
         if (isBlock)
         {
-            box.Display = CssConstants.Block;
+            // In vertical text, layout goes by the display to tell whether the place of a positioned box is in the line or below it.
+            bool isPlacedInLine = picture is { Display: CssConstants.Inline, Position: CssConstants.Absolute or CssConstants.Fixed };
+            box.Display = isPlacedInLine ? CssConstants.InlineBlock : CssConstants.Block;
         }
         else if (box.Display == CssConstants.Inline)
         {

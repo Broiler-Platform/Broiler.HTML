@@ -49,20 +49,19 @@ internal static class CssDefaults
         h5, h6, b,
         strong          { font-weight: bolder; }
         blockquote      { margin-left: 40px; margin-right: 40px }
-        i, cite, em,
+        i, cite, em, dfn,
         var, address    { font-style: italic }
+        abbr[title],
+        acronym[title]  { text-decoration: dotted underline }
         /* HTML §15.3.3 (Flow content) gives listing, plaintext and xmp pre's rendering:
            display: block, margin-block: 1em, font-family: monospace, white-space: pre.
            They join pre's display group above and p's margin group (margin-block written as
            `margin: 1em 0`, as for p, which has the same rule), and pre in the two rules below.
            The HTML Standard tokenizes xmp as RAWTEXT and plaintext as PLAINTEXT (Broiler.Dom.Html
            does so from its tokenizer update on), so their content is literal text whose line
-           breaks only survive with white-space: pre. Two known gaps, tracked in docs/roadmap.md.
-           The tree builder drops a line feed right after a pre or listing start tag, but
-           Broiler.Dom.Html keeps it, so white-space: pre paints it as an empty first line; pre
-           already had this, and listing now has it too. And pre's legacy `font-size: 10pt;
-           margin-top: 15px` further down stays pre-only, so pre still renders smaller than
-           listing, plaintext and xmp, with no bottom margin. */
+           breaks only survive with white-space: pre. A known gap, tracked in docs/roadmap.md:
+           pre's legacy `font-size: 10pt; margin-top: 15px` further down stays pre-only, so pre
+           still renders smaller than listing, plaintext and xmp, with no bottom margin. */
         listing, plaintext,
         pre, xmp, tt, code,
         kbd, samp       { font-family: monospace }
@@ -97,8 +96,8 @@ internal static class CssDefaults
         /* The margins Chromium and Firefox give the two. How they look is up to FieldToggle, unless the page draws them. */
         input[type=""radio""]    { margin: 3px 3px 0 5px; }
         input[type=""checkbox""] { margin: 3px 3px 3px 4px; }
-        input[type=""range""] { padding: 0; border: none; }
-        input[type=""color""] { width: 50px; height: 27px; box-sizing: border-box; }
+        input[type=""range""] { margin: 2px; padding: 0; border: none; }
+        input[type=""color""] { width: 50px; height: 27px; box-sizing: border-box; background-color: #efefef; }
         input[type=""submit""],
         input[type=""button""],
         input[type=""reset""] { padding: 1px 6px;
@@ -111,21 +110,23 @@ internal static class CssDefaults
         input[type=""submit""]:disabled,
         input[type=""button""]:disabled,
         input[type=""reset""]:disabled { color: rgba(16, 16, 16, 0.3); background-color: rgba(239, 239, 239, 0.3); }
+        /* These two are no fields to type into: a button with a text beside it (FieldContent), and a picture. */
+        input[type=""file""],
+        input[type=""image""],
+        input[type=""file""]:disabled,
+        input[type=""image""]:disabled { padding: 0; border: none; background-color: transparent; }
         /* HTML §15.3.10 (Form controls): textarea { white-space: pre-wrap }. Its text content
-           is the control's value, so its line breaks and indentation must show. Known gap,
-           tracked in docs/roadmap.md: the tree builder drops a line feed right after the
-           textarea start tag, but Broiler.Dom.Html keeps it, so content that starts on the
-           line after the tag paints an empty first line. */
+           is the control's value, so its line breaks and indentation must show. */
         textarea         { white-space: pre-wrap; }
         /* The text of an empty field, as Chromium has it: grey on a light and on a dark page, and with all of its
            spaces. Where it is in the field is up to FieldContent. */
         ::placeholder    { color: rgb(117, 117, 117) }
         input::placeholder { white-space: pre }
         /* HTML §15.3.10 (Form controls) resets text properties of these, so they do not have those of the
-           page around them. word-spacing is the only one here yet, and the line-height of all but a button, see
+           page around them. Only word-spacing and letter-spacing are here yet, and the line-height of all but a button, see
            docs/roadmap.md for the others. */
         button, textarea,
-        input, select   { word-spacing: normal }
+        input, select   { word-spacing: normal; letter-spacing: normal }
         textarea,
         input, select   { line-height: normal }
         big             { font-size: 1.17em }
@@ -248,15 +249,21 @@ internal static class CssDefaults
            frameset's noframes (which LayoutTreeBuilder also hides). The HTML Standard tokenizes both
            as RAWTEXT (Broiler.Dom.Html does so from its tokenizer update on), so a visible box
            would paint their fallback markup as literal text. datalist, from the same list, is
-           a suggestion source, not content. basefont and rp from that list are left out on
-           purpose: Broiler.Dom.Html does not parse basefont as a void element, so it contains
-           its following siblings and hiding it would hide them too; and with no ruby layout
-           the rp parentheses are the only separator between an rt and its base text.
-           Broiler.CSS.Dom's CssUserAgentDefaults.DisplayValues leaves both out for the same
-           reasons; hide them in both sheets together (docs/roadmap.md). */
+           a suggestion source, not content. basefont from that list is left out on purpose:
+           Broiler.Dom.Html does not parse it as a void element, so it contains its following
+           siblings and hiding it would hide them too. Broiler.CSS.Dom's
+           CssUserAgentDefaults.DisplayValues leaves it out for the same reason; hide it in both
+           sheets together (docs/roadmap.md). */
         datalist,
         noembed,
-        noframes        { display: none }
+        noframes,
+        rp              { display: none }
+
+        /* HTML §15.3.4 (Phrasing content): an annotation is half as large as its base, and what its
+           text and lines inherit from the paragraph is not for it. */
+        ruby            { display: ruby; text-indent: 0 }
+        rt              { display: ruby-text; text-indent: 0 }
+        ruby > rt       { font-size: 50%; line-height: normal; text-align: start }
         pre             { font-size: 10pt; margin-top: 15px; }
         
         /*This is the background of the HtmlToolTip*/

@@ -10,7 +10,7 @@ namespace Broiler.HTML.Tests;
 /// </summary>
 /// <remarks>
 /// Layout knows neither the blocks nor an element with nothing else in it. The badge of a card that is a link was at the top of the page. All places are
-/// those in Chromium.
+/// those in Chromium with the same font.
 /// </remarks>
 public sealed class InlineFrameTests
 {
@@ -49,8 +49,8 @@ public sealed class InlineFrameTests
     [InlineData("W*", "0 25, 40 56, 0 64", "33 25, 40 56, 33 64")]
     [InlineData("*<br>A", "0 25, 20 56, 0 64", "33 25, 20 56, 33 64")]
     [InlineData("<b><i>A</i></b>*C", "0 25, 180 67, 0 75", "33 25, 180 67, 33 75")]
-    [InlineData("*H", "0 46, 0 57, 0 65", "33 46, 33 57, 33 65")]
-    [InlineData("H*", "0 46, 0 57, 0 65", "33 46, 33 57, 33 65")]
+    [InlineData("*H", "0 48, 0 58, 0 66", "33 48, 33 58, 33 66")]
+    [InlineData("H*", "0 48, 0 58, 0 66", "33 48, 33 58, 33 66")]
     [InlineData("*I", "0 25, 0 36, 0 44", "33 25, 33 36, 33 44")]
     [InlineData(" *A", "0 25, 20 36, 0 44", "33 25, 62 36, 33 44")]
     [InlineData("<span style=\"display:inline-block\">*<div>A</div></span>", "0 25, 20 36, 0 44", "33 25, 53 36, 33 44")]
@@ -138,8 +138,8 @@ public sealed class InlineFrameTests
     /// <summary>An inline block that the element is in is put on its line later. Here that is beside a high word.</summary>
     [Theory]
     [InlineData("<div style=\"display:inline-block\">*</div>", "*", "9 60, -11 52, 9 60")]
-    [InlineData("<div style=\"display:inline-block\">*</div>", "abcd*", "9 45, 27 56, 9 64")]
-    [InlineData("<div style=\"display:inline-block\">x<div>x</div>*</div>", "abcd*", "9 45, 27 56, 9 64")]
+    [InlineData("<div style=\"display:inline-block\">*</div>", "abcd*", "9 47, 27 57, 9 65")]
+    [InlineData("<div style=\"display:inline-block\">x<div>x</div>*</div>", "abcd*", "9 47, 27 57, 9 65")]
     public void It_Is_On_The_Line_Of_An_Inline_Block(string page, string content, string places) =>
         AssertPlaces(Word(9, 60) + page, "position:relative", content, places);
 
@@ -190,7 +190,7 @@ public sealed class InlineFrameTests
     {
         const string picture = "<img id=p src=\"data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2220%22 height=%2210%22/%3E\" style=\"position:absolute;{0}\">";
 
-        Assert.Equal(new RectangleF(49, 34, 20, 10), Rounded(PlaceOf("<div style=\"height:25px\"></div>" + $"<a style=\"position:relative;left:9px;top:4px\">{Contents['A']}{string.Format(picture, "top:5px")}{Contents['C']}</a>")));
+        Assert.Equal(new RectangleF(49, 35, 20, 10), Rounded(PlaceOf("<div style=\"height:25px\"></div>" + $"<a style=\"position:relative;left:9px;top:4px\">{Contents['A']}{string.Format(picture, "top:5px")}{Contents['C']}</a>")));
         Assert.Equal(new RectangleF(100, 25, 100, 50), Rounded(PlaceOf("<div style=\"height:25px\"></div>" + $"<a style=\"position:relative\">{string.Format(picture, "right:0;top:0;width:50%")}{Contents['C']}</a>")));
         Assert.Equal(new RectangleF(100, 45, 75, 38), Rounded(PlaceOf(
             "<div style=\"display:flex;height:120px;align-items:center;justify-content:center\"><div style=\"width:150px\">" + $"<a style=\"position:relative\">{Contents['C']}{string.Format(picture, "right:0;top:0;width:50%")}</a></div></div>")));
@@ -207,6 +207,53 @@ public sealed class InlineFrameTests
         container.MaxSize = new SizeF(Width, Height);
         container.PerformLayout();
         Assert.Equal(new PointF(180, 62), Rounded(container.GetElementRectangle("p")!.Value).Location);
+    }
+
+    private const string Anchor = "<div style=\"position:absolute;left:10px;top:4px;width:20px;height:6px;anchor-name:--a\"></div>";
+
+    /// <summary>
+    /// A box with its place, and maybe its size, from an anchor in the same element. The anchor is laid out again when all is where it stays, and
+    /// the box, which goes by it, had no size after that.
+    /// </summary>
+    [Theory]
+    [InlineData("position-area:bottom right;place-self:stretch", "30 35 30 9")]
+    [InlineData("position-area:bottom left;place-self:stretch", "0 35 10 9")]
+    [InlineData("position-area:bottom right;width:100%;height:100%", "30 35 30 9")]
+    [InlineData("position-area:bottom right;width:12px;height:8px", "30 35 12 8")]
+    [InlineData("left:anchor(right);top:anchor(bottom);width:12px;height:8px", "30 35 12 8")]
+    public void A_Box_In_It_Goes_By_An_Anchor(string style, string expected)
+    {
+        string box = $"<div id=p style=\"position:absolute;position-anchor:--a;{style}\"></div>";
+        AssertAnchored($"<div style=\"height:25px\"></div><a style=\"position:relative\">{Word(60)}{Anchor}{box}</a>", expected);
+    }
+
+    /// <summary>Boxes that are anchored elsewhere are placed once more with those in an element, and stay as they are.</summary>
+    [Theory]
+    [InlineData("position-area:bottom right;place-self:stretch;padding:10%")]
+    [InlineData("position-area:bottom right;place-self:stretch;margin:5%")]
+    [InlineData("position-area:bottom right;width:50%;height:20px;padding:5%")]
+    [InlineData("position-area:right;padding:10%")]
+    public void An_Anchored_Box_Elsewhere_Stays(string style)
+    {
+        string page = $"<div style=\"position:relative;width:100px;height:60px\">{Anchor}<div id=p style=\"position:absolute;position-anchor:--a;{style}\"></div></div>";
+        var alone = AnchoredPlaceOf(page);
+        Assert.Equal(alone, AnchoredPlaceOf(page + $"<a style=\"position:relative\">{Word(60)}<b style=\"position:absolute;left:0;top:0\">x</b></a>"));
+    }
+
+    private static void AssertAnchored(string body, string expected)
+    {
+        var found = AnchoredPlaceOf(body);
+        float[] wanted = [.. expected.Split(' ').Select(float.Parse)];
+        float[] places = [found.X, found.Y, found.Width, found.Height];
+        Assert.True(places.Zip(wanted).All(static pair => Math.Abs(pair.First - pair.Second) <= 1.1), $"The box is at {found} instead of {expected}.");
+    }
+
+    private static RectangleF AnchoredPlaceOf(string body)
+    {
+        using var container = new HtmlContainer { MaxSize = new SizeF(Width, Height), PlacesAnchoredBoxes = true };
+        container.SetHtmlWithStyleSet($"<!DOCTYPE html><html><body style=\"margin:0;font:16px/20px monospace\">{body}</body></html>");
+        container.PerformLayout();
+        return container.GetElementRectangle("p")!.Value;
     }
 
     private static void AssertPlaces(string page, string style, string content, string places)
@@ -238,7 +285,7 @@ public sealed class InlineFrameTests
     private static HtmlContainer LaidOut(string body, int width)
     {
         var container = new HtmlContainer { AvoidAsyncImagesLoading = true, AvoidImagesLateLoading = true, MaxSize = new SizeF(width, Height) };
-        container.SetHtmlWithStyleSet($"<!DOCTYPE html><html><body style=\"margin:0;font:16px/20px monospace\">{body}</body></html>");
+        container.SetHtmlWithStyleSet($"<!DOCTYPE html><html><body style=\"margin:0;font:16px/20px 'Courier New','Liberation Mono',monospace\">{body}</body></html>");
         container.PerformLayout();
         return container;
     }

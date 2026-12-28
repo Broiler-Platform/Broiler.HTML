@@ -103,28 +103,55 @@ internal static partial class PaintWalker
                     shadowY *= (float)inlineStyle.EffectiveZoom;
                 }
 
-                items.Add(new DrawTextItem
+                var origin = new PointF(inline.X + inline.GlyphOffset.X, inline.Y + inline.GlyphOffset.Y);
+                if (inline.Letters is not { } letters)
                 {
-                    Bounds = inlineBounds,
-                    Text = inline.Text,
+                    items.Add(Text(inline.Text, inlineBounds, origin, textColor, shadowColor, filling));
+                    continue;
+                }
+
+                // Letters that stand apart are drawn one by one. The shadow of one is behind the next, and so is what shows through.
+                if (filling is not null)
+                    AddLetters(BColor.Transparent, BColor.Transparent, filling);
+                if (!shadowColor.IsEmpty && (shadowX != 0 || shadowY != 0))
+                    AddLetters(BColor.Transparent, shadowColor, null);
+                if (textColor.A > 0)
+                    AddLetters(textColor, BColor.Empty, null);
+
+                void AddLetters(BColor color, BColor shadow, TextBackground? background)
+                {
+                    foreach (var letter in letters)
+                    {
+                        if (string.IsNullOrWhiteSpace(letter.Text))
+                            continue;
+
+                        var bounds = inlineBounds with { X = inlineBounds.X + letter.Offset, Width = letter.Width };
+                        items.Add(Text(letter.Text, bounds, origin with { X = origin.X + letter.Offset }, color, shadow, background));
+                    }
+                }
+
+                DrawTextItem Text(string text, RectangleF bounds, PointF from, BColor color, BColor shadow, TextBackground? background) => new()
+                {
+                    Bounds = bounds,
+                    Text = text,
                     FontFamily = inlineStyle.FontFamily,
                     FontSize = (float)ParseFontSize(inlineStyle.FontSize),
                     FontWeight = inlineStyle.FontWeight,
-                    Color = textColor,
-                    Origin = new PointF(inline.X + inline.GlyphOffset.X, inline.Y + inline.GlyphOffset.Y),
+                    Color = color,
+                    Origin = from,
                     FontHandle = inline.FontHandle,
                     IsRtl = isRtl,
                     GlyphRotationDeg = inline.GlyphRotationDeg,
                     TextShadowOffsetX = shadowX,
                     TextShadowOffsetY = shadowY,
-                    TextShadowColor = shadowColor,
-                    GradientStops = filling,
-                    GradientAngle = filling?.Gradient?.Angle ?? 180f,
-                    GradientInterpolationSpace = filling?.Gradient?.InterpolationSpace ?? "srgb",
-                    GradientBounds = filling?.Gradient is { } gradient
+                    TextShadowColor = shadow,
+                    GradientStops = background,
+                    GradientAngle = background?.Gradient?.Angle ?? 180f,
+                    GradientInterpolationSpace = background?.Gradient?.InterpolationSpace ?? "srgb",
+                    GradientBounds = background?.Gradient is { } gradient
                         ? new RectangleF(gradient.TileOrigin, new SizeF(gradient.TileWidth, gradient.TileHeight))
                         : inlineBounds,
-                });
+                };
             }
         }
     }
@@ -185,7 +212,7 @@ internal static partial class PaintWalker
     /// <summary>
     /// One box's decoration lines across <paramref name="rect"/>, its extent on one line: an underline
     /// where the font of the words there puts it, an overline along the top, a line-through across the
-    /// middle, each as thick as the 0.07em stroke of the common sans-serif faces.
+    /// middle, each as thick as the 0.07em stroke of the common sans-serif faces unless the page says how thick.
     /// </summary>
     private static void EmitDecoration(
         ComputedStyle style, RectangleF rect, IReadOnlyList<LineFragment> lines, List<DisplayItem> items, TextBackground? background)
@@ -204,7 +231,7 @@ internal static partial class PaintWalker
 
         var font = word?.FontHandle as Broiler.Graphics.Text.ILayoutFont;
         double sizePt = font?.Size ?? ParseFontSize(style.FontSize);
-        float thickness = MathF.Max(1f, MathF.Round((float)(sizePt * 96.0 / 72.0) / 14f));
+        float thickness = DecorationThickness(style, sizePt);
         var decoration = DecorationLines(style.TextDecoration);
         if ((decoration & TextDecorationLines.Underline) != 0)
         {
@@ -213,28 +240,59 @@ internal static partial class PaintWalker
             float offset = font is { UnderlineOffset: > 0 } && font.UnderlineOffset < rect.Height
                 ? (float)font.UnderlineOffset
                 : rect.Height * 0.85f;
+
+            // Of an underline with a thickness of its own, half that is between it and the baseline.
+            float baseline = (float)(font?.Ascent ?? rect.Height * 0.8);
+            if (style.TextUnderlineOffset is { } fromBaseline)
+                offset = baseline + (float)fromBaseline;
+            else if (style.TextDecorationThickness is not null)
+                offset = MathF.Max(offset, baseline + (thickness / 2f));
+
             EmitDecorationStroke(items, rect, MathF.Round(rect.Y + offset), thickness, color, style.TextDecorationStyle, background);
         }
 
         if ((decoration & TextDecorationLines.Overline) != 0)
-            EmitDecorationStroke(items, rect, MathF.Round(rect.Y), thickness, color, style.TextDecorationStyle, background);
+            EmitDecorationStroke(items, rect, MathF.Round(rect.Y) - (style.TextDecorationThickness is null ? 0f : thickness), thickness, color, style.TextDecorationStyle, background, waveSide: -1);
 
         if ((decoration & TextDecorationLines.LineThrough) != 0)
-            EmitDecorationStroke(items, rect, MathF.Round(rect.Y + (rect.Height - thickness) / 2f), thickness, color, style.TextDecorationStyle, background);
+            EmitDecorationStroke(items, rect, MathF.Round(rect.Y + (rect.Height - thickness) / 2f), thickness, color, style.TextDecorationStyle, background, waveSide: 0);
     }
+
+    /// <summary>How thick the lines of a text are, in whole pixels: as the page says, or else as the font size has it.</summary>
+    private static float DecorationThickness(ComputedStyle style, double sizePt) =>
+        MathF.Max(1f, MathF.Round((float)(style.TextDecorationThickness ?? sizePt * 96.0 / 72.0 / 14.0)));
 
     /// <summary>
     /// A decoration stroke whose top edge is <paramref name="top"/>; <c>double</c> adds a second one a
-    /// stroke's width below it, and <c>wavy</c> is drawn straight. A <paramref name="background"/> that shows
-    /// through it does so without gaps, whatever the style.
+    /// pixel below it. Dots are at least 2px large, as smaller ones make a grey line. A
+    /// <paramref name="background"/> that shows through the stroke does so without gaps, whatever the style, and so without waves.
     /// </summary>
+    /// <param name="waveSide">Where a wave goes from there: 1 down, off the text, -1 up, and 0 to both sides.</param>
     private static void EmitDecorationStroke(
-        List<DisplayItem> items, RectangleF rect, float top, float thickness, BColor color, string? style, TextBackground? background)
+        List<DisplayItem> items, RectangleF rect, float top, float thickness, BColor color, string? style, TextBackground? background, int waveSide = 1)
     {
+        if (style == "wavy" && background is null)
+        {
+            float reach = DecorationWave.HeightOf(thickness) / 2f, middle = top + (thickness / 2f) + (waveSide * reach);
+            items.Add(new DrawLineItem
+            {
+                Bounds = new RectangleF(rect.X, middle - reach - thickness, rect.Width, 2f * (reach + thickness)),
+                Start = new PointF(rect.X, middle),
+                End = new PointF(rect.Right, middle),
+                Color = color,
+                Width = thickness,
+                DashStyle = DecorationWave.Style,
+            });
+            return;
+        }
+
+        if (style == "dotted")
+            thickness = MathF.Max(thickness, 2f);
+
         var dashStyle = style is "dotted" or "dashed" ? style : "solid";
         AddStroke(top);
         if (style == "double")
-            AddStroke(top + (2 * thickness));
+            AddStroke(top + thickness + 1f);
 
         void AddStroke(float strokeTop)
         {

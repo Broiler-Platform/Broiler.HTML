@@ -122,4 +122,59 @@ public sealed class TextDecorationPaintTests
 
         Assert.Empty(items.OfType<DrawLineItem>());
     }
+
+    /// <summary>The font size alone said how thick it was.</summary>
+    [Theory]
+    [InlineData("text-decoration:underline", 1)]
+    [InlineData("text-decoration:underline;text-decoration-thickness:4px", 4)]
+    [InlineData("text-decoration:underline 4px", 4)]
+    [InlineData("text-decoration:underline .25em", 5)]
+    [InlineData("text-decoration:underline 25%", 5)]
+    [InlineData("text-decoration:underline 0", 1)]
+    [InlineData("text-decoration:underline from-font", 1)]
+    public void A_Line_Is_As_Thick_As_The_Page_Says(string style, float expected)
+    {
+        var line = Assert.Single(Paint($"<p style=\"font-size:20px\"><span style=\"{style}\">word</span></p>").OfType<DrawLineItem>());
+
+        Assert.Equal(expected, line.Width);
+    }
+
+    /// <summary>It begins as far below the baseline as the page says, which is where the ascent of the font ends.</summary>
+    [Theory]
+    [InlineData("0", 0)]
+    [InlineData("6px", 6)]
+    [InlineData("-6px", -6)]
+    [InlineData("50%", 10)]
+    public void An_Underline_Is_As_Far_Down_As_The_Page_Says(string offset, float expected)
+    {
+        var items = Paint($"<p style=\"font-size:20px;text-underline-offset:{offset}\"><u style=\"text-decoration-thickness:4px\">word</u></p>");
+        var line = Assert.Single(items.OfType<DrawLineItem>());
+        var word = Word(items, "word");
+
+        Assert.Equal(word.Bounds.Top + Assert.IsAssignableFrom<Broiler.Graphics.Adapters.BFont>(word.FontHandle).Ascent + expected, line.Start.Y - (line.Width / 2), 1.0);
+    }
+
+    /// <summary>An overline gets thicker away from the text, and the second line of two is one pixel from the first.</summary>
+    [Fact]
+    public void Thick_Lines_Are_Clear_Of_The_Text_And_Of_One_Another()
+    {
+        var items = Paint("<p style=\"font-size:20px\"><span style=\"text-decoration:overline 4px\">over</span> <u style=\"text-decoration-style:double;text-decoration-thickness:4px\">two</u></p>");
+        var lines = items.OfType<DrawLineItem>().ToList();
+
+        Assert.Equal(3, lines.Count);
+        Assert.Equal(Word(items, "over").Bounds.Top, lines[0].Start.Y + 2, 1f);
+        Assert.Equal(5, lines[2].Start.Y - lines[1].Start.Y);
+    }
+
+    /// <summary>It ends with the text. The surface gave a thick line round ends beyond it.</summary>
+    [Fact]
+    public void A_Thick_Line_Has_Straight_Ends()
+    {
+        using var page = FieldPage.Of("<div style=\"font:20px Arial;margin-left:40px\"><u id=u style=\"text-decoration-thickness:8px\">word</u></div>");
+        RectangleF word = page.Bounds("u");
+        var ink = page.InkIn(new RectangleF(20, word.Bottom - 1, word.Right, 5));
+
+        Assert.Equal(word.Left, ink.Min(static point => point.X), 1f);
+        Assert.Equal(word.Right, ink.Max(static point => point.X) + 1, 1f);
+    }
 }

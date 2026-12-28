@@ -46,6 +46,16 @@ public sealed class CharacterSelectionTests
             AssertSelectable(text, wordSpacing);
     }
 
+    /// <summary>The space after a letter belongs to it, as in Chrome.</summary>
+    [Theory]
+    [InlineData(10)]
+    [InlineData(-4)]
+    public void Every_Character_Can_Be_Selected_With_Any_Letter_Spacing(int letterSpacing)
+    {
+        foreach (string text in Texts)
+            AssertSelectable(text, "normal", letterSpacing);
+    }
+
     /// <summary>A space that is narrower than nothing takes nothing away from the word before it.</summary>
     [Fact]
     public void Every_Character_Can_Be_Selected_Where_Words_Overlap()
@@ -108,10 +118,11 @@ public sealed class CharacterSelectionTests
     }
 
     /// <summary>Drags from both sides of the middle of each character of <paramref name="text"/> to places all over the text.</summary>
-    private static void AssertSelectable(string text, string wordSpacing)
+    private static void AssertSelectable(string text, string wordSpacing, int letterSpacing = 0)
     {
-        using var container = Layout(text, wordSpacing);
-        var characters = Characters(container).Where(static character => !string.IsNullOrWhiteSpace(character.Text)).ToList();
+        using var container = Layout(text, wordSpacing, letterSpacing);
+        var characters = Characters(container).Where(static character => !string.IsNullOrWhiteSpace(character.Text))
+            .Select(character => (character.Text, Place: character.Place with { Width = character.Place.Width + letterSpacing })).ToList();
 
         // With each place goes the number of characters before the edge that is closest to it.
         List<(PointF Point, int Edge)> Places(float left, float right) =>
@@ -131,13 +142,13 @@ public sealed class CharacterSelectionTests
         }
     }
 
-    private static HtmlContainer Layout(string text, string wordSpacing)
+    private static HtmlContainer Layout(string text, string wordSpacing, int letterSpacing = 0)
     {
         if (wordSpacing != "normal")
             ControlWordSpacingTests.SkipUnlessTextIsSpaced();
 
         var container = new HtmlContainer { MaxSize = new SizeF(2000, 200) };
-        container.SetHtmlWithStyleSet($"<!DOCTYPE html><p style=\"font: 20px monospace; word-spacing: {wordSpacing}\">{text}</p>");
+        container.SetHtmlWithStyleSet($"<!DOCTYPE html><p style=\"font: 20px monospace; word-spacing: {wordSpacing}; letter-spacing: {letterSpacing}px\">{text}</p>");
         container.PerformLayout();
         return container;
     }

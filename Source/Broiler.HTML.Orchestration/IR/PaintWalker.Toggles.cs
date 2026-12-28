@@ -57,20 +57,7 @@ internal static partial class PaintWalker
                 break;
         }
 
-        static float Whole(float edge) => MathF.Floor(edge + 0.5f);
-
-        static RoundBox Round(RectangleF rect, float radius)
-        {
-            var corner = new SizeF(radius, radius);
-            return new RoundBox(rect, corner, corner, corner, corner).Fit();
-        }
-
-        void Fill(RoundBox shape, BColor color)
-        {
-            items.Add(shape.ToClip());
-            items.Add(new FillRectItem { Bounds = shape.Rect, Color = color });
-            items.Add(new RestoreItem { Bounds = shape.Rect });
-        }
+        void Fill(RoundBox shape, BColor color) => FillRound(items, shape, shape.Rect, color);
 
         // From one point to another, given as parts of the square.
         void EmitStroke(float fromX, float fromY, float toX, float toY)
@@ -79,6 +66,22 @@ internal static partial class PaintWalker
             var to = new PointF(square.X + (toX * side), square.Y + (toY * side));
             items.Add(new DrawLineItem { Bounds = square, Start = from, End = to, Color = colors.Mark, Width = 0.16f * side });
         }
+    }
+
+    private static float Whole(float edge) => MathF.Floor(edge + 0.5f);
+
+    private static RoundBox Round(RectangleF rect, float radius)
+    {
+        var corner = new SizeF(radius, radius);
+        return new RoundBox(rect, corner, corner, corner, corner).Fit();
+    }
+
+    /// <summary>Fills what of <paramref name="part"/> is in <paramref name="shape"/>.</summary>
+    private static void FillRound(List<DisplayItem> items, RoundBox shape, RectangleF part, BColor color)
+    {
+        items.Add(shape.ToClip());
+        items.Add(new FillRectItem { Bounds = part, Color = color });
+        items.Add(new RestoreItem { Bounds = shape.Rect });
     }
 
     /// <summary>The colours of a checkbox or a radio button.</summary>
@@ -117,7 +120,7 @@ internal static partial class PaintWalker
         private static BColor Grey(byte value, byte alpha = 255) => BColor.FromArgb(alpha, value, value, value);
 
         /// <summary>How well one colour can be told from the other: 1 if not at all, 21 for black and white (WCAG 2.2).</summary>
-        private static double ContrastOf(BColor one, BColor other)
+        public static double ContrastOf(BColor one, BColor other)
         {
             double first = LuminanceOf(one) + 0.05, second = LuminanceOf(other) + 0.05;
             return Math.Max(first, second) / Math.Min(first, second);

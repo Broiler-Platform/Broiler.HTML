@@ -19,12 +19,12 @@ internal sealed class BrokenPictures
 
     /// <summary>
     /// Whether a load is that of a picture itself, and not of a background. One that says where there is a picture is broken if it is not there, and one that
-    /// does not is no more than its <c>alt</c>.
+    /// does not is no more than its <c>alt</c>. A button with a picture always has a text for its place.
     /// </summary>
     public static bool IsLoadOf(CssBoxImage picture, string? source) =>
-        picture is { SourceElement.LocalName: "img", Content: null or "" or "normal" }
+        picture is { SourceElement.LocalName: "img" or "input", Content: null or "" or "normal" }
         && source == (ResponsiveImageSourceSet.Select(picture)?.Url ?? picture.GetAttribute("src"))
-        && (!string.IsNullOrEmpty(source) || !string.IsNullOrEmpty(picture.GetAttribute("alt")));
+        && (!string.IsNullOrEmpty(source) || !string.IsNullOrEmpty(picture.GetAttribute("alt")) || picture.SourceElement.LocalName == "input");
 
     public void Add(CssBoxImage picture)
     {

@@ -246,26 +246,34 @@ internal sealed class SvgPainter
         var matrix = (styled is null ? SvgMatrix.Of(element.GetAttribute("transform")) : Read(styled)) * (parts is null ? Matrix3x2.Identity : Read(parts));
 
         var origin = isWhole ? new Vector2(box.Width, box.Height) / 2 : Vector2.Zero;
-        if (say("transform-origin") is { } named && PaintWalker.SplitOnTopLevelSpaces(named) is [var x, .. var others])
-        {
-            string y = others is [var second, ..] ? second : "center";
-            if (x is "top" or "bottom" || y is "left" or "right")
-                (x, y) = (y, x);
-            origin = new Vector2(PartOf(x, box.Width), PartOf(y, box.Height));
-        }
+        if (say("transform-origin") is { } named && PointOf(PaintWalker.SplitOnTopLevelSpaces(named.ToLowerInvariant())) is { } point)
+            origin = point;
 
         origin += new Vector2(box.X, box.Y);
         return Matrix3x2.CreateTranslation(-origin) * matrix * Matrix3x2.CreateTranslation(origin);
 
         Matrix3x2 Read(string functions) => TransformList.Read(functions, box.Size, fontSize) ?? Matrix3x2.Identity;
 
-        float PartOf(string value, float all) => value switch
+        // An attribute may say anything. If there is a mistake in it, none of it counts (CSS Transforms 1 §5).
+        Vector2? PointOf(List<string> values)
         {
-            "left" or "top" => 0,
-            "center" => all / 2,
-            "right" or "bottom" => all,
-            _ => SvgLength.Parse(value, all, fontSize) ?? 0,
-        };
+            if (values is not ([_] or [_, _] or [_, _, _]) || (values is [_, _, var depth] && (depth.Contains('%') || SvgLength.Parse(depth, 0, fontSize) is null)))
+                return null;
+
+            string first = values[0], second = values.Count > 1 ? values[1] : "center";
+            var point = At(first, second);
+
+            // Two words can stand the other way round, but not a word and a length.
+            return point is null && IsWord(first) && IsWord(second) ? At(second, first) : point;
+        }
+
+        Vector2? At(string x, string y) => PartOf(x, box.Width, "left", "right") is { } across && PartOf(y, box.Height, "top", "bottom") is { } down
+            ? new Vector2(across, down) : null;
+
+        float? PartOf(string value, float all, string start, string end) =>
+            value == start ? 0 : value == "center" ? all / 2 : value == end ? all : SvgLength.Parse(value, all, fontSize);
+
+        static bool IsWord(string value) => value is "left" or "right" or "top" or "bottom" or "center";
     }
 
     private void PaintContent(DomElement element, Func<string, string?> say, Matrix3x2 toImage, SvgStyle style, SizeF viewport)

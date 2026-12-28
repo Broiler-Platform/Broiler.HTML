@@ -151,7 +151,30 @@ internal sealed class DomUtils
     public static CssRect? GetCssBoxWord(CssBox? box, PointF location)
     {
         CssRect? before = null;
-        return GetCssBoxWord(box, location, ref before) ?? before;
+        CssRect? word = GetCssBoxWord(box, location, ref before) ?? before;
+        return word is null ? null : AnnotationOver(word, location) ?? word;
+    }
+
+    /// <summary>
+    /// The word at <paramref name="location"/> in an annotation of the ruby that <paramref name="word"/> is in. The areas of the two
+    /// texts can overlap, and there the annotation is on top.
+    /// </summary>
+    private static CssRect? AnnotationOver(CssRect word, PointF location)
+    {
+        for (CssBox? box = word.OwnerBox; box is not null; box = box.ParentBox)
+        {
+            if (box.RubyRole != RubyRole.Container)
+                continue;
+
+            CssRect? before = null;
+            foreach (CssBox annotation in box.Boxes)
+            {
+                if (annotation.IsRubyAnnotation && GetCssBoxWord(annotation, location, ref before) is { } found)
+                    return found;
+            }
+        }
+
+        return null;
     }
 
     /// <inheritdoc cref="GetCssBoxWord(CssBox?, PointF)"/>

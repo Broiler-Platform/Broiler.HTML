@@ -10,6 +10,7 @@ using Broiler.HTML.Core;
 using HtmlTag = Broiler.Layout.HtmlTag;
 using BoxKind = Broiler.Layout.BoxKind;
 using Broiler.CSS;
+using Broiler.Dom;
 using CssConstants = Broiler.CSS.CssConstants;
 using Broiler.Layout.Engine;
 using Broiler.Graphics;
@@ -152,7 +153,7 @@ internal sealed class LayoutTreeBuilder
                 engine,
                 GeneratesPseudoElements(styleSet, before: true),
                 GeneratesPseudoElements(styleSet, before: false));
-            _generatedContent.Complete(root, engine);
+            _generatedContent.Complete(root, engine, NoteCounterStyles(root, canonicalDocument, styleSet, viewport));
             GenerateNativeBackdrops(root, engine, baseUrl);
             CurrentColor.Resolve(root);
             if (engine is not null)
@@ -173,6 +174,7 @@ internal sealed class LayoutTreeBuilder
             // as the block-level box it has become.
             LooseText.Join(root);
             Broiler.Layout.Engine.FlexGridItemBlockification.Generate(root);
+            SmallCapitals.Split(root);
 
             CorrectImgBoxes(root, baseUrl);
             CorrectObjectBoxes(root);
@@ -250,7 +252,7 @@ internal sealed class LayoutTreeBuilder
                 engine,
                 GeneratesPseudoElements(styleSet, before: true),
                 GeneratesPseudoElements(styleSet, before: false));
-            _generatedContent.Complete(nestedRoot, engine);
+            _generatedContent.Complete(nestedRoot, engine, NoteCounterStyles(nestedRoot, document, styleSet, viewport));
             if (engine is not null)
                 SvgPresentation.Prepare(nestedRoot, engine, authorEngine);
         }
@@ -258,6 +260,23 @@ internal sealed class LayoutTreeBuilder
         {
             (_authorEngine, _generatedContent) = (parentAuthorEngine, parentContent);
         }
+    }
+
+    /// <summary>Finds the <c>@counter-style</c> rules of a document, and gives them to layout, which makes the markers of its lists.</summary>
+    private static CounterStyles NoteCounterStyles(CssBox root, Broiler.Dom.DomDocument? document, HtmlStyleSet styleSet, System.Drawing.SizeF viewport)
+    {
+        var media = new CSS.Dom.CssEnvironment((int)viewport.Width, (int)viewport.Height);
+        var styles = CounterStyles.Of(styleSet.AuthorStyleSheet, rule => rule.Name.ToLowerInvariant() switch
+        {
+            "media" => CSS.Dom.CssStyleEngine.MatchesMediaQuery(rule.Prelude, media),
+            "supports" => CSS.Dom.CssStyleEngine.EvaluatesSupportsCondition(rule.Prelude),
+            "layer" => true,
+            _ => false,
+        });
+
+        if (document is not null && styles != CounterStyles.Predefined)
+            ((HtmlLayoutEnvironment)root.LayoutEnvironment).CounterStyles[document] = styles;
+        return styles;
     }
 
     /// <summary>
@@ -559,6 +578,7 @@ internal sealed class LayoutTreeBuilder
         {
             childBox.TextDecoration = box.TextDecoration;
             childBox.TextDecorationStyle = box.TextDecorationStyle;
+            childBox.TextDecorationThickness = box.TextDecorationThickness;
             childBox.TextDecorationColor = decorationColor;
         }
 
@@ -942,7 +962,7 @@ internal sealed class LayoutTreeBuilder
 
     /// <summary>
     /// Phase 2: Sets <see cref="CssBoxProperties.Kind"/>, list attributes
-    /// (<see cref="CssBoxProperties.ListStart"/>, <see cref="CssBoxProperties.ListReversed"/>),
+    /// (<see cref="CssBoxProperties.ListStart"/>, <see cref="CssBoxProperties.ListReversed"/>, <see cref="CssBoxProperties.ListValue"/>),
     /// and <see cref="CssBoxProperties.ImageSource"/> based on the HTML tag.
     /// This allows layout code to consume these properties instead of reading
     /// <see cref="HtmlTag"/> attributes directly.
@@ -980,6 +1000,9 @@ internal sealed class LayoutTreeBuilder
             if (int.TryParse(tag.TryGetAttribute("start"), out int start))
                 box.ListStart = start;
         }
+
+        if (box.Kind == BoxKind.ListItem && int.TryParse(tag.TryGetAttribute("value"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int number))
+            box.ListValue = number;
 
         // Populate image source for <img> and <object> image elements
         if (box.Kind == BoxKind.ReplacedImage)
@@ -1072,7 +1095,7 @@ internal sealed class LayoutTreeBuilder
                         value.Split(',')[0].Trim().Trim('"', '\''));
                     break;
                 case HtmlConstants.Height:
-                    box.Height = TranslateLength(value);
+                    box.Height = TranslateDimension(box, value) ?? box.Height;
                     break;
                 case HtmlConstants.Hspace:
                     box.MarginRight = box.MarginLeft = TranslateLength(value);
@@ -1095,7 +1118,7 @@ internal sealed class LayoutTreeBuilder
                     break;
                 case HtmlConstants.Width:
                     if (!tag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase) || !IsZeroDimension(value))
-                        box.Width = TranslateLength(value);
+                        box.Width = TranslateDimension(box, value) ?? box.Width;
                     break;
             }
         }
@@ -1340,6 +1363,39 @@ internal sealed class LayoutTreeBuilder
         var number = end < 0 ? text : text[..end];
 
         return !number.IsEmpty && !number.ContainsAnyInRange('1', '9');
+    }
+
+    /// <summary>What a <c>width</c> or <c>height</c> attribute says in CSS, or null when it says nothing.</summary>
+    /// <remarks>
+    /// These are dimension values, except in SVG, where they are CSS lengths. An empty one, or one that
+    /// does not start with a digit, used to make a box of no size: <c>iframe.width = ''</c> left a frame that nothing
+    /// was in.
+    /// </remarks>
+    private static string TranslateDimension(CssBox box, string value) =>
+        box.SourceElement is { NamespaceUri: DomNamespaces.Svg } ? TranslateLength(value) : ParseDimensionValue(value);
+
+    /// <summary>
+    /// The rules of the HTML Standard for parsing dimension values (§2.3.4.4): a number without a sign, then a percent
+    /// sign or anything else, which does not count. The answer is null when there is no number.
+    /// </summary>
+    private static string ParseDimensionValue(string value)
+    {
+        const string Digits = "0123456789";
+
+        var text = value.AsSpan().TrimStart(" \t\n\f\r");
+        int end = text.IndexOfAnyExcept(Digits);
+        if (end < 0)
+            end = text.Length;
+        if (end == 0)
+            return null;
+
+        if (end + 1 < text.Length && text[end] == '.' && char.IsAsciiDigit(text[end + 1]))
+        {
+            int fraction = text[(end + 1)..].IndexOfAnyExcept(Digits);
+            end = fraction < 0 ? text.Length : end + 1 + fraction;
+        }
+
+        return $"{text[..end]}{(end < text.Length && text[end] == '%' ? "%" : "px")}";
     }
 
     private static string TranslateLength(string htmlLength)
@@ -1676,10 +1732,7 @@ internal sealed class LayoutTreeBuilder
     private static string PresentationLengthPx(CssBox box, string attribute, string fallback)
     {
         var raw = box.HtmlTag?.TryGetAttribute(attribute);
-        return !string.IsNullOrWhiteSpace(raw)
-               && double.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _)
-            ? raw + "px"
-            : fallback;
+        return raw is not null && ParseDimensionValue(raw) is { } length && !length.EndsWith('%') ? length : fallback;
     }
 
     private const string DefaultProgressTrackLengthPx = "120px";
@@ -1752,7 +1805,7 @@ internal sealed class LayoutTreeBuilder
             // the track ends up with, where the constant left a 300px track with a 120px bar.
             var fillExtent = FormatPercent(ratio * 100);
             var fill = ControlPart.AddTo(box, baseUrl, isPlaced);
-            fill.BackgroundColor = isMeter ? "#4caf50" : "#0a84ff";
+            fill.BackgroundColor = isMeter ? ColorOfMeter(box.SourceElement) : "#0a84ff";
             if (vertical)
             {
                 fill.Left = "0";
@@ -1772,6 +1825,29 @@ internal sealed class LayoutTreeBuilder
 
         foreach (var child in box.Boxes)
             CorrectProgressBoxes(child, baseUrl);
+    }
+
+    /// <summary>
+    /// The colour of the bar of a <c>meter</c>, by how good its value is (HTML §4.10.14): green in the region with the optimum,
+    /// yellow in one beside it, and red in the one at the other end. The colours are Chromium's.
+    /// </summary>
+    private static string ColorOfMeter(Broiler.Dom.DomElement? meter)
+    {
+        const string Good = "#107c10", Fair = "#ffb900", Poor = "#d83b01";
+        if (meter is null)
+            return Good;
+
+        double min = Read("min", 0), max = Math.Max(Read("max", 1), min);
+        double low = Math.Clamp(Read("low", min), min, max), high = Math.Clamp(Read("high", max), low, max);
+        double optimum = Math.Clamp(Read("optimum", (min + max) / 2), min, max), value = Math.Clamp(Read("value", min), min, max);
+
+        if (optimum < low)
+            return value <= low ? Good : value <= high ? Fair : Poor;
+        if (optimum > high)
+            return value >= high ? Good : value >= low ? Fair : Poor;
+        return value >= low && value <= high ? Good : Fair;
+
+        double Read(string attribute, double fallback) => Broiler.Dom.Html.HtmlElementQueries.ReadNumericAttribute(meter, attribute, fallback);
     }
 
     /// <summary>Whether the page gives a box a <c>position</c> other than <c>static</c>.</summary>
@@ -2033,6 +2109,11 @@ internal sealed class LayoutTreeBuilder
     {
         bool hasLines = box.Display == CssConstants.Inline || (!HoldsItems(box) && box.Boxes.Exists(static child => child.IsInline));
         Dictionary<CssBox, (bool IsInline, bool IsLineEmpty)>? positioned = null;
+
+        // Vertical text is laid out on its side, and layout turns it and puts what is positioned there in its place then. What is done for that
+        // here goes by lines across the page: a box in an inline element was away from it, and had its height as its width. Only a block has
+        // to be taken off the lines, which it would end.
+        bool isVertical = CssBoxProperties.IsVerticalWritingMode(box.WritingMode);
         foreach (var childBox in box.Boxes)
         {
             if (IsNeverShown(childBox))
@@ -2055,15 +2136,15 @@ internal sealed class LayoutTreeBuilder
             {
                 // What is positioned is a block (§9.7), even if its place is where the text has got to.
                 bool isInline = childBox.IsInline, isOwnLineEmpty = true;
-                if (isPositioned && (childBox.Display == CssConstants.Inline || childBox is CssBoxImage))
+                if (isPositioned && !isVertical && (childBox.Display == CssConstants.Inline || childBox is CssBoxImage))
                     childBox.Display = CssConstants.Block;
                 CorrectLines(childBox, baseUrl, frames, ref isOwnLineEmpty);
                 if (!isOutOfFlow)
                     isLineEmpty = !isLetter || KeptLines.EndsLine(childBox);
 
-                if (isPositioned)
+                if (isPositioned && !isVertical)
                     InlineFrame.Find(childBox, frames);
-                if (isPositioned && hasLines)
+                if (isPositioned && hasLines && !(isVertical && isInline))
                     (positioned ??= [])[childBox] = (isInline, isLineEmpty);
             }
             else
@@ -2098,6 +2179,15 @@ internal sealed class LayoutTreeBuilder
 
             if (child is { Top: CssConstants.Auto, Bottom: CssConstants.Auto } or { Left: CssConstants.Auto, Right: CssConstants.Auto })
                 _ = new TextPlace(box, baseUrl, child, place.IsInline, place.IsLineEmpty);
+            placed.AddRange(box.Boxes);
+            box.Boxes.Clear();
+            if (box.Display == CssConstants.Inline && CssBoxProperties.IsVerticalWritingMode(box.WritingMode))
+            {
+                // It is in something inline. From right to left, one more box in that would make it longer.
+                placed.Add(child);
+                continue;
+            }
+
             var onLine = CssBoxHelper.CreateBox(box, baseUrl);
             if (child is CssBoxImage)
                 (onLine.Display, onLine.Float) = (CssConstants.Block, "left");

@@ -397,7 +397,7 @@ internal sealed partial class GridBox : CssBox
         }
 
         Words.Clear();
-        Words.Add(new CssRectWord(this, "", hasSpaceBefore: false, hasSpaceAfter: false) { Top = line - (ActualFont.Height * 0.8) });
+        Words.Add(new CssRectWord(this, "", hasSpaceBefore: false, hasSpaceAfter: false) { Top = line - ActualFont.Ascent });
     }
 
     /// <summary>How far down the first line in an item is. Without one, an item stands on its end.</summary>

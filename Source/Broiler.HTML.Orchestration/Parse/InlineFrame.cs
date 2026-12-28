@@ -86,7 +86,12 @@ internal sealed class InlineFrame(CssBox element)
         }
 
         var (start, end) = (first!.Value, last ?? first.Value);
-        return new(start.Left, start.Top, Math.Max(0, end.Right - start.Left), Math.Max(0, end.Bottom - start.Top));
+        float height = Math.Max(0, end.Bottom - start.Top);
+
+        // From right to left, it begins at the right.
+        return element.ContainingBlock.Direction == CssConstants.Rtl
+            ? new(Math.Min(end.Left, start.Right), start.Top, Math.Max(0, start.Right - end.Left), height)
+            : new(start.Left, start.Top, Math.Max(0, end.Right - start.Left), height);
     }
 
     /// <summary>
@@ -104,65 +109,8 @@ internal sealed class InlineFrame(CssBox element)
             yield break;
         }
 
-        foreach (var (line, place) in part.Rectangles.OrderBy(static line => line.Value.Top))
-        {
-            double font = part.ActualFont.Height, top = place.Top + part.ActualBorderTopWidth, bottom = place.Bottom - part.ActualBorderBottomWidth;
-            var inlineBlocks = line.Rectangles.Where(entry => LayoutTreeBuilder.IsAtomicInlineLevel(entry.Key) && IsIn(entry.Key, part)).ToList();
-            if (inlineBlocks.Exists(static entry => StandsTooHigh(entry.Key)))
-                (top, bottom) = (inlineBlocks.Min(static entry => entry.Value.Top), inlineBlocks.Max(static entry => entry.Value.Bottom));
-            else if (IsOnBaseline(part) && line.Baseline + OffsetOf(part) is { } baseline)
-                (top, bottom) = (baseline - (font * 0.8) - part.ActualPaddingTop, baseline + (font * 0.2) + part.ActualPaddingBottom);
-            yield return RectangleF.FromLTRB((float)(place.Left + part.ActualBorderLeftWidth), (float)top, (float)(place.Right - part.ActualBorderRightWidth), (float)bottom);
-        }
-    }
-
-    /// <summary>Whether the text of a part stands on the baseline of the line, and is not raised with an element around it, as in a <c>&lt;sup&gt;</c>.</summary>
-    private static bool IsOnBaseline(CssBox part)
-    {
-        for (var box = part; box is { Display: CssConstants.Inline }; box = box.ParentBox)
-        {
-            if (box.VerticalAlign is not (null or "" or CssConstants.Baseline))
-                return false;
-        }
-
-        return true;
-    }
-
-    private static bool IsIn(CssBox box, CssBox part)
-    {
-        for (var around = box.ParentBox; around is { Display: CssConstants.Inline }; around = around.ParentBox)
-        {
-            if (around == part)
-                return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Whether layout has put the bottom of an inline block on the baseline, and not the last line in it, as that has no words but only other inline
-    /// blocks. The baseline is too low then, and says nothing about where the element is.
-    /// </summary>
-    private static bool StandsTooHigh(CssBox box) =>
-        box is { Display: CssConstants.InlineBlock, Overflow: null or "" or CssConstants.Visible, UsesBottomMarginEdgeBaseline: true } && HoldsInlineBlocks(box);
-
-    private static bool HoldsInlineBlocks(CssBox box) =>
-        box.Boxes.Exists(static child => child.Position is not (CssConstants.Absolute or CssConstants.Fixed) && (LayoutTreeBuilder.IsAtomicInlineLevel(child) || HoldsInlineBlocks(child)));
-
-    /// <summary>
-    /// How far down a part has been moved from its line by the <c>top</c> of the elements around it. Layout does so when it is through with the line. By then
-    /// it has been at the end of an element that has not been broken, and moves what is placed there with it.
-    /// </summary>
-    private double OffsetOf(CssBox part)
-    {
-        double offset = 0;
-        for (var box = part; box is { Display: CssConstants.Inline }; box = box.ParentBox)
-        {
-            if (box.Position == CssConstants.Relative)
-                offset += box.RelativePositionOffset().Y;
-        }
-
-        return offset;
+        foreach (var line in part.Rectangles.OrderBy(static onLine => onLine.Value.Top))
+            yield return part.InlinePaddingBoxOn(line.Key);
     }
 
     /// <summary>Knows where it stands on a line, and moves with that.</summary>

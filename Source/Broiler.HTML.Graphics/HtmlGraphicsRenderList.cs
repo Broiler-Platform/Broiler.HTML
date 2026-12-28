@@ -449,19 +449,18 @@ public static partial class HtmlGraphicsRenderListBuilder
     }
 
     /// <summary>
-    /// How far below a run's origin layout put its baseline: 0.8 of the measured font's height
-    /// below the top of the glyphs, as Broiler.Layout aligns a line (its TypicalAscentRatio, applied
-    /// to <see cref="BFont.Height"/>), or <see langword="null"/> for a run with no measured font.
+    /// How far below a run's origin layout put its baseline: the measured font's <see cref="BFont.Ascent"/>,
+    /// by which Broiler.Layout aligns a line, or <see langword="null"/> for a run with no measured font.
     /// </summary>
     /// <remarks>
     /// Images, inline blocks, underlines and neighbouring text stand on that line, so the glyphs
     /// have to as well. Every backend used to choose the baseline from its own face — the managed
-    /// renderer 0.8em below the origin, DirectWrite its face's ascent — while layout's is 0.928em
-    /// down for an installed font (0.8 of a 1.16em font height): Acid3's 100px score was drawn
-    /// 13px above the line layout made for it, and every other line proportionally.
+    /// renderer 0.8em below the origin, DirectWrite its face's ascent — which is not where layout has
+    /// it: Acid3's 100px score was drawn 13px above the line layout made for it, and every other
+    /// line proportionally.
     /// </remarks>
     private static double? LayoutBaseline(DrawTextItem item) =>
-        item.FontHandle is BFont measured && measured.Height > 0 ? measured.Height * 0.8 : null;
+        item.FontHandle is BFont measured && measured.Height > 0 ? measured.Ascent : null;
 
     /// <summary>
     /// Describes the run's font to the backend as the font layout actually <i>measured</i> it with.
@@ -683,6 +682,19 @@ public static partial class HtmlGraphicsRenderListBuilder
     {
         if (item.Width <= 0 || item.Color.A == 0)
             return;
+
+        if (item.DashStyle == DecorationWave.Style)
+        {
+            foreach (var (start, end) in DecorationWave.StrokesOf(item))
+                DrawLineFallback(list, new DrawLineItem { Bounds = item.Bounds, Start = start, End = end, Color = item.Color, Width = item.Width }, opacity);
+            return;
+        }
+
+        if (DecorationWave.SideOf(item) is { } side)
+        {
+            DrawDashedBorderSide(list, item.Start.Y == item.End.Y, side, item.Color, item.DashStyle, item.Width, opacity);
+            return;
+        }
 
         if (Math.Abs(item.Start.Y - item.End.Y) < 0.001f)
         {

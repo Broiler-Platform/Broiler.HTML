@@ -281,7 +281,7 @@ public sealed class TogglePaintTests
     }
 
     /// <summary>A page on white. Its pixels are counted from the place of the box.</summary>
-    private sealed class Picture : IDisposable
+    internal sealed class Picture : IDisposable
     {
         private const int Origin = 10, Size = 110;
         private readonly BBitmap _bitmap = new(Size, Size);

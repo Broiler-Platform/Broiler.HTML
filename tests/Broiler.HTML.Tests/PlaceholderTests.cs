@@ -48,6 +48,8 @@ public sealed class PlaceholderTests
     [InlineData("<input placeholder=\"marker\" value=\" \">")]
     [InlineData("<textarea placeholder=\"marker\">x</textarea>")]
     [InlineData("<textarea placeholder=\"marker\"> </textarea>")]
+    // The parser drops the first line feed, and the second one is a value.
+    [InlineData("<textarea placeholder=\"marker\">\n\n</textarea>")]
     [InlineData("<input type=\"checkbox\" placeholder=\"marker\">")]
     [InlineData("<input type=\"date\" placeholder=\"marker\">")]
     [InlineData("<input type=\"submit\" value=\"\" placeholder=\"marker\">")]

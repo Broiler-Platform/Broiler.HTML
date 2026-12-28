@@ -334,6 +334,15 @@ public sealed class SvgDrawingTests
     [InlineData("scale(.5)\" transform-origin=\"bottom left", "0 20 10 5 #36c")]
     [InlineData("scale(.5)\" transform-origin=\"bottom", "15 20 10 5 #36c")]
     [InlineData("scale(.5)\" transform-origin=\"right", "30 10 10 5 #36c")]
+    [InlineData("scale(.5)\" transform-origin=\"center 20px", "15 10 10 5 #36c")]
+    [InlineData("scale(.5)\" transform-origin=\"20 10 5px", "10 5 10 5 #36c")]
+    // With a mistake in it, it counts as if it were not there.
+    [InlineData("scale(.5)\" transform-origin=\"bottom 20px", "0 0 10 5 #36c")]
+    [InlineData("scale(.5)\" transform-origin=\"20px left", "0 0 10 5 #36c")]
+    [InlineData("scale(.5)\" transform-origin=\"right right", "0 0 10 5 #36c")]
+    [InlineData("scale(.5)\" transform-origin=\"20px nowhere", "0 0 10 5 #36c")]
+    [InlineData("scale(.5)\" transform-origin=\"20 10 5%", "0 0 10 5 #36c")]
+    [InlineData("scale(.5)\" transform-origin=\"20 10 5 1", "0 0 10 5 #36c")]
     public void Shapes_Are_Moved_And_Turned(string transform, string boxes)
     {
         AssertDraws($"<rect width=\"20\" height=\"10\" fill=\"#36c\" transform=\"{transform}\"/>", Cut(boxes));

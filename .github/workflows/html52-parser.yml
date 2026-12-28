@@ -33,6 +33,15 @@ jobs:
         timeout-minutes: 5
         run: npm ci
 
+      # The runner has no font with Japanese characters. Text of the ruby case has some.
+      - name: Install a Japanese font
+        timeout-minutes: 5
+        run: |
+          echo "Japanese fonts before: $(fc-list :lang=ja file | wc -l)"
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends fonts-ipafont-mincho
+          fc-list :lang=ja file
+
       - name: Validate HTML 5.2 manifest
         timeout-minutes: 2
         run: npm run html52:validate

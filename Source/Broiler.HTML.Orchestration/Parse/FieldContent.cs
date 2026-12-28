@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -27,6 +28,8 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
 {
     /// <summary>What an empty line has for a text, so that it is as high as another one, and stands like it.</summary>
     private const string NoText = "\u00A0";
+
+    private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789abcdefABCDEF");
 
     /// <summary>How wide browsers make a field for each of its characters, in em. As all widths in here, that is for Arial.</summary>
     private const double CharacterWidth = 0.58125;
@@ -113,11 +116,26 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
         string type = name == "input" ? HtmlFormQueries.GetInputType(element) : name;
         switch (type)
         {
-            case "hidden" or "range" or "color":
+            case "hidden" or "image":
+                return;
+            case "color":
+                ArrangeColor();
+                return;
+            case "range":
+                if (field is SliderBox slider)
+                {
+                    FieldSlider.Arrange(slider, element, state, engine);
+                    StandOnLowerEdge();
+                }
                 return;
             case "checkbox" or "radio":
                 if (field is ToggleBox toggle)
+                {
                     FieldToggle.Arrange(toggle, element, state, engine);
+                    if (toggle.Toggle is not null)
+                        StandOnLowerEdge();
+                }
+
                 return;
             case "submit" or "reset" or "button":
                 ArrangeButton();
@@ -127,6 +145,9 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
                 break;
             case "textarea":
                 ArrangeTextArea();
+                break;
+            case "file":
+                ArrangeFile();
                 break;
             default:
                 ArrangeInput(type);
@@ -150,13 +171,109 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
             "datetime-local" => (12.44 * em) + 16,
             "month" => (9.5 * em) + 9,
             "week" => (8.8 * em) + 9,
-            "file" => 18.9 * em,
             _ => (((type == "number" ? 20 : NumberOf("size", 20)) * CharacterWidth) + 1.35) * em,
         };
 
         // Digits are 0.55em wide in the font for dates and times.
         width += FieldText.LengthOfSeconds(type, state.GetEffectiveValue(element)) * 0.55 * em;
         ArrangeLine(CreatePlaceholder() ?? TakeText("pre"), CreateWidth(width), IsNormalLine(hasNativeLook: false));
+    }
+
+    /// <summary>
+    /// Has a field for files show the button that chooses them, and beside it that there are none yet. It is as wide as 34 digits,
+    /// and what does not fit is cut off.
+    /// </summary>
+    private void ArrangeFile()
+    {
+        // Layout has a little less than the usual 13.3333px for an em, which would be a pixel less here.
+        double em = field.GetEmHeight(), third = Math.Round(em * 3) / 3;
+        var width = new WidthBox(field, baseUrl) { Given = Pixels(Math.Ceiling(34 * 0.5562 * (Math.Abs(third - em) < 0.05 ? third : em))) };
+        bool isVertical = CssWritingMode.IsVertical(field.WritingMode);
+        var line = new PlaceholderBox(field, baseUrl);
+        line.InheritStyle();
+        (line.Display, line.WhiteSpace, line.TextAlign) = (CssConstants.Block, "pre", "start");
+
+        bool isDisabled = FieldToggle.Matcher.Matches(element, ":disabled");
+        var button = CreateLine(line, element.HasAttribute("multiple") ? "Choose Files" : "Choose File");
+        SetNormalLines(button);
+        (button.Display, button.Height) = (CssConstants.InlineBlock, "1.125em");
+
+        // The button makes the field higher only where the lines of that have no room for it.
+        button.MarginTop = button.MarginBottom = "-3px";
+        line.PaddingTop = line.PaddingBottom = "max(0px, (1.125em + 6px - 1lh) / 2)";
+        ForAll(button, box => box.Color = isDisabled ? "rgba(16, 16, 16, 0.3)" : "black");
+        button.BackgroundColor = isDisabled ? "rgba(239, 239, 239, 0.3)" : "#efefef";
+        button.PaddingTop = button.PaddingBottom = "2px";
+        button.PaddingLeft = button.PaddingRight = "7px";
+        button.BorderTopWidth = button.BorderRightWidth = button.BorderBottomWidth = button.BorderLeftWidth = "1px";
+        button.BorderTopStyle = button.BorderRightStyle = button.BorderBottomStyle = button.BorderLeftStyle = "solid";
+        button.BorderTopColor = button.BorderRightColor = button.BorderBottomColor = button.BorderLeftColor =
+            isDisabled ? "rgba(118, 118, 118, 0.3)" : "#767676";
+        button.CornerNwRadius = button.CornerNeRadius = button.CornerSeRadius = button.CornerSwRadius = "2px";
+        if (field.Direction == "rtl")
+            button.MarginLeft = "4px";
+        else
+            button.MarginRight = "4px";
+        CreateLine(line, "No file chosen");
+
+        if (isVertical)
+        {
+            field.Boxes.Remove(width);
+            if (field.Width == CssConstants.Auto)
+                field.InlineSize = width.Given;
+            field.Display = IsInline() ? CssConstants.InlineBlock : CssConstants.Block;
+            return;
+        }
+
+        var item = CreateItem(field, baseUrl);
+        field.AlignItems = "flex-start";
+        width.ParentBox = item;
+        line.ParentBox = item;
+    }
+
+    /// <summary>
+    /// Has a field without a text stand on the line with the lower edge of its border, and not of its margin: an empty line without
+    /// a height is there.
+    /// </summary>
+    private void StandOnLowerEdge()
+    {
+        if (CssWritingMode.IsVertical(field.WritingMode))
+            return;
+
+        var item = CreateEmptyLine(field);
+        string border = field.BorderBottomStyle is null or "" or CssConstants.None or "hidden" ? "0px" : field.BorderBottomWidth;
+        item.MarginBottom = $"calc(-1 * ({(field.PaddingBottom is "0" ? "0px" : field.PaddingBottom)} + {border}))";
+    }
+
+    /// <summary>Puts a line without a height at the lower end of <paramref name="box"/>, for what is in no line itself.</summary>
+    private CssBox CreateEmptyLine(CssBox box)
+    {
+        var item = CreateItem(box, baseUrl);
+        box.AlignItems = "flex-end";
+        CreateLine(item, NoText);
+        ForAll(item, static part => (part.FontSize, part.LineHeight) = ("0", "0"));
+        return item;
+    }
+
+    /// <summary>
+    /// Shows the colour of an <c>input type=color</c> in a frame within the field, which stands on the line with the lower edge of
+    /// that. One that is no colour is black (HTML §4.10.5.1.14).
+    /// </summary>
+    private void ArrangeColor()
+    {
+        if (CssWritingMode.IsVertical(field.WritingMode))
+            return;
+
+        var swatch = CreateItem(field, baseUrl);
+        field.AlignItems = "stretch";
+        string value = state.GetEffectiveValue(element).Trim();
+        swatch.BackgroundColor = value.Length == 7 && value[0] == '#' && value.AsSpan(1).IndexOfAnyExcept(HexDigits) < 0 ? value : "#000000";
+        swatch.BorderTopWidth = swatch.BorderRightWidth = swatch.BorderBottomWidth = swatch.BorderLeftWidth = "1px";
+        swatch.BorderTopStyle = swatch.BorderRightStyle = swatch.BorderBottomStyle = swatch.BorderLeftStyle = "solid";
+        swatch.BorderTopColor = swatch.BorderRightColor = swatch.BorderBottomColor = swatch.BorderLeftColor = "#777777";
+        swatch.MarginTop = swatch.MarginBottom = "4px";
+        swatch.MarginLeft = swatch.MarginRight = "2px";
+        CreateEmptyLine(swatch).MarginBottom = "-1px";
     }
 
     private void ArrangeButton()
@@ -229,7 +346,8 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
             return;
 
         width.PaddingLeft = "4px";
-        text.Height = Pixels(rows * ((1.2 * field.GetEmHeight()) + 1));
+        // As high as that many options, each a line of the font.
+        text.Height = $"calc({rows} * (max(1.2em, 1lh) + 1px))";
         field.Display = IsInline() ? CssConstants.InlineBlock : CssConstants.Block;
     }
 
