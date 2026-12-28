@@ -873,9 +873,10 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// Iterates shared-model <c>@font-face</c> rules and
     /// loads each font (TrueType/OpenType or WOFF) via the platform adapter.
     /// <c>src</c> URLs are resolved against <paramref name="baseUrl"/> and may be
-    /// local files or HTTP(S) resources (e.g. the WPT server serves fonts over
-    /// http); remote sources are fetched with a short timeout.
+    /// local files, <c>data:</c> URLs or HTTP(S) resources (e.g. the WPT server serves
+    /// fonts over http); remote sources are fetched with a short timeout.
     /// </summary>
+    /// <remarks>A source that cannot be loaded, whatever is wrong with it, leaves its family to fall back.</remarks>
     private void LoadFontFacesFromStyleSet(string? baseUrl)
     {
         var fontFaces = RendererStyleQueries.GetFontFaces(_styleSet.StyleSheet);
@@ -893,14 +894,18 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
             var src = face.Source.Trim('\'', '"');
 
-            // Not even probed for a web page: on Windows a protocol-relative src (//host/share/f.woff2)
-            // is a rooted path, and asking whether it exists opens an SMB session to that host.
-            string? resolvedFile = scope is { AllowsLocalFiles: false } ? null : ResolveLocalFontPath(src, baseUrl);
-            if (!string.IsNullOrEmpty(resolvedFile) && File.Exists(resolvedFile))
+            // Carries the font itself, so there is nothing to resolve or fetch: neither a path nor a request.
+            if (IsDataUrl(src, out string? dataUrl))
             {
-                Adapter.LoadFontFromFile(resolvedFile, face.Family);
+                if (DecodeFontDataUrl(dataUrl) is { } embedded)
+                    RegisterRemoteFont(embedded, face.Family);
                 continue;
             }
+
+            // Not even probed for a web page: on Windows a protocol-relative src (//host/share/f.woff2)
+            // is a rooted path, and asking whether it exists opens an SMB session to that host.
+            if (scope is not { AllowsLocalFiles: false } && TryLoadLocalFont(src, baseUrl, face.Family))
+                continue;
 
             // Remote source: resolve to an absolute HTTP(S) URL and queue it.
             if (scope is { UsesTransport: true })
@@ -950,6 +955,66 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Whether an <c>@font-face</c> source is a <c>data:</c> URL, and that URL. The source is the text of the
+    /// sheet, so a URL whose punctuation is escaped (<c>url(data:font/woff2\;base64\,…)</c>) is unescaped first.
+    /// </summary>
+    private static bool IsDataUrl(string src, [NotNullWhen(true)] out string? dataUrl)
+    {
+        dataUrl = src.Contains('\\') ? RendererStyleQueries.UnescapeIdentifier(src) : src;
+
+        // The URL parser drops leading C0 controls and spaces, as DataUrl does.
+        int start = 0;
+        while (start < dataUrl.Length && dataUrl[start] <= ' ')
+            start++;
+
+        if (dataUrl.AsSpan(start).StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        dataUrl = null;
+        return false;
+    }
+
+    /// <summary>
+    /// The font a <c>data:</c> URL carries, or <see langword="null"/> when the URL does not decode as a
+    /// browser decodes it (<see cref="DataUrl"/>) or carries more than a font may have. The declared type
+    /// is not looked at: browsers do not either, and fonts are embedded under many.
+    /// </summary>
+    private static byte[]? DecodeFontDataUrl(string url) =>
+        DataUrl.TryParse(url, out var dataUrl) && dataUrl.Body.Length <= MaxFontBytes ? dataUrl.Body.ToArray() : null;
+
+    /// <summary>
+    /// Loads an <c>@font-face</c> source from the file it names, if there is one: <see langword="false"/>
+    /// when there is not, and the source may still be a URL.
+    /// </summary>
+    private bool TryLoadLocalFont(string src, string? baseUrl, string family)
+    {
+        string? path;
+        try
+        {
+            path = ResolveLocalFontPath(src, baseUrl);
+        }
+        catch
+        {
+            // Not a path at all: too long for one (Windows), or with characters none has.
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(path))
+            return false;
+
+        try
+        {
+            Adapter.LoadFontFromFile(path, family);
+        }
+        catch
+        {
+            // Unreadable, or not a font → leave the family unresolved (falls back).
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -1093,7 +1158,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         try
         {
             // The adapter parses fonts from a file path; stage the downloaded
-            // bytes in a temp file (TrueTypeFont/WOFF decoding handles the rest).
+            // or embedded bytes in a temp file (TrueTypeFont/WOFF decoding handles the rest).
             tempPath = Path.Combine(Path.GetTempPath(), "broiler-font-" + Guid.NewGuid().ToString("N") + ".bin");
             File.WriteAllBytes(tempPath, bytes);
             Adapter.LoadFontFromFile(tempPath, family);
@@ -1112,7 +1177,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// <summary>
     /// Resolves a font <paramref name="src"/> path against the document
     /// <paramref name="baseUrl"/>.  Returns an absolute file system path,
-    /// or <c>null</c> if resolution fails.
+    /// or <c>null</c> if there is no such file.  Throws for a source that is no
+    /// path, such as one longer than Windows allows.
     /// </summary>
     private static string? ResolveLocalFontPath(string src, string? baseUrl)
     {
