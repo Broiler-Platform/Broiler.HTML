@@ -9,6 +9,7 @@ using Broiler.Layout.Engine;
 using System.Net;
 using Broiler.CSS;
 using Broiler.Dom;
+using Broiler.Dom.Html;
 using Broiler.HTML.Core.Utils;
 
 
@@ -526,6 +527,10 @@ internal sealed class DomUtils
         if (box is PlaceholderBox or SvgCopiesBox || (box.HtmlTag != null && selectedBoxes != null && !selectedBoxes.ContainsKey(box)))
             return;
 
+        bool isPage = selectedBoxes == null;
+        if (isPage && box is GeneratedBox)
+            return;
+
         if (box.HtmlTag != null)
         {
             if (box.HtmlTag.Name != "link" || !box.HtmlTag.Attributes.TryGetValue("href", out string? value) ||
@@ -542,6 +547,10 @@ internal sealed class DomUtils
                 WriteStylesheet(sb, ((IHtmlContainerInt)box.ContainerInt).StyleSet);
                 sb.AppendLine("</head>");
             }
+
+            // The text that a field shows is in a box of its own. Its element has no place for one, and has it as the value.
+            if (isPage && box.HtmlTag.IsSingle)
+                return;
         }
 
         if (box.Words.Count > 0)
@@ -551,9 +560,14 @@ internal sealed class DomUtils
                 if (selectedBoxes == null || word.Selected)
                 {
                     var wordText = GetSelectedWord(word, selectedBoxes != null);
-                    sb.Append(WebUtility.HtmlEncode(wordText));
+                    sb.Append(EncodeText(box, wordText));
                 }
             }
+        }
+        else if (isPage)
+        {
+            // Nothing that is hidden is made into words, and neither is the space between two elements.
+            sb.Append(EncodeText(box, box.Text.ToString()));
         }
 
         foreach (var childBox in box.Boxes)
@@ -566,6 +580,15 @@ internal sealed class DomUtils
             sb.Append($"</{box.HtmlTag.Name}>");
         }
     }
+
+    /// <summary>
+    /// The text of <paramref name="box"/> as it stands in HTML. In a style sheet or a script nothing is escaped, as nothing in there is markup. That is
+    /// not so in those of an SVG.
+    /// </summary>
+    private static string EncodeText(CssBox box, string text) =>
+        box.ParentBox?.SourceElement is { } element && HtmlSerializer.IsRawTextElement(element.LocalName, element.NamespaceUri)
+            ? text
+            : WebUtility.HtmlEncode(text);
 
     private static void WriteHtmlTag(StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen)
     {
