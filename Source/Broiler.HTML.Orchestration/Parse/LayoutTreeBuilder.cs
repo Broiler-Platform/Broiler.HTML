@@ -729,16 +729,12 @@ internal sealed class LayoutTreeBuilder
             return;
 
         // Create the pseudo-element box and inherit from parent.
-        CssBox pseudoBox;
-        if (isBefore && parentBox.Boxes.Count > 0)
-        {
-            var firstChild = parentBox.Boxes[0];
-            pseudoBox = CssBoxHelper.CreateBox(parentBox, before: firstChild, baseUrl: baseUrl);
-        }
-        else
-        {
-            pseudoBox = CssBoxHelper.CreateBox(parentBox, baseUrl);
-        }
+        var firstChild = isBefore ? parentBox.Boxes.FirstOrDefault() : null;
+        var pseudoBox = new GeneratedBox(parentBox, baseUrl);
+        pseudoBox.InheritStyle();
+        pseudoBox.UnicodeBidi = parentBox.UnicodeBidi;
+        if (firstChild != null)
+            pseudoBox.SetBeforeBox(firstChild);
 
         // Apply pseudo-element CSS declarations.
         CurrentColor.SetInitialBorders(pseudoBox);
