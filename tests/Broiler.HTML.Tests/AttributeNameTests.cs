@@ -55,29 +55,39 @@ public sealed class AttributeNameTests
         Assert.Contains($"{lookalike}=\"second\"", html);
     }
 
-    // All pairs of characters that a culture tells apart and an ordinal comparison without case does not.
+    // Every one of these pairs is one name to a comparison that leaves the case of all letters out, and not only that of
+    // the ASCII ones. A culture tells the last five apart, which stopped the page.
     [Theory]
+    [InlineData('\u00C9', '\u00E9')] // an E with an acute accent, the capital and the small letter
     [InlineData('\u0345', '\u0399')]
     [InlineData('\u0345', '\u03B9')]
     [InlineData('\u0345', '\u1FBE')]
     [InlineData('\u1E60', '\u1E9B')]
     [InlineData('\u1E61', '\u1E9B')]
-    public void A_Page_Is_Laid_Out_Whatever_The_Names_Of_Its_Attributes(char first, char second)
+    public void Two_Attributes_Stay_Two_If_Only_The_Case_Of_Other_Than_ASCII_Letters_Differs(char first, char second)
     {
         using var container = LayOut(WithAttributes($"a{first}", $"a{second}"));
 
-        Assert.Contains("text", container.GetHtml(HtmlGenerationStyle.None));
+        var html = container.GetHtml(HtmlGenerationStyle.None);
+
+        Assert.Contains($"a{first}=\"first\"", html);
+        Assert.Contains($"a{second}=\"second\"", html);
     }
 
-    /// <summary>A page with a paragraph that has two attributes. They keep their names, which the parser might change.</summary>
-    private static DomDocument WithAttributes(string first, string second)
+    [Fact]
+    public void An_Attribute_Is_No_Event_Handler_Because_Its_Name_Looks_Like_One()
     {
-        var document = HtmlDocumentParser.ParseDocument("<!DOCTYPE html><p>text</p>").Document;
-        var paragraph = document.GetElementsByTagName("p").Single();
-        paragraph.SetAttributeNS(null, first, "first");
-        paragraph.SetAttributeNS(null, second, "second");
-        return document;
+        using var container = LayOut(HtmlDocumentParser.ParseDocument("<!DOCTYPE html><p onclic\u212A=\"f()\">text</p>").Document);
+
+        var html = container.GetHtml(HtmlGenerationStyle.None);
+
+        Assert.Contains("onclic\u212A=\"f()\"", html);
+        Assert.DoesNotContain("onclick", html);
     }
+
+    /// <summary>A page with a paragraph that has two attributes.</summary>
+    private static DomDocument WithAttributes(string first, string second) =>
+        HtmlDocumentParser.ParseDocument($"<!DOCTYPE html><p {first}=\"first\" {second}=\"second\">text</p>").Document;
 
     private static HtmlContainer LayOut(DomDocument document)
     {
