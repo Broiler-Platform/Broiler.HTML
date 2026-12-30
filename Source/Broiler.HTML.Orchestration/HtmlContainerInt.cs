@@ -694,6 +694,20 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
             (ref styleSet) => builder.BuildLayoutTree(htmlSource, this, ref styleSet, baseUri));
     }
 
+    /// <summary>
+    /// Binds a parsed document. Its doctype says whether it is in quirks mode, as that of the markup does in
+    /// <see cref="SetHtmlWithStyleSet"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// It used to take over the mode that the thread had published last. Every caller had to publish the mode of its document
+    /// first, and where one did not, the document was laid out in the mode of another page.
+    /// </para>
+    /// <para>
+    /// The document of an <c>iframe srcdoc</c> is never in quirks mode (HTML §13.2.6.4.1), which cannot be told from it here. If it
+    /// has no doctype, the caller has to give it a <c>&lt;!DOCTYPE html&gt;</c>.
+    /// </para>
+    /// </remarks>
     public void SetDocumentWithStyleSet(Broiler.Dom.DomDocument document, HtmlStyleSet? baseStyleSet = null, string? baseUrl = null)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -707,9 +721,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         if (baseUrl != null)
             BaseUrl = baseUrl;
 
-        // The bound path's caller (the DOM bridge, the WPT renderer) has published this document's
-        // mode on this thread; keep it, so a rebuild or a layout on another thread uses it too.
-        _documentQuirksMode = AmbientQuirksMode();
+        // Kept, so a rebuild or a layout on another thread uses it too.
+        _documentQuirksMode = SelectsQuirksMode(document);
         EstablishDocumentMode();
 
         BuildBoundDocument();
@@ -761,19 +774,13 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// </summary>
     public bool IsQuirksMode => _documentQuirksMode ?? false;
 
-    /// <summary>The mode this thread has published, or standards mode when it has published none.</summary>
-    private static bool AmbientQuirksMode()
-    {
-        // Reading an ambient slot this thread never established throws when the render-state
-        // assertion is armed, so ask first: an unestablished slot simply means nothing is known
-        // about the document mode, and standards mode is the safe reading.
-        bool established =
-            (Layout.AmbientRenderState.EstablishedOnThisThread
-                & Layout.AmbientRenderState.Slots.DocumentMode)
-            == Layout.AmbientRenderState.Slots.DocumentMode;
-
-        return established && Layout.DocumentModeContext.CurrentQuirksMode;
-    }
+    /// <summary>
+    /// Whether a parsed document is in quirks mode: it has no doctype, or one that selects it. For the markup of the document,
+    /// <c>HtmlDocumentQueries.IsQuirksMode</c> says the same.
+    /// </summary>
+    private static bool SelectsQuirksMode(Broiler.Dom.DomDocument document) =>
+        document.DocumentType is not { } doctype
+        || Broiler.Dom.Html.HtmlDocumentQueries.IsQuirksDoctype(doctype.Name, doctype.PublicId, doctype.SystemId);
 
     /// <summary>
     /// Mirrors this document's quirks-mode flag into <see cref="Broiler.CSS.CssDocumentMode"/>,

@@ -1,5 +1,7 @@
 using System.Drawing;
+using Broiler.Dom.Html;
 using Broiler.HTML.Image;
+using Broiler.Layout;
 using Broiler.Layout.IR;
 
 namespace Broiler.HTML.Tests;
@@ -35,6 +37,32 @@ public sealed class DocumentModeThreadTests
         var body = Body(LayOutOnThisThread(Quirks, lastParsedHere: Standards));
 
         Assert.True(body.Size.Height > 500, $"The body is {body.Size.Height}px tall in a 600px viewport.");
+    }
+
+    /// <summary>
+    /// A document that is handed over is in the mode of its doctype as well, and not in the one that the page before
+    /// has left on the thread.
+    /// </summary>
+    [Theory]
+    [InlineData("<!DOCTYPE html>", false)]
+    [InlineData("<!-- a comment --><!doctype HTML>", false)]
+    [InlineData("", true)]
+    [InlineData("<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.0 Transitional//EN\">", true)]
+    [InlineData("<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\" \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd\">", false)]
+    public void A_Document_That_Is_Handed_Over_Is_In_The_Mode_Of_Its_Doctype(string doctype, bool quirks)
+    {
+        var document = HtmlDocumentParser.ParseDocument(doctype + "<html><body><p>short</p></body></html>").Document;
+
+        foreach (var left in new[] { true, false })
+        {
+            DocumentModeContext.CurrentQuirksMode = left;
+            using var container = NewContainer();
+            container.SetDocumentWithStyleSet(document, null, "about:blank");
+            container.PerformLayout();
+
+            Assert.Equal(quirks, container.IsQuirksMode);
+            Assert.Equal(quirks, Body(container.LatestFragmentTree!).Size.Height > 500);
+        }
     }
 
     /// <summary>
