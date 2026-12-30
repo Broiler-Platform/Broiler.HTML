@@ -37,6 +37,9 @@ public sealed class PageExportTests
     [InlineData("<p>a<br>b<img alt=\"words\">c<img alt=\"words\" hidden=\"\">d<img src=\"" + Dot + "\">e</p>")]
     [InlineData("<details open=\"\"><summary>one</summary>two</details><details><summary><h3>three</h3></summary>four</details>")]
     [InlineData("<details><summary><button>one</button></summary>two</details><details><summary><svg width=\"9\" height=\"9\"></svg>three</summary></details>")]
+    [InlineData("<style>summary { list-style-type: '+ ' }</style><details><summary>one</summary>two</details><details><summary><button>three</button></summary></details>")]
+    [InlineData("<style>summary::marker { content: '+ ' }</style><details><summary>one</summary>two</details>")]
+    [InlineData("<style>summary { list-style-position: outside }</style><details><summary>one</summary>two</details>")]
     public void It_Is_The_Page(string page)
     {
         using var container = TiledPaint.Lay(page, 400, 300);
@@ -57,6 +60,22 @@ public sealed class PageExportTests
         var words = Words(container);
         Assert.Equal(["before", "one", "two", "four", "\u25BC", "six", "seven", "\u25BA", "eight"], words.Select(static word => word.Text.Trim()).Where(static word => word.Length > 0));
         Assert.Equal(words, Words(copy));
+    }
+
+    /// <summary>The marker of a <c>summary</c> is up to the page there as well, also if the built-in sheet is in the header of the HTML.</summary>
+    [Theory]
+    [InlineData("summary { list-style: none }")]
+    [InlineData("summary { display: flex }")]
+    [InlineData("summary { list-style-type: '+ ' }")]
+    public void A_Summary_Has_The_Same_Marker(string style)
+    {
+        using var container = TiledPaint.Lay($"<style>{style}</style><details><summary>one</summary>two</details><details open><summary>three</summary>four</details>", 400, 300);
+
+        foreach (var kind in Enum.GetValues<HtmlGenerationStyle>())
+        {
+            using var copy = TiledPaint.Lay(container.GetHtml(kind), 400, 300);
+            Assert.Equal(Words(container), Words(copy));
+        }
     }
 
     private static List<(string Text, RectangleF Bounds)> Words(HtmlContainer container) =>

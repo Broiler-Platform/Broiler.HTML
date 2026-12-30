@@ -4,7 +4,7 @@ using Broiler.Layout.Engine;
 namespace Broiler.HTML.Dom.Utils;
 
 /// <summary>
-/// The box of the <c>::before</c> or the <c>::after</c> of <paramref name="element"/>, or of the triangle of a <c>summary</c>. What is in it comes from
+/// The box of the <c>::before</c> or the <c>::after</c> of <paramref name="element"/>, or of the marker of a <c>summary</c>. What is in it comes from
 /// a style sheet or from the renderer, and is no content of the page.
 /// </summary>
 /// <remarks>

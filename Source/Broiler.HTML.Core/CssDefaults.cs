@@ -145,6 +145,7 @@ internal static class CssDefaults
         menu            { padding-left: 40px }
         dd              { margin-left: 40px }
         ol              { list-style-type: decimal }
+        ul, dir, menu   { list-style-type: disc }
         ol ul, ul ol,
         ul ul, ol ol    { margin-top: 0; margin-bottom: 0 }
         ol ul, ul ul   { list-style-type: circle }
@@ -201,8 +202,12 @@ internal static class CssDefaults
         header, footer,
         main, figure,
         figcaption,
-        details         { display: block }
-        summary         { display: list-item; list-style-type: none }
+        details, summary { display: block }
+        /* HTML §15.3.8 (The details and summary elements), as Chromium has it: the triangle is the list marker of the first
+           summary, so a page can take it away or choose another one. With :where(), a rule of the page for summary wins in
+           HTML with this sheet in its header, too (HtmlGenerationStyle.InHeader). */
+        :where(details) > summary:where(:first-of-type) { display: list-item; counter-increment: list-item 0; list-style: inside disclosure-closed }
+        :where(details[open]) > summary:where(:first-of-type) { list-style-type: disclosure-open }
 
         /* HTML5 text-level elements – inline by default */
         mark            { background-color: yellow; color: black }

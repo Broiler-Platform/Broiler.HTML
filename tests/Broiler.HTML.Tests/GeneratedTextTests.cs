@@ -56,6 +56,7 @@ public sealed class GeneratedTextTests
     [InlineData("<ol><li></li><li></li></ol>", "1,2,")]
     [InlineData("<ol start=\"4\"><li></li><li value=\"9\"></li><li></li></ol>", "4,9,10,")]
     [InlineData("<ol reversed><li></li><li></li></ol>", "2,1,")]
+    [InlineData("<ol><li><details><summary style=\"list-style:none\"></summary></details></li><li></li></ol>", "1,2,")]
     public void The_Items_Of_A_List_Count(string list, string expected)
     {
         Assert.Equal(expected, TextOf("li{list-style-type:none} li::before{content:counter(list-item) ','}", list));
@@ -72,6 +73,7 @@ public sealed class GeneratedTextTests
     [InlineData(7, "decimal-leading-zero", "07")]
     [InlineData(17, "decimal-leading-zero", "17")]
     [InlineData(7, "disc", "\u2022")]
+    [InlineData(-7, "disclosure-closed", "\u25BA")]
     [InlineData(7, "none", "")]
     [InlineData(7, "unknown", "7")]
     public void A_Counter_Has_The_Text_Of_Its_Style(int value, string style, string expected)
