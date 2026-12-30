@@ -95,7 +95,7 @@ public sealed class InlineBlockImageTests
     {
         var document = Broiler.Dom.Html.HtmlDocumentParser.ParseDocument($"<!DOCTYPE html><html><body>{body}</body></html>").Document;
         using var container = TestContent.Container();
-        container.SetDocumentWithStyleSet(document, baseUrl: "https://example.test/");
+        TestContent.SetDocument(container, document, baseUrl: "https://example.test/");
 
         var geometry = container.GetLayoutGeometry(new SizeF(800, 600));
         return geometry[document.Descendants().OfType<DomElement>().Single(element => element.LocalName == name)];

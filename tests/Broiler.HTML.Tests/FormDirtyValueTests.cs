@@ -104,7 +104,7 @@ public sealed class FormDirtyValueTests
 
         using var container = Container();
         container.FormState = formState;
-        container.SetDocumentWithStyleSet(document, null, "about:blank");
+        TestContent.SetDocument(container, document, null, "about:blank");
         container.PerformLayout();
 
         var text = Text(container);
@@ -117,7 +117,7 @@ public sealed class FormDirtyValueTests
     {
         var document = HtmlDocumentParser.ParseDocument(Page).Document;
         var container = Container();
-        container.SetDocumentWithStyleSet(document, null, "about:blank");
+        TestContent.SetDocument(container, document, null, "about:blank");
         container.PerformLayout();
         return (container, document);
     }

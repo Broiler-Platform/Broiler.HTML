@@ -83,7 +83,7 @@ public sealed class TableCellHintTests
         document.Body!.AppendChild(table);
 
         using var container = Container();
-        container.SetDocumentWithStyleSet(document, null, "about:blank");
+        TestContent.SetDocument(container, document, null, "about:blank");
         container.PerformLayout();
         var tree = container.LatestFragmentTree ?? throw new InvalidOperationException("No fragment tree.");
 

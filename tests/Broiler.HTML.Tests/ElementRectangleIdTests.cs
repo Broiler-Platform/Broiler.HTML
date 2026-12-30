@@ -51,7 +51,7 @@ public sealed class ElementRectangleIdTests
 
         using var container = Container();
         container.ContentDocumentResolver = element => ReferenceEquals(element, iframe) ? inner : null;
-        container.SetDocumentWithStyleSet(outer, null, "about:blank");
+        TestContent.SetDocument(container, outer, null, "about:blank");
         container.PerformLayout();
 
         Assert.Equal(30, container.GetElementRectangle("shared")!.Value.Width, 0.5);

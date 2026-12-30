@@ -140,7 +140,7 @@ public sealed class DocumentBaseUrlTests
         using var container = TestContent.Container();
         container.MaxSize = new SizeF(800, 600);
         container.ContentDocumentResolver = element => ReferenceEquals(element, iframe) ? inner : null;
-        container.SetDocumentWithStyleSet(outer, null, server.Url("/page"));
+        TestContent.SetDocument(container, outer, null, server.Url("/page"));
         container.PerformLayout();
 
         Assert.Null(container.HtmlContainerInt.DocumentBaseUrl);

@@ -97,7 +97,7 @@ public sealed class AttributeNameTests
             AvoidImagesLateLoading = true,
             MaxSize = new SizeF(800, 600),
         };
-        container.SetDocumentWithStyleSet(document, null, "https://example.test/");
+        TestContent.SetDocument(container, document, null, "https://example.test/");
         container.PerformLayout();
         return container;
     }

@@ -1,8 +1,12 @@
 using System.Collections.Concurrent;
 using System.Drawing;
+using Broiler.Dom;
+using Broiler.Dom.Html;
 using Broiler.Graphics.Color;
+using Broiler.HTML.Core;
 using Broiler.HTML.Core.Entities;
 using Broiler.HTML.Image;
+using Broiler.Layout;
 using Broiler.Media.Image;
 using Broiler.Net.Http;
 
@@ -114,6 +118,18 @@ internal static class TestContent
         RequestTransport = transport,
         DocumentContext = document,
     };
+
+    /// <summary>
+    /// Hands a document over in its own mode, which is published first, as the DOM bridge and the WPT renderer do it.
+    /// <see cref="HtmlContainer.SetDocumentWithStyleSet"/> takes over the mode that the thread published last, and that can be the one
+    /// of an earlier test's page.
+    /// </summary>
+    public static void SetDocument(HtmlContainer container, DomDocument document, HtmlStyleSet? baseStyleSet = null, string? baseUrl = null)
+    {
+        DocumentModeContext.CurrentQuirksMode = document.DocumentType is not { } doctype
+            || HtmlDocumentQueries.IsQuirksDoctype(doctype.Name, doctype.PublicId, doctype.SystemId);
+        container.SetDocumentWithStyleSet(document, baseStyleSet, baseUrl);
+    }
 
     /// <summary>Parses and lays out <paramref name="html"/>, returning the render errors it reported.</summary>
     public static List<HtmlRenderErrorType> Render(HtmlContainer container, string html, string baseUrl)

@@ -188,7 +188,7 @@ public sealed class BodyColorAttributeTests
             VisitedLinkPredicate = static url => url.AbsolutePath == "/seen",
             ContentDocumentResolver = frames,
         };
-        container.SetDocumentWithStyleSet(document, styles, "https://example.test/page");
+        TestContent.SetDocument(container, document, styles, "https://example.test/page");
         container.PerformLayout();
         return container.CreateDisplayList().Items.OfType<DrawTextItem>()
             .Where(static item => !string.IsNullOrWhiteSpace(item.Text))

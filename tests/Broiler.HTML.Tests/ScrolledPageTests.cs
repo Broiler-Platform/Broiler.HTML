@@ -269,7 +269,7 @@ public sealed class ScrolledPageTests
     public void The_Geometry_Says_How_They_Go()
     {
         using var container = new HtmlContainer { PlacesAnchoredBoxes = true };
-        container.SetDocumentWithStyleSet(HtmlDocumentParser.ParseDocument(
+        TestContent.SetDocument(container, HtmlDocumentParser.ParseDocument(
             "<!DOCTYPE html><body style=\"margin:0\">" + Tall(60) + Sticky("top:0;bottom:0").Replace("<div", "<div id=\"header\"") + Tall(300) +
             "<app-footer id=\"footer\" style=\"position:sticky;bottom:0\">" + Box("200x20", Header) + Box("120x10", Menu) + "</app-footer>" +
             Anchor() + Popover("position-area:bottom span-right").Replace("<div data", "<div id=\"menu\" data") + Tall(900)).Document);

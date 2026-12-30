@@ -81,7 +81,7 @@ public sealed class ImageSizesOnlyTests
             AvoidImagesLateLoading = true,
             ImageSizesOnly = sizesOnly,
         };
-        container.SetDocumentWithStyleSet(document, baseUrl: PageUrl);
+        TestContent.SetDocument(container, document, baseUrl: PageUrl);
         var geometry = container.GetLayoutGeometry(new SizeF(800, 600));
         var image = document.Descendants().OfType<DomElement>().Single(static element => element.LocalName == "img");
         return geometry.TryGetValue(image, out var box) ? box.BorderBox : RectangleF.Empty;

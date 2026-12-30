@@ -388,7 +388,7 @@ public sealed class ImageItemTests
     {
         var document = HtmlDocumentParser.ParseDocument($"<!DOCTYPE html><html><body style=\"margin:0\">{body}</body></html>").Document;
         using var container = TestContent.Container();
-        container.SetDocumentWithStyleSet(document, baseUrl: "https://example.test/");
+        TestContent.SetDocument(container, document, baseUrl: "https://example.test/");
         var geometry = container.GetLayoutGeometry(new SizeF(800, 600));
 
         return (Place("image"), Place("box"));

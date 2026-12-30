@@ -145,7 +145,7 @@ public sealed class BlankTests
         var outer = Broiler.Dom.Html.HtmlDocumentParser.ParseDocument("<!DOCTYPE html><body style=\"margin:0\"><iframe style=\"border:0;width:180px;height:90px\"></iframe>").Document;
         var inner = Broiler.Dom.Html.HtmlDocumentParser.ParseDocument($"<!DOCTYPE html><body style=\"margin:0;font:14px/20px sans-serif\">{body}").Document;
         using var container = new HtmlContainer { AvoidAsyncImagesLoading = true, AvoidImagesLateLoading = true, MaxSize = new(Width, Height), ContentDocumentResolver = element => element.LocalName == "iframe" ? inner : null };
-        container.SetDocumentWithStyleSet(outer, null, "about:blank");
+        TestContent.SetDocument(container, outer, null, "about:blank");
         container.PerformLayout();
         return [.. container.CreateDisplayList().Items.OfType<Broiler.Layout.IR.DrawTextItem>().Where(static item => !string.IsNullOrWhiteSpace(item.Text)).Select(static item => $"{item.Text.Trim()} {(int)(item.Bounds.Y / 20)}")];
     }

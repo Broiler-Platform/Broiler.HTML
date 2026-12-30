@@ -302,7 +302,7 @@ public sealed class ApplicableSheetsTests
     {
         var document = HtmlDocumentParser.ParseDocument(Page($"""<link rel="stylesheet" {attribute}="{value}" href="a.css">""")).Document;
         using var container = Container();
-        container.SetDocumentWithStyleSet(document, null, "about:blank");
+        TestContent.SetDocument(container, document, null, "about:blank");
         container.PerformLayout();
         Assert.Equal("", Applied(container));
 
@@ -345,7 +345,7 @@ public sealed class ApplicableSheetsTests
         document.Head!.InsertBefore(template, first);
         template.AppendChild(first);
         using var container = Container();
-        container.SetDocumentWithStyleSet(document, null, "about:blank");
+        TestContent.SetDocument(container, document, null, "about:blank");
         container.PerformLayout();
 
         Assert.Equal("b", Applied(container));
@@ -411,7 +411,7 @@ public sealed class ApplicableSheetsTests
             else
                 iframe.AppendChild(new HostElement(page, DocumentBaseUrl.NestedDocumentRootName)).AppendChild(page.ImportNode(frame.DocumentElement!, true));
 
-            container.SetDocumentWithStyleSet(page, null, "about:blank");
+            TestContent.SetDocument(container, page, null, "about:blank");
         }
 
         container.PerformLayout();

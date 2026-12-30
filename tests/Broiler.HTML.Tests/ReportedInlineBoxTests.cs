@@ -69,7 +69,7 @@ public sealed class ReportedInlineBoxTests
         var document = HtmlDocumentParser.ParseDocument(
             $"<!DOCTYPE html><body style=\"margin:0\"><div style=\"font:20px/30px Arial\"><img src=\"{TestContent.Picture()}\" style=\"width:40px;height:80px;padding:3px;border:2px solid\"></div>").Document;
         using var container = TestContent.Container();
-        container.SetDocumentWithStyleSet(document, baseUrl: "https://example.test/");
+        TestContent.SetDocument(container, document, baseUrl: "https://example.test/");
         var (_, box) = container.GetLayoutGeometry(new SizeF(800, 600)).Single(static entry => entry.Key.LocalName == "img");
 
         Assert.Equal((new SizeF(50, 90), new SizeF(46, 86), new SizeF(40, 80)), (box.BorderBox.Size, box.PaddingBox.Size, box.ContentBox.Size));
@@ -81,7 +81,7 @@ public sealed class ReportedInlineBoxTests
         string body = page.Replace("BOX", Box).Replace("*", marks);
         var document = HtmlDocumentParser.ParseDocument($"<!DOCTYPE html><style>{Face}body{{margin:0}}a{{position:relative}}</style><div style=\"{style}\">{body}</div>").Document;
         using var container = TestContent.Container();
-        container.SetDocumentWithStyleSet(document, baseUrl: "https://example.test/");
+        TestContent.SetDocument(container, document, baseUrl: "https://example.test/");
         var geometry = container.GetLayoutGeometry(new SizeF(800, 600));
 
         return (Of("a"), Of("u"), Of("s"));

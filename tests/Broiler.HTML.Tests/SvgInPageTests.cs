@@ -212,7 +212,7 @@ public sealed class SvgInPageTests
         using var container = TestContent.Container();
         container.MaxSize = new SizeF(Width, Height);
         container.ContentDocumentResolver = element => element.LocalName == "iframe" ? inner : null;
-        container.SetDocumentWithStyleSet(outer, null, "about:blank");
+        TestContent.SetDocument(container, outer, null, "about:blank");
         container.PerformLayout();
         using var picture = new BBitmap(Width, Height);
         container.PerformPaint(picture, new RectangleF(0, 0, Width, Height));

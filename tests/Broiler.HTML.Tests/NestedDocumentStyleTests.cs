@@ -87,7 +87,7 @@ public sealed class NestedDocumentStyleTests
         subRoot.AppendChild(paragraph);
 
         using var container = Container();
-        container.SetDocumentWithStyleSet(document, null, "about:blank");
+        TestContent.SetDocument(container, document, null, "about:blank");
         container.PerformLayout();
         var tree = container.LatestFragmentTree ?? throw new InvalidOperationException("No fragment tree.");
 
@@ -105,7 +105,7 @@ public sealed class NestedDocumentStyleTests
 
         using var container = Container();
         container.ContentDocumentResolver = element => ReferenceEquals(element, iframe) ? inner : null;
-        container.SetDocumentWithStyleSet(outer, null, "about:blank");
+        TestContent.SetDocument(container, outer, null, "about:blank");
         container.PerformLayout();
         return container.LatestFragmentTree ?? throw new InvalidOperationException("No fragment tree.");
     }

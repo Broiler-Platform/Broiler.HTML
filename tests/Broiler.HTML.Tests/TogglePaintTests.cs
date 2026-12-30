@@ -291,7 +291,7 @@ public sealed class TogglePaintTests
             var document = HtmlDocumentParser.ParseDocument($"<!DOCTYPE html><html><head></head><body style=\"background: #fff\">{body}</body></html>").Document;
             using var container = new HtmlContainer { AvoidAsyncImagesLoading = true, AvoidImagesLateLoading = true, MaxSize = new SizeF(Size, Size) };
             prepare?.Invoke(container.FormState, document.GetElementsByTagName("input").Single());
-            container.SetDocumentWithStyleSet(document, null, "about:blank");
+            TestContent.SetDocument(container, document, null, "about:blank");
 
             var picture = new Picture();
             var all = new RectangleF(0, 0, Size, Size);

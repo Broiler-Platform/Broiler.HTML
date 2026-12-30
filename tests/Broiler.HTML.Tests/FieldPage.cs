@@ -20,7 +20,7 @@ internal sealed class FieldPage : IDisposable
     {
         var document = HtmlDocumentParser.ParseDocument("<!DOCTYPE html><html><head></head><body>" + body + "</body></html>").Document;
         var container = new HtmlContainer { AvoidAsyncImagesLoading = true, AvoidImagesLateLoading = true, MaxSize = new SizeF(Width, height) };
-        container.SetDocumentWithStyleSet(document, null, "about:blank");
+        TestContent.SetDocument(container, document, null, "about:blank");
         container.PerformLayout();
         return new FieldPage { Container = container, Document = document };
     }
