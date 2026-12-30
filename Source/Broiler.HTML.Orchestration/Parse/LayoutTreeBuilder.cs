@@ -638,9 +638,7 @@ internal sealed class LayoutTreeBuilder
         }
 
         var markerText = box.ParentBox.HtmlTag.HasAttribute("open") ? OpenDisclosureMarker : ClosedDisclosureMarker;
-        var markerBox = box.Boxes.Count > 0
-            ? CssBoxHelper.CreateBox(box, baseUrl, before: box.Boxes[0])
-            : CssBoxHelper.CreateBox(box, baseUrl);
+        var markerBox = GeneratedBox.Create(box, baseUrl, before: box.Boxes.FirstOrDefault());
         markerBox.Display = CssConstants.Inline;
         markerBox.Text = markerText.AsMemory();
     }
@@ -729,12 +727,7 @@ internal sealed class LayoutTreeBuilder
             return;
 
         // Create the pseudo-element box and inherit from parent.
-        var firstChild = isBefore ? parentBox.Boxes.FirstOrDefault() : null;
-        var pseudoBox = new GeneratedBox(parentBox, baseUrl);
-        pseudoBox.InheritStyle();
-        pseudoBox.UnicodeBidi = parentBox.UnicodeBidi;
-        if (firstChild != null)
-            pseudoBox.SetBeforeBox(firstChild);
+        var pseudoBox = GeneratedBox.Create(parentBox, baseUrl, before: isBefore ? parentBox.Boxes.FirstOrDefault() : null);
 
         // Apply pseudo-element CSS declarations.
         CurrentColor.SetInitialBorders(pseudoBox);

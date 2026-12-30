@@ -35,6 +35,8 @@ public sealed class PageExportTests
     [InlineData("<p><input value=\"shown\">a<input type=\"password\" value=\"secret\">b<input type=\"date\" value=\"2026-12-29\">c<input type=\"submit\" value=\"Go\"></p>")]
     [InlineData("<p><input type=\"hidden\" value=\"1\">a<input hidden=\"\" value=\"secret\">b<input type=\"button\" hidden=\"\" value=\"Go\">c</p>")]
     [InlineData("<p>a<br>b<img alt=\"words\">c<img alt=\"words\" hidden=\"\">d<img src=\"" + Dot + "\">e</p>")]
+    [InlineData("<details open=\"\"><summary>one</summary>two</details><details><summary><h3>three</h3></summary>four</details>")]
+    [InlineData("<details><summary><button>one</button></summary>two</details><details><summary><svg width=\"9\" height=\"9\"></svg>three</summary></details>")]
     public void It_Is_The_Page(string page)
     {
         using var container = TiledPaint.Lay(page, 400, 300);
@@ -48,11 +50,12 @@ public sealed class PageExportTests
     {
         using var container = TiledPaint.Lay(
             "<style>div > p { font: 20px Arial } p::before { content: 'before ' } .no { display: none }</style>" +
-            "<div><p><b>one</b> <i>two</i></p><p class=\"no\">three</p><input value=\"four\"><input class=\"no\" value=\"five\"></div>", 400, 300);
+            "<div><p><b>one</b> <i>two</i></p><p class=\"no\">three</p><input value=\"four\"><input class=\"no\" value=\"five\"></div>" +
+            "<details open><summary>six</summary>seven</details><details><summary><button>eight</button></summary>nine</details>", 400, 300);
         using var copy = TiledPaint.Lay(container.GetHtml(), 400, 300);
 
         var words = Words(container);
-        Assert.Equal(["before", "one", "two", "four"], words.Select(static word => word.Text.Trim()).Where(static word => word.Length > 0));
+        Assert.Equal(["before", "one", "two", "four", "\u25BC", "six", "seven", "\u25BA", "eight"], words.Select(static word => word.Text.Trim()).Where(static word => word.Length > 0));
         Assert.Equal(words, Words(copy));
     }
 
