@@ -186,6 +186,12 @@ public sealed class SvgEffectTests
         Assert.Equal(new BColor(188, 188, 0), Middle(""));
         Assert.Equal(new BColor(188, 188, 0), Middle("color-interpolation-filters=\"linearRGB\""));
         Assert.Equal(new BColor(128, 128, 0), Middle("color-interpolation-filters=\"sRGB\""));
+
+        // In a style, and in any letter case.
+        Assert.Equal(new BColor(128, 128, 0), Middle("style=\"color-interpolation-filters:sRGB\""));
+        Assert.Equal(new BColor(128, 128, 0), Middle("style=\"color-interpolation-filters:SRGB\""));
+        Assert.Equal(new BColor(128, 128, 0), Middle("color-interpolation-filters=\"srgb\""));
+        Assert.Equal(new BColor(188, 188, 0), Middle("style=\"color-interpolation-filters:LINEARRGB\""));
     }
 
     [Theory]

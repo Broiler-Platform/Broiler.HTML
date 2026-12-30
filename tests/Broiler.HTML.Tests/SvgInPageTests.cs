@@ -156,6 +156,7 @@ public sealed class SvgInPageTests
     [Theory]
     [InlineData("", "20 10 40 30 #36c")]
     [InlineData("style=\"overflow:visible\"", "20 10 60 50 #36c")]
+    [InlineData("style=\"overflow:Visible\"", "20 10 60 50 #36c")]
     [InlineData("overflow=\"visible\"", "20 10 60 50 #36c")]
     [InlineData("overflow=\"visible\" style=\"overflow:hidden\"", "20 10 40 30 #36c")]
     [InlineData("style=\"overflow-x:visible\"", "20 10 40 30 #36c")]

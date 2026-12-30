@@ -38,8 +38,9 @@ internal static class OverflowDirections
             ? (direction == Across ? Clip : Visible, direction == Down ? Clip : Visible)
             : (overflow, overflow);
 
+    /// <summary>What a style says about each direction, in lower case. The style engine does not know these names, and has what the page has written.</summary>
     internal static (string? Across, string? Down) Specified(IReadOnlyDictionary<string, string> style) =>
-        (style.GetValueOrDefault(Across), style.GetValueOrDefault(Down));
+        (style.GetValueOrDefault(Across)?.ToLowerInvariant(), style.GetValueOrDefault(Down)?.ToLowerInvariant());
 
     /// <summary>Gives a box the overflow of its <paramref name="style"/>.</summary>
     public static void Apply(CssBox box, IReadOnlyDictionary<string, string> style)
