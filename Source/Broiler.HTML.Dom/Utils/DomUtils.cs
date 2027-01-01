@@ -699,28 +699,21 @@ internal sealed class DomUtils
         return text[end..].IsWhiteSpace() ? places : null;
     }
 
-    /// <summary>What is selected of <paramref name="rect"/>, whose text in the page is <paramref name="text"/>.</summary>
+    /// <summary>
+    /// What is selected of <paramref name="rect"/>, whose text in the page is <paramref name="text"/>. That has the space before it, unless the selection
+    /// begins in the word, and the one behind it, unless it ends there.
+    /// </summary>
     private static string GetSelectedWord(CssRect rect, string text)
     {
         if (rect.Text == null)
             return string.Empty;
 
-        if (rect.SelectedStartIndex > -1 && rect.SelectedEndIndexOffset > -1)
-        {
-            return text[rect.SelectedStartIndex..rect.SelectedEndIndexOffset];
-        }
-        else if (rect.SelectedStartIndex > -1)
-        {
-            return string.Concat(text.AsSpan(rect.SelectedStartIndex), rect.HasSpaceAfter ? " " : "");
-        }
-        else if (rect.SelectedEndIndexOffset > -1)
-        {
-            return text[..rect.SelectedEndIndexOffset];
-        }
-        else
-        {
-            var whitespaceBefore = rect.OwnerBox.Words[0] == rect ? LayoutBoxUtils.IsBoxHasWhitespace(rect.OwnerBox) : rect.HasSpaceBefore;
-            return (whitespaceBefore ? " " : "") + text + (rect.HasSpaceAfter ? " " : "");
-        }
+        int start = rect.SelectedStartIndex, end = rect.SelectedEndIndexOffset;
+        bool hasSpaceBefore = rect.OwnerBox.Words[0] == rect ? LayoutBoxUtils.IsBoxHasWhitespace(rect.OwnerBox) : rect.HasSpaceBefore;
+
+        return string.Concat(
+            start < 0 && hasSpaceBefore ? " " : "",
+            text.AsSpan(Math.Max(start, 0)..(end < 0 ? text.Length : end)),
+            end < 0 && rect.HasSpaceAfter ? " " : "");
     }
 }
