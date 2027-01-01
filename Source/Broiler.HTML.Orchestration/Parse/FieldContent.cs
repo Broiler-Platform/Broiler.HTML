@@ -37,14 +37,19 @@ internal sealed class FieldContent(CssBox field, DomElement element, HtmlFormSta
     /// <summary>How many options a list shows that has more than one selected, and no size.</summary>
     private const int MultipleRows = 4;
 
-    /// <summary>Arranges what is in <paramref name="field"/>, the box of <paramref name="element"/>, if that is a form field.</summary>
+    /// <summary>
+    /// Arranges what is in <paramref name="field"/>, the box of <paramref name="element"/>, if that is a form field. One that is hidden stays so.
+    /// </summary>
     internal static void Arrange(
         CssBox field, DomElement element, HtmlFormState state, CssStyleEngine engine, Uri baseUrl)
     {
+        if (field.Display is CssConstants.None or "contents")
+            return;
+
         string name = element.LocalName.ToLowerInvariant();
         if (name == "button")
             CentreButton(field, baseUrl);
-        else if (name is "input" or "select" or "textarea" && field.Display is not (CssConstants.None or "contents"))
+        else if (name is "input" or "select" or "textarea")
             new FieldContent(field, element, state, engine, baseUrl).Arrange(name);
     }
 

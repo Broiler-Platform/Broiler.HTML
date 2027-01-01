@@ -66,6 +66,10 @@ internal static class AlternativeText
         CopyStyle(picture, box);
         picture.ParentBox = null;
 
+        // Layout loads some pictures that are hidden. They stay so.
+        if (box.Display == CssConstants.None)
+            return box;
+
         string width = picture.DeclaredWidth ?? picture.Width;
         bool hasSize = !IsAuto(width) && !IsAuto(picture.Height);
         string? alt = picture.HtmlTag!.TryGetAttribute("alt");

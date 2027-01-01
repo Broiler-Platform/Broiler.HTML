@@ -61,9 +61,10 @@ internal sealed class DomUtils
         return null;
     }
 
+    /// <summary>Lists the links and buttons of a page, but not those that are hidden.</summary>
     public static void GetAllLinkBoxes(CssBox? box, List<CssBox> linkBoxes)
     {
-        if (box == null)
+        if (box is null or { Display: CssConstants.None, IsNestedBrowsingContextRoot: false })
             return;
 
         if (box.IsClickable && box.Visibility == CssConstants.Visible)
