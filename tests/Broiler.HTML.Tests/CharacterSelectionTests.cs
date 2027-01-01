@@ -106,6 +106,26 @@ public sealed class CharacterSelectionTests
             .Where(static item => item.Color == BColor.FromArgb(0x69, 0x33, 0x99, 0xFF)).Max(static item => item.Bounds.Right);
     }
 
+    /// <summary>A part of a text is copied as the page has it as well, and not in the letters that are shown.</summary>
+    [Theory]
+    [InlineData("font-variant: small-caps")]
+    [InlineData("text-transform: uppercase")]
+    [InlineData("text-transform: uppercase; word-break: break-all")]
+    public void Letters_That_Are_Shown_Stand_For_Those_Of_The_Page(string style)
+    {
+        const string Text = "Abc de Fgh";
+        using var container = Layout($"<span style=\"{style}\">{Text}</span>", "normal");
+        var characters = Characters(container).Where(static character => !string.IsNullOrWhiteSpace(character.Text)).ToList();
+        string letters = Text.Replace(" ", "");
+
+        Assert.Equal(letters.ToUpperInvariant(), string.Concat(characters.Select(static character => character.Text)));
+        for (int from = 0; from < letters.Length; from++)
+        {
+            for (int to = from + 1; to <= letters.Length; to++)
+                Assert.Equal(letters[from..to], Drag(container, At(characters[from], .1f), At(characters[to - 1], .9f)));
+        }
+    }
+
     /// <summary>They are narrower than each of them by itself.</summary>
     [Fact]
     public void The_Last_Of_Joined_Letters_Can_Be_Selected()

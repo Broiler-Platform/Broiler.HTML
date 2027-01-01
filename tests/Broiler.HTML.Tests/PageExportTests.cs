@@ -30,6 +30,8 @@ public sealed class PageExportTests
     [InlineData("<svg><title>t</title><text>s</text></svg>")]
     [InlineData("<svg><style>a &gt; b { fill: red } &lt;img src=x onerror=f()&gt;</style></svg>")]
     [InlineData("<b>a</b> <i>b</i> <u>c</u>&nbsp;<s>d</s>")]
+    [InlineData("<p style=\"font-variant:small-caps\">One <b>Two</b></p><p style=\"font-variant:all-small-caps\">Three</p><xmp style=\"font-variant:small-caps\">a &amp; b</xmp>")]
+    [InlineData("<p style=\"text-transform:uppercase\">one stra&szlig;e</p><p style=\"text-transform:capitalize\">two</p><p>a  b</p>")]
     [InlineData("<style>p::before { content: 'X' } p::after { content: url(" + Dot + ") 'Y' }</style><p>a</p><p hidden=\"\">b</p>")]
     [InlineData("<style>i::before { content: counter(c) open-quote; position: absolute }</style><p>a<i>b</i></p>")]
     [InlineData("<p><input value=\"shown\">a<input type=\"password\" value=\"secret\">b<input type=\"date\" value=\"2026-12-29\">c<input type=\"submit\" value=\"Go\"></p>")]
@@ -76,6 +78,25 @@ public sealed class PageExportTests
             using var copy = TiledPaint.Lay(container.GetHtml(kind), 400, 300);
             Assert.Equal(Words(container), Words(copy));
         }
+    }
+
+    /// <summary>
+    /// The text in it is that of the page, and not as it is shown. It had the capitals that small letters are shown as, and so they were large ones in
+    /// a page that was made of it.
+    /// </summary>
+    [Theory]
+    [InlineData("font-variant: small-caps")]
+    [InlineData("font-variant: all-small-caps")]
+    [InlineData("font-variant: small-caps; text-transform: capitalize")]
+    [InlineData("text-transform: uppercase")]
+    [InlineData("text-transform: lowercase")]
+    [InlineData("text-transform: full-width")]
+    public void Letters_Are_Shown_As_In_The_Page(string style)
+    {
+        using var container = TiledPaint.Lay($"<p style=\"{style}\">One <b>two</b> straße</p>", 400, 300);
+        using var copy = TiledPaint.Lay(container.GetHtml(), 400, 300);
+
+        Assert.Equal(Words(container), Words(copy));
     }
 
     private static List<(string Text, RectangleF Bounds)> Words(HtmlContainer container) =>
