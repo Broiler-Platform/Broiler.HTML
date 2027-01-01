@@ -33,6 +33,7 @@ namespace Broiler.HTML.Orchestration;
 public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 {
     private HTML.Core.Core.ISelectionHandler? _selectionHandler;
+    private bool _isMouseDown;
     private ImageDownloader? _imageDownloader;
     private HtmlStyleSet _styleSet;
     private bool _loadComplete;
@@ -307,10 +308,19 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     public bool HasSelectableTextAt(PointF location) =>
         IsSelectionEnabled && IsMouseInContainer(location) &&
-        DomUtils.GetCssBoxWord(Root, InLayout(location)) is { IsImage: false, Text.Length: > 0 };
+        GetWordAt(OffsetByScroll(location)) is { Word: { IsImage: false, Text.Length: > 0 } };
+
+    /// <summary>The word that shows at a point of the page.</summary>
+    internal TextPoint? GetWordAt(PointF onPage) => _paintPlan?.WordAt(onPage, window: OnPage(GetPaintViewport()));
+
+    /// <summary>The text that a point of the page stands for: the word that shows there, or the closest one that shows.</summary>
+    internal TextPoint? GetTextAt(PointF onPage) => _paintPlan?.TextAt(onPage, window: OnPage(GetPaintViewport()));
+
+    /// <summary>Whether a box is in one that is closed, so that nobody can see it.</summary>
+    internal bool IsClosedAway(CssBox box) => _paintPlan?.IsClosedAway(box) == true;
 
     public void ClearSelectionOutside(object parent, PointF location) =>
-        _selectionHandler?.ClearSelectionOutside(parent, InLayout(location));
+        _selectionHandler?.ClearSelectionOutside(parent, OffsetByScroll(location));
 
     public bool IsContextMenuEnabled { get; set; } = true;
 
@@ -1977,7 +1987,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         try
         {
-            _selectionHandler?.HandleMouseDown(parent, InLayout(location), IsMouseInContainer(location));
+            _isMouseDown = IsMouseInContainer(location);
+            _selectionHandler?.HandleMouseDown(parent, OffsetByScroll(location), _isMouseDown);
         }
         catch (Exception ex)
         {
@@ -1994,6 +2005,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         try
         {
+            _isMouseDown = false;
             if (_selectionHandler == null)
                 return;
 
@@ -2022,8 +2034,9 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         try
         {
-            if (_selectionHandler != null && IsMouseInContainer(location))
-                _selectionHandler.HandleMouseMove(parent, InLayout(location));
+            // Whoever drags the mouse over the text may leave the page with it, and go on to its end.
+            if (_selectionHandler != null && (_isMouseDown || IsMouseInContainer(location)))
+                _selectionHandler.HandleMouseMove(parent, OffsetByScroll(location));
         }
         catch (Exception ex)
         {

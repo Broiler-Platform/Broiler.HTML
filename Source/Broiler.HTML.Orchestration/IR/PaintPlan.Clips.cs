@@ -98,12 +98,60 @@ internal sealed partial class PaintPlan
             || contain.Equals("strict", StringComparison.OrdinalIgnoreCase)
             || contain.Equals("content", StringComparison.OrdinalIgnoreCase));
 
+    internal sealed partial class Layer
+    {
+        private bool _isClipPathKnown;
+        private ClipItem? _clipPath;
+
+        /// <summary>
+        /// What a <c>clip-path</c> leaves of the box and all that is in it. One that refers to a drawing on the page is not known here:
+        /// that can be gone by now.
+        /// </summary>
+        public ClipItem? ClipPath
+        {
+            get
+            {
+                if (!_isClipPathKnown && IsSet(Fragment.Style.ClipPath) && !Fragment.Style.ClipPath.TrimStart().StartsWith("url(", StringComparison.OrdinalIgnoreCase))
+                    _clipPath = PaintWalker.ClipPathOf(Fragment, viewport: default);
+
+                _isClipPathKnown = true;
+                return _clipPath;
+            }
+        }
+
+        /// <summary>Whether all that is in the box is cut off by what clips the box itself, wherever it is placed.</summary>
+        public bool ClipsAll => !Transform.IsIdentity || ClipPath is not null;
+
+        /// <summary>Whether a <c>clip-path</c> cuts a point of the box away, and with it all that is in the box there.</summary>
+        public bool IsCutAwayAt(PointF point)
+        {
+            if (ClipPath is not { } clip)
+                return false;
+            if (clip.Polygon is not { } corners)
+                return !RoundBox.Of(clip).Contains(point);
+
+            // A line from the point to the right crosses an odd number of its sides if that is inside.
+            bool isCutAway = true;
+            for (int i = 0; i < corners.Length; i++)
+            {
+                var (one, other) = (corners[i], corners[(i + 1) % corners.Length]);
+                if (one.Y > point.Y != other.Y > point.Y && point.X < one.X + ((other.X - one.X) * (point.Y - one.Y) / (other.Y - one.Y)))
+                    isCutAway = !isCutAway;
+            }
+
+            return isCutAway;
+        }
+    }
+
     /// <summary>A box that clips what overflows it, and the next one around that clips the same content.</summary>
     /// <param name="shape">Where it shows its content, in the coordinates of the box.</param>
     /// <param name="mover">What moves the box when the page is scrolled.</param>
     internal sealed class Clip(Fragment box, RoundBox shape, Clip? outer, Mover? mover)
     {
         private readonly int _depth = (outer?._depth ?? 0) + 1;
+
+        /// <summary>Whether it has no room to show anything in, or one around it has none.</summary>
+        public bool IsClosed { get; } = shape.Rect is { Width: <= 0 } or { Height: <= 0 } || outer?.IsClosed == true;
 
         public Fragment Box { get; } = box;
 

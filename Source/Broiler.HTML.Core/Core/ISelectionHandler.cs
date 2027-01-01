@@ -8,6 +8,7 @@ namespace Broiler.HTML.Core.Core;
 /// Breaks the dependency between <c>HtmlContainerInt</c> (in Orchestration)
 /// and the concrete <c>SelectionHandler</c> class (in the façade).
 /// </summary>
+/// <remarks>The points are on the page, however far that is scrolled.</remarks>
 internal interface ISelectionHandler : IDisposable
 {
     void HandleMouseDown(object parent, PointF loc, bool isMouseInContainer);
