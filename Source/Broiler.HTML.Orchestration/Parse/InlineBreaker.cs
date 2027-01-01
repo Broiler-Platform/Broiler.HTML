@@ -462,6 +462,7 @@ internal sealed class InlineBreaker
         // Layout has to know that they belong together: they contain what is positioned in them, and stick, as one.
         if (inline.Position is CssConstants.Relative or "sticky")
             inline.AddSplitFragment(copy);
+        FieldLabel.AddPart(inline, copy);
         return copy;
     }
 

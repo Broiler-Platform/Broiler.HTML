@@ -28,7 +28,7 @@ internal sealed partial class PaintPlan
     public TextPoint? WordAt(PointF onPage, RectangleF window)
     {
         TextPoint? found = null, before = null;
-        LookAtWhatCanBeSeen(onPage, window, HasBackground, (layer, box, at) =>
+        LookAtWhatCanBeSeen(onPage, window, (layer, box, at) =>
         {
             if (WordIn(layer, box, at, isInside: true, ref before) is { } word)
                 found = new TextPoint(word, at.Point);
@@ -243,8 +243,7 @@ internal sealed partial class PaintPlan
     private static bool IsFadedAway(CssBox box) =>
         IsSet(box.Opacity, initial: "1") && double.TryParse(box.Opacity, NumberStyles.Float, CultureInfo.InvariantCulture, out double opacity) && opacity <= 0;
 
-    /// <summary>Whether a box is another one, or in that.</summary>
-    public static bool IsInside(CssBox? box, CssBox around)
+    private static bool IsInside(CssBox? box, CssBox around)
     {
         while (box is not null && box != around)
             box = box.ParentBox;

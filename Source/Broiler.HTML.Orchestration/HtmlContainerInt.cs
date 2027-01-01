@@ -1435,15 +1435,18 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     }
 
     /// <summary>
-    /// The text field that shows at a point of the window, and where on the page that is, scrolled as it is: one in a header
+    /// The text field that a click at a point of the window goes to, and where on the page that is, scrolled as it is: one in a header
     /// that sticks to the window is further down than layout has it, and one in a dialog can be anywhere, as a transform has moved
     /// that. A host puts its editor there. There is none for a field that is disabled, or can only be read.
     /// </summary>
+    /// <remarks>
+    /// For a click on a label, it is the field that this is for. That is elsewhere, and can even be outside of the window.
+    /// </remarks>
     public FormInputElementData<RectangleF>? GetEditableInputAt(PointF location)
     {
         EnsureBoundDocumentCurrent();
 
-        if (GetShownInputBoxAt(OffsetByScroll(location)) is not { } input || !TakesText(input))
+        if (GetClickedInputBoxAt(OffsetByScroll(location)) is not { } input || !TakesText(input))
             return null;
 
         var field = CreateFormInputElementData(input, PlaceOnPage(input));
@@ -1468,7 +1471,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     /// <summary>
     /// The field that a host was told to be at a point of the page (<see cref="GetEditableInputAt"/>), wherever it is by now. If it was told
-    /// of none, it is the one that shows there, or that layout has there.
+    /// of none, it is the one that a click there goes to, or that layout has there.
     /// </summary>
     private CssBox? GetFieldToWriteAt(PointF documentLocation)
     {
@@ -1476,7 +1479,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         var shown = _shownFields.Find(shown => IsMiddleOf(shown.Field.Rectangle))
             ?? _shownFields.Find(shown => shown.Field.Rectangle.Contains(documentLocation));
         if (shown is null)
-            return (GetShownInputBoxAt(documentLocation) ?? GetEditableInputBoxAt(documentLocation)) is { } there && TakesText(there) ? there : null;
+            return (GetClickedInputBoxAt(documentLocation) ?? GetEditableInputBoxAt(documentLocation)) is { } there && TakesText(there) ? there : null;
 
         // Two dialogs at the same place, of which one is closed, can have the same fields.
         if (shown.Element?.TryGetTarget(out var element) == true && DomUtils.GetBoxBySourceElement(Root, element) is { } input)
@@ -1492,12 +1495,12 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
             Math.Abs(place.X + place.Width / 2 - documentLocation.X) < 0.01f && Math.Abs(place.Y + place.Height / 2 - documentLocation.Y) < 0.01f;
     }
 
-    /// <summary>The text field that shows at a point of the page, scrolled as that is, and where it is, if someone can type into it.</summary>
+    /// <summary>The text field that a click at a point of the page goes to, scrolled as that is, and where it is, if someone can type into it.</summary>
     public FormInputElementData<RectangleF>? GetEditableInputAtDocumentPoint(PointF documentLocation)
     {
         EnsureBoundDocumentCurrent();
 
-        return GetShownInputBoxAt(documentLocation) is { } input && TakesText(input) ? CreateFormInputElementData(input, PlaceOnPage(input)) : null;
+        return GetClickedInputBoxAt(documentLocation) is { } input && TakesText(input) ? CreateFormInputElementData(input, PlaceOnPage(input)) : null;
     }
 
     public bool SetEditableInputValueAtDocumentPoint(PointF documentLocation, string value)
@@ -1543,17 +1546,51 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         }
     }
 
-    /// <summary>The link or button that shows at a point of the page. Nobody can click one that is disabled, nor what is behind it.</summary>
+    /// <summary>
+    /// The link or button that a click at a point of the page goes to. Nobody can click one that is disabled, nor what is behind it.
+    /// </summary>
     internal CssBox? GetLinkBoxAt(PointF onPage) => GetLinkOrButtonAt(onPage) is { } link && !IsDisabled(link) ? link : null;
 
-    /// <summary>The same, also if it is a button that is disabled. Within a link, such a button comes first.</summary>
+    /// <summary>
+    /// The same, also if it is disabled. Of several around each other, the innermost one gets the click that does something with it, as in
+    /// browsers.
+    /// </summary>
     internal CssBox? GetLinkOrButtonAt(PointF onPage)
     {
-        var window = OnPage(GetPaintViewport());
-        if (_paintPlan?.LinkAt(onPage, window) is not { } link)
-            return null;
+        var clicked = GetClickedBoxAt(onPage, out bool isCovered);
+        if (clicked is null)
+        {
+            // A link is found behind a box with a background as well.
+            return isCovered ? _paintPlan?.LinkAt(onPage, window: OnPage(GetPaintViewport())) : null;
+        }
 
-        return _paintPlan.BoxAt(onPage, window, box => box.IsClickable && PaintPlan.IsInside(box, link) && IsDisabled(box), letsThrough: static _ => true) ?? link;
+        // A button can be pressed by its label even if it does not show itself.
+        if (FieldLabel.ControlOf(clicked) is { } control)
+            return DomUtils.GetBoxBySourceElement(Root, control) is { } labelled && IsButton(labelled) ? labelled : null;
+
+        CssBox? button = null;
+        for (CssBox? box = clicked; box is not null; box = box.ParentBox)
+        {
+            if (!FieldLabel.TakesClicks(box))
+                continue;
+
+            if (IsDisabled(box) || IsLink(box) || UsesForm(box))
+                return box;
+            if (box is ToggleBox)
+                return null;
+
+            button ??= IsButton(box) ? box : null;
+        }
+
+        return button;
+    }
+
+    /// <summary>What a click at a point of the page is on: the innermost link, control or label there.</summary>
+    /// <param name="isCovered">Whether there can be one behind a box with a background.</param>
+    private CssBox? GetClickedBoxAt(PointF onPage, out bool isCovered)
+    {
+        isCovered = false;
+        return _paintPlan?.ClickedBoxAt(onPage, window: OnPage(GetPaintViewport()), FieldLabel.TakesClicks, out isCovered);
     }
 
     /// <summary>
@@ -2232,17 +2269,25 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         }
     }
 
-    /// <summary>The text field that shows at a point of the page. Its label can lie on it, and a click on that goes to the field.</summary>
-    private CssBox? GetShownInputBoxAt(PointF onPage)
+    /// <summary>
+    /// The text field that a click at a point of the page goes to: the one that shows there, or the one that the label there is for.
+    /// </summary>
+    private CssBox? GetClickedInputBoxAt(PointF onPage)
     {
-        return _paintPlan?.BoxAt(onPage, window: OnPage(GetPaintViewport()), IsEditableInputControl, letsThrough: IsInLabel);
+        var clicked = GetClickedBoxAt(onPage, out _);
+        if (clicked is not null && FieldLabel.ControlOf(clicked) is { } control)
+            clicked = DomUtils.GetBoxBySourceElement(Root, control) is { } box && IsShown(box) ? box : null;
 
-        static bool IsInLabel(CssBox? box)
+        return clicked is not null && IsEditableInputControl(clicked) ? clicked : null;
+
+        // It can be cut off, or outside of the window.
+        static bool IsShown(CssBox box)
         {
-            while (box is not null && box.HtmlTag?.Name.Equals("label", StringComparison.OrdinalIgnoreCase) != true)
-                box = box.ParentBox;
+            bool isVisible = box.Visibility == CssConstants.Visible;
+            for (CssBox? around = box; isVisible && around is not null; around = around.ParentBox)
+                isVisible = around.Display != CssConstants.None;
 
-            return box is not null;
+            return isVisible;
         }
     }
 
@@ -2382,6 +2427,16 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
             && type is not null
             && (type.Equals("submit", StringComparison.OrdinalIgnoreCase) || type.Equals("image", StringComparison.OrdinalIgnoreCase));
     }
+
+    private static bool IsLink(CssBox box) => box.IsClickable && box.HtmlTag?.Name == "a";
+
+    private static bool IsButton(CssBox box) => (box.IsClickable && !IsLink(box)) || IsSubmitButton(box);
+
+    /// <summary>Whether <paramref name="box"/> is a button that sends or resets a form. Any other button does nothing by itself.</summary>
+    private static bool UsesForm(CssBox box) =>
+        box.SourceElement is { } element
+        && (IsSubmitButton(box) || (IsButton(box) && element.GetAttribute("type")?.Equals("reset", StringComparison.OrdinalIgnoreCase) == true))
+        && Broiler.Dom.Html.HtmlFormQueries.GetFormOwner(element) is not null;
 
     /// <summary>
     /// The URL a submit button submits its form to (HTML §4.10.21.3): the button's

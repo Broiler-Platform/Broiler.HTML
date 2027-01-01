@@ -69,9 +69,12 @@ public sealed class ShownFieldTests
 
         // Through what hides nothing.
         { Field("page") + Box(OnTop, "Dialog"), "page" },
-        { Field("page") + Box(OnTop + "background:#fff;opacity:0", Field("dialog")), "page" },
+        { Field("page") + Box(OnTop + "background:#fff;opacity:0", "Dialog"), "page" },
         { Field("page") + Box(OnTop + "background:#fff;visibility:hidden", Field("dialog")), "page" },
         { Field("page") + Box(OnTop + "background:#fff;pointer-events:none", Field("dialog")), "page" },
+
+        // What has faded away still takes clicks, as in browsers.
+        { Field("page") + Box(OnTop + "background:#fff;opacity:0", Field("dialog")), "dialog" },
 
         // A click on the label of a field goes to that, as in browsers.
         { Box("position:relative", Field("page") + "<label for=\"page\" style=\"position:absolute;left:0;top:0;background:#fff\"><b style=\"background:#eee\">Name</b></label>"), "page" },
