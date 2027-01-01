@@ -1,6 +1,7 @@
 using System.Drawing;
 using Broiler.HTML.Image;
 using Broiler.Layout.IR;
+using static Broiler.HTML.Tests.PageCopies;
 
 namespace Broiler.HTML.Tests;
 
@@ -14,7 +15,6 @@ namespace Broiler.HTML.Tests;
 /// </remarks>
 public sealed class CopiedStyleTests
 {
-    /// <summary>All of a page is copied, and shown again from that.</summary>
     [Theory]
     [InlineData(".x { text-transform: uppercase }", "<p class=\"x\">Hello World</p>")]
     [InlineData(".x { text-transform: uppercase; color: #c00 }", "<div class=\"x\"><p>Hello <b>World</b></p></div>")]
@@ -35,20 +35,7 @@ public sealed class CopiedStyleTests
     [InlineData("p::before { content: 'x'; color: red }", "<p>a <b>b</b></p>")]
     [InlineData("@media print { p { color: red } } @media screen { p { color: blue } }", "<p>a</p>")]
     [InlineData("", "<p>a <b>b</b> <code>c</code></p>")]
-    public void It_Looks_The_Same_Where_It_Is_Pasted(string style, string page)
-    {
-        using var container = TiledPaint.Lay($"<style>{style}</style>{page}", 400, 300);
-        var (shown, placed) = (Looks(container, withPlaces: false), Looks(container, withPlaces: true));
-
-        string html = CopyAll(container);
-        using var fragment = TiledPaint.Lay(FragmentOf(html), 400, 300);
-        using var whole = new HtmlContainer { MaxSize = container.MaxSize };
-        whole.SetHtmlWithStyleSet($"<!DOCTYPE html>{html}");
-        whole.PerformLayout();
-
-        Assert.Equal(shown, Looks(fragment, withPlaces: false));
-        Assert.Equal(placed, Looks(whole, withPlaces: true));
-    }
+    public void It_Looks_The_Same_Where_It_Is_Pasted(string style, string page) => AssertLooksTheSame($"<style>{style}</style>{page}");
 
     /// <summary>What has no style in the page is copied as it was, and the others with what the page says.</summary>
     [Theory]
@@ -64,7 +51,8 @@ public sealed class CopiedStyleTests
     [InlineData(".x { margin-top: 2px !important } .y { margin: 1px }", "<p class=\"x y\">a</p>", "<p class=\"x y\" style=\"margin: 1px; margin-top: 2px;\">a</p>")]
     [InlineData(".x { margin: 1px !important }", "<p class=\"x\" style=\"margin: 0; mso-list: l0\">a</p>", "<p class=\"x\" style=\"margin: 1px; mso-list: l0;\">a</p>")]
     [InlineData("ul { list-style: none; margin-inline: 1px 2px }", "<ul><li>a</li></ul><p>b</p>", "<ul style=\"list-style: none; margin-left: 1px; margin-right: 2px;\"><li>a</li></ul><p>b</p>")]
-    [InlineData("ul { list-style: square }", "<ul><li>a</li><li>b</li></ul>", "<li style=\"list-style-type: square;\">a</li><li style=\"list-style-type: square;\">b</li>")]
+    [InlineData("ul { list-style: square }", "<ul><li>a</li><li>b</li></ul>", "<ul style=\"list-style: square;\"><li>a</li><li>b</li></ul>")]
+    [InlineData("div { list-style: inside }", "<div><ul><li>a</li><li>b</li></ul></div>", "<ul style=\"list-style-position: inside;\"><li>a</li><li>b</li></ul>")]
     // What goes by something that is not copied is in pixels.
     [InlineData("html { font-size: 10px } p { margin: 2rem; text-indent: calc(1rem + 1px) } b { font-size: 2rem; content: '1rem' }", "<p>a <b>b</b></p><p>c</p>",
         "<p style=\"margin: 20px; text-indent: calc(10px + 1px); font-size: 10px;\">a <b style=\"font-size: 20px; content: &#39;1rem&#39;;\">b</b></p><p style=\"margin: 20px; text-indent: calc(10px + 1px); font-size: 10px;\">c</p>")]
@@ -95,13 +83,8 @@ public sealed class CopiedStyleTests
     {
         using var container = TiledPaint.Lay(
             "<style>div { color: red } .x { text-transform: uppercase } .y { font-size: 20px }</style><div><p class=\"x\">one two</p><p class=\"y\">three <b>four</b></p></div>", 400, 300);
-        var (first, last) = (PlaceOf(container, from), PlaceOf(container, to));
 
-        container.HandleMouseDown(new PointF(first.Left + 1, first.Top + 5));
-        container.HandleMouseMove(new PointF(last.Right - 1, last.Top + 5), leftButton: true);
-        container.HandleMouseUp(new PointF(last.Right - 1, last.Top + 5));
-
-        Assert.Equal($"<html><body style=\"margin: 0;\"><div style=\"color: red;\">{expected}</div></body></html>", container.HtmlContainerInt.GetSelectedHtml());
+        Assert.Equal($"<html><body style=\"margin: 0;\"><div style=\"color: red;\">{expected}</div></body></html>", Copy(container, from, to));
     }
 
     /// <summary>Another page may read what is pasted into it, and the links that the user has visited are not its business.</summary>
@@ -130,24 +113,4 @@ public sealed class CopiedStyleTests
 
         Assert.Contains("<p class=\"x\">a</p>", container.GetHtml());
     }
-
-    private static string CopyAll(HtmlContainer container)
-    {
-        container.HandleKeyDown(controlKey: true, aKeyCode: true, cKeyCode: false);
-        return Assert.IsType<string>(container.HtmlContainerInt.GetSelectedHtml());
-    }
-
-    private static string FragmentOf(string html)
-    {
-        const string Start = "<!--StartFragment-->";
-        return html[(html.IndexOf(Start, StringComparison.Ordinal) + Start.Length)..html.IndexOf("<!--EndFragment-->", StringComparison.Ordinal)];
-    }
-
-    private static RectangleF PlaceOf(HtmlContainer container, string text) =>
-        container.CreateDisplayList().Items.OfType<DrawTextItem>().Single(item => item.Text.Trim().Equals(text, StringComparison.OrdinalIgnoreCase)).Bounds;
-
-    /// <summary>The texts with their font, as it is seen in the size of each, and their colour.</summary>
-    private static List<string> Looks(HtmlContainer container, bool withPlaces) =>
-        [.. container.CreateDisplayList().Items.OfType<DrawTextItem>().Where(static text => text.Text.Trim().Length > 0)
-            .Select(text => $"{text.Text.Trim()} {text.FontFamily} {text.Bounds.Width:0.0}x{text.Bounds.Height:0.0} {text.Color}{(withPlaces ? $" at {text.Bounds.X:0.0} {text.Bounds.Y:0.0}" : "")}")];
 }

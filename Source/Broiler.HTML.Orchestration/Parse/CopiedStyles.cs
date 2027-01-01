@@ -78,6 +78,11 @@ internal sealed partial class CopiedStyles
 
         var cascade = CascadeOf(element);
         var style = isText ? [] : cascade.DeclaredFor(element);
+
+        // What a style sheet says of ::marker has no place at an element, but the list style can say the same.
+        if (!isText && element.LocalName == "summary" && LayoutTreeBuilder.MarkerInSheet(element, cascade.All) is { } marker)
+            style["list-style-type"] = marker;
+
         if (!isOutermost || around is null)
             return style;
 
@@ -102,9 +107,11 @@ internal sealed partial class CopiedStyles
     private static bool Matters(string name, CssBox box) => name switch
     {
         "direction" or "text-align" or "text-indent" => box is { HtmlTag: not null, IsInline: false },
-        "list-style-image" or "list-style-position" or "list-style-type" => box.Display == CssConstants.ListItem,
+        "list-style-image" or "list-style-position" or "list-style-type" => IsListItem(box) || box.Boxes.Exists(IsListItem),
         _ => true,
     };
+
+    private static bool IsListItem(CssBox box) => box.Display == CssConstants.ListItem;
 
     /// <summary>Adds the lines that a text in <paramref name="box"/> has. They are not inherited, but go through all that is in the element that has them.</summary>
     private void AddDecoration(IDictionary<string, string> style, CssBox box)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Drawing;
@@ -494,8 +495,26 @@ internal sealed class DomUtils
                 selectionRoot = selectionRootRun;
         }
 
-        // if the selection root doesn't contained any named boxes in it then we must go one level up, otherwise we will miss the selection root box formatting
-        if (!ContainsNamedBox(selectionRoot))
+        // As in browsers, an item of a list is copied if all of it is selected, and otherwise only what is in it. An element whose marker is selected is
+        // copied, too, as it is the one that makes it.
+        var marked = selectedBoxes.Keys.Where(IsMarker).Select(ElementAround).ToHashSet();
+        var item = selectionRoot;
+        while (item is { ParentBox: not null } && item.Display != CssConstants.ListItem)
+            item = item.ParentBox;
+
+        bool isInList = item.Display == CssConstants.ListItem && IsList(ElementAround(item));
+        if (marked.Contains(item) || (isInList && IsAllSelected(item)))
+        {
+            selectionRoot = ElementAround(item);
+        }
+        else if (!(isInList && selectionRoot == item) && !ContainsNamedBox(selectionRoot))
+        {
+            // if the selection root doesn't contained any named boxes in it then we must go one level up, otherwise we will miss the selection root box formatting
+            selectionRoot = ElementAround(selectionRoot);
+        }
+
+        // An item has its marker only in a list, and a summary only in its details.
+        if (IsList(selectionRoot) || (selectionRoot.HtmlTag?.Name == "details" && selectionRoot.Boxes.Exists(marked.Contains)))
             selectionRoot = ElementAround(selectionRoot);
 
         // As in browsers, a link is copied with any part of it, and a table with its rows and cells, which are none without it. It is the same with a button
@@ -522,6 +541,39 @@ internal sealed class DomUtils
         }
     }
 
+    private static bool IsList(CssBox box) => box.HtmlTag?.Name is "ol" or "ul" or "menu" or "dir" or "dl";
+
+    /// <summary>
+    /// Whether <paramref name="box"/> is the marker of a list item or of a <c>summary</c>. That is no text of the page, and the element makes it again
+    /// wherever it is pasted.
+    /// </summary>
+    private static bool IsMarker(CssBox box) => box.MarkerOf is not null || box is GeneratedBox { IsMarker: true };
+
+    /// <summary>Whether all that the page has in <paramref name="box"/> is selected.</summary>
+    private static bool IsAllSelected(CssBox box) => box is GeneratedBox || box.MarkerOf is not null
+        || (box.Words.TrueForAll(IsAllSelected) && box.Boxes.TrueForAll(IsAllSelected));
+
+    private static bool IsAllSelected(CssRect word) =>
+        word.Selected && word.SelectedStartIndex < 1 && (word.SelectedEndIndexOffset < 0 || word.SelectedEndIndexOffset == word.Text?.Length);
+
+    /// <summary>
+    /// What the numbers of the copied part of <paramref name="list"/> begin with, if they would not be those of the page by themselves. Firefox tells that
+    /// as well, and Chromium begins with 1 again.
+    /// </summary>
+    private static int? StartOf(CssBox list, Dictionary<CssBox, bool> selectedBoxes)
+    {
+        var items = list.Boxes.FindAll(static box => box.Display == CssConstants.ListItem);
+        var copied = items.FindAll(selectedBoxes.ContainsKey);
+        if (copied.Count == 0)
+            return null;
+
+        int number = list.ListStart ?? (list.ListReversed ? items.Count : 1);
+        foreach (var item in items.TakeWhile(item => item != copied[0]))
+            number = (item.ListValue ?? number) + (list.ListReversed ? -1 : 1);
+
+        return number == (list.ListStart ?? (list.ListReversed ? copied.Count : 1)) || copied[0].ListValue is not null ? null : number;
+    }
+
     private static bool ContainsNamedBox(CssBox box)
     {
         foreach (var childBox in box.Boxes)
@@ -545,9 +597,8 @@ internal sealed class DomUtils
         if (box is PlaceholderBox or SvgCopiesBox || (box.HtmlTag != null && selectedBoxes != null && !selectedBoxes.ContainsKey(box)))
             return;
 
-        // A marker that layout makes inside of a list item is among the boxes in that, and is no content of the page either.
         bool isPage = selectedBoxes == null;
-        if (isPage && (box is GeneratedBox || box.MarkerOf is not null))
+        if (IsMarker(box) || (isPage && box is GeneratedBox))
             return;
 
         // A text has the style of its element. If that is not copied, the text needs an element of its own for it.
@@ -566,7 +617,8 @@ internal sealed class DomUtils
             if (box.HtmlTag.Name != "link" || !box.HtmlTag.Attributes.TryGetValue("href", out string? value) ||
                 (!value.StartsWith("property", StringComparison.Ordinal) && !value.StartsWith("method", StringComparison.Ordinal)))
             {
-                WriteHtmlTag(sb, box, styleGen, styleOf?.Invoke(box, isOutermost));
+                int? start = selectedBoxes != null && box.HtmlTag.Name == "ol" ? StartOf(box, selectedBoxes) : null;
+                WriteHtmlTag(sb, box, styleGen, styleOf?.Invoke(box, isOutermost), start);
                 if (box == selectionRoot)
                     sb.Append("<!--StartFragment-->");
             }
@@ -628,7 +680,8 @@ internal sealed class DomUtils
     }
 
     /// <param name="copiedStyle">What it has in a copy of the page instead of its <c>style</c> attribute.</param>
-    private static void WriteHtmlTag(StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen, IReadOnlyCollection<KeyValuePair<string, string>>? copiedStyle)
+    /// <param name="start">What a numbered list has there instead of its <c>start</c> attribute.</param>
+    private static void WriteHtmlTag(StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen, IReadOnlyCollection<KeyValuePair<string, string>>? copiedStyle, int? start)
     {
         if (box.HtmlTag == null)
             throw new InvalidOperationException("Only a box with an HTML tag is written as a tag.");
@@ -643,6 +696,9 @@ internal sealed class DomUtils
         var attributes = box.SourceElement is { } element && element.NamespaceUri == DomNamespaces.Svg
             ? element.Attributes.Values.ToDictionary(static attribute => attribute.QualifiedName, static attribute => attribute.Value)
             : box.HtmlTag.Attributes;
+        if (start is { } number)
+            attributes = new Dictionary<string, string>(attributes) { ["start"] = number.ToString(CultureInfo.InvariantCulture) };
+
         if (attributes.Count > 0)
         {
             sb.Append(' ');

@@ -625,13 +625,8 @@ internal sealed class LayoutTreeBuilder
         if (box.Display != CssConstants.ListItem || box.SourceElement is not { LocalName: "summary" } summary)
             return;
 
-        // A string in ::marker, or none, goes before the list style.
-        if (engine?.GetCascadedStyle(summary, "::marker").GetValueOrDefault("content") is { } content
-            && ComponentValues.Of(content).ToArray() is [var only]
-            && (ComponentValues.IsString(only) || only.Equals(CssConstants.None, StringComparison.OrdinalIgnoreCase)))
-        {
-            box.ListStyleType = only;
-        }
+        if (engine is not null && MarkerInSheet(summary, engine) is { } marker)
+            box.ListStyleType = marker;
 
         string style = box.ListStyleType;
         string? text = CounterText.IsDisclosure(style) ? CounterStyles.Predefined.MarkerOf(1, style)
@@ -640,7 +635,7 @@ internal sealed class LayoutTreeBuilder
         if (string.IsNullOrEmpty(text) || !box.ListStylePosition.Equals("inside", StringComparison.OrdinalIgnoreCase))
             return;
 
-        var markerBox = GeneratedBox.Create(box, baseUrl, before: box.Boxes.FirstOrDefault());
+        var markerBox = GeneratedBox.Create(box, baseUrl, before: box.Boxes.FirstOrDefault(), isMarker: true);
         markerBox.Display = CssConstants.Inline;
         markerBox.TextTransform = CssConstants.None;
         markerBox.Text = text.AsMemory();
@@ -648,6 +643,14 @@ internal sealed class LayoutTreeBuilder
         // Layout would make a second one.
         box.ListStyleType = CssConstants.None;
     }
+
+    /// <summary>What a page has for the marker of a <c>summary</c> in <c>::marker</c>: a string, or none. That goes before the list style.</summary>
+    internal static string? MarkerInSheet(DomElement summary, CSS.Dom.CssStyleEngine engine) =>
+        engine.GetCascadedStyle(summary, "::marker").GetValueOrDefault("content") is { } content
+        && ComponentValues.Of(content).ToArray() is [var only]
+        && (ComponentValues.IsString(only) || only.Equals(CssConstants.None, StringComparison.OrdinalIgnoreCase))
+            ? only
+            : null;
 
     private static void SetTextSelectionStyle(
         HtmlContainerInt htmlContainer,
