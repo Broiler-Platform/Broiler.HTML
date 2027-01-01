@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Numerics;
+using Broiler.CSS;
 using Broiler.Layout.Engine;
 using Broiler.Layout.IR;
 
@@ -14,8 +16,10 @@ internal sealed partial class PaintPlan
     private const float Unlimited = 90999f;
 
     /// <summary>
-    /// How large the page is, by what shows on it. Layout counts each box where it has put it, also if a transform moves it
-    /// elsewhere, as many scripts do to put a menu into its place, and if it is hidden in a box that scrolls.
+    /// How large the page is, by what shows on it in the end. Layout only notes how far it gets on its way. It does that for boxes
+    /// with <c>display: none</c>, too, for what is hidden in a box that scrolls, for a grid in a fixed box, and for places that boxes
+    /// do not keep: it first puts the items of a flex box below each other, for example. And it does not know where a transform moves
+    /// a box, as many scripts do to put a menu into its place.
     /// </summary>
     /// <remarks>
     /// As for the area that browsers scroll (CSS Overflow 3 §2.2), boxes count whether they are visible or not, and their
@@ -23,7 +27,10 @@ internal sealed partial class PaintPlan
     /// there, and neither does a fixed box, which has its place in the window. In an image that ends with the page there is
     /// no window. Such a box does not make that larger, but keeps the room that layout has left.
     /// </remarks>
-    /// <param name="laidOut">The size that layout has found.</param>
+    /// <param name="laidOut">
+    /// The size that layout has found. It counts only where layout looks for the width of a page that has been given none. Its boxes
+    /// have no end there, and layout knows what has to be beside their content.
+    /// </param>
     /// <param name="start">Where the page begins.</param>
     /// <param name="windowWidth">
     /// How wide the window is, or 0 if that is not known. The page is at least as wide, and it does not get wider than that
@@ -32,27 +39,43 @@ internal sealed partial class PaintPlan
     public SizeF SizeOfPage(SizeF laidOut, PointF start, float windowWidth)
     {
         var everything = RectangleF.FromLTRB(-Far, -Far, Far, Far);
+        var inWindow = new List<Layer>();
         Vector2 laid = new(start.X + windowWidth, start.Y), shown = laid;
         foreach (var layer in Root.Layers.Concat(TopLayer))
             Visit(layer, Matrix3x2.Identity, outside: null, everything);
-        AddInside(Root.Fragment, Matrix3x2.Identity, everything);
+        AddInside(Root.Box!, Root.Fragment, Matrix3x2.Identity, everything);
 
-        return new SizeF(Settled(laidOut.Width, laid.X - start.X, shown.X - start.X), Settled(laidOut.Height, laid.Y - start.Y, shown.Y - start.Y));
+        bool hasWidth = Root.Fragment.Bounds.Width < Unlimited;
+        if (_windowEnd is null)
+        {
+            var end = hasWidth ? laid : new Vector2(start.X + laidOut.Width, start.Y + laidOut.Height);
+            var room = RectangleF.FromLTRB(-Far, -Far, end.X, end.Y);
+            for (int i = 0; i < inWindow.Count; i++)
+                VisitIn(room, inWindow[i], Matrix3x2.Identity, outside: null);
+        }
 
-        // Where nothing is hidden, layout may know more: it counts margins, too.
-        static float Settled(float laidOut, float laid, float shown) => laid > shown + 0.5f ? shown : Math.Max(laidOut, shown);
+        // The margins of the page itself are on it, too.
+        foreach (var box in Root.Box!.Boxes)
+        {
+            if (box.Display != CssConstants.None && !IsOutOfFlow(box, Root.Box))
+                shown.Y = Math.Max(shown.Y, (float)(box.ActualBottom + box.ActualMarginBottom));
+        }
 
-        // The clips around the last transform, from "outside" on, lie in other coordinates. Together they show "area".
+        // Where nothing is hidden, the page is as wide as it has been laid out.
+        float right = laid.X > shown.X + 0.5f ? shown.X : Math.Max(hasWidth ? Root.Fragment.Bounds.Right : start.X + laidOut.Width, shown.X);
+        return new SizeF(right - start.X, shown.Y - start.Y);
+
         void Visit(Layer layer, Matrix3x2 matrix, Clip? outside, RectangleF area)
         {
             if (layer.IsFixed && layer.Fragment.Style.Position == "fixed")
-            {
-                if (_windowEnd is not null)
-                    return;
+                inWindow.Add(layer);
+            else
+                VisitIn(area, layer, matrix, outside);
+        }
 
-                area = RectangleF.FromLTRB(-Far, -Far, start.X + laidOut.Width, start.Y + laidOut.Height);
-            }
-
+        // The clips around the last transform, from "outside" on, lie in other coordinates. Together they show "area".
+        void VisitIn(RectangleF area, Layer layer, Matrix3x2 matrix, Clip? outside)
+        {
             var shownIn = area;
             for (var clip = layer.Clip; clip is not null && clip != outside; clip = clip.Outer)
                 shownIn = RectangleF.Intersect(shownIn, BoxTransform.PlaceOf(clip.Shape.Rect, matrix));
@@ -60,32 +83,37 @@ internal sealed partial class PaintPlan
                 (matrix, outside, area) = (layer.Transform * matrix, layer.Clip, shownIn);
 
             Count(layer.Fragment.Bounds, matrix, shownIn);
-            AddInside(layer.Fragment, matrix, shownIn);
+            AddInside(layer.Box!, layer.Fragment, matrix, shownIn);
             foreach (var inner in layer.Layers)
                 Visit(inner, matrix, outside, area);
         }
 
-        void AddInside(Fragment fragment, Matrix3x2 matrix, RectangleF shownIn)
+        void AddInside(CssBox box, Fragment fragment, Matrix3x2 matrix, RectangleF shownIn)
         {
             if (ClipOf(fragment) is { } clip)
                 shownIn = RectangleF.Intersect(shownIn, BoxTransform.PlaceOf(clip.Rect, matrix));
 
-            for (int i = 0; i < fragment.Lines?.Count; i++)
+            foreach (var line in box.LineBoxes)
+                Count(PlaceOf(line, box), matrix, shownIn);
+            if (box.ListItemMarkerBox is { } marker)
             {
-                // What is placed elsewhere comes last on a line, and counts there. So this one has nothing else.
-                var line = fragment.Lines[i];
-                if (line.Inlines is not [{ Style.Position: "absolute" or "fixed" }, ..])
-                    Count(new RectangleF(line.X, line.Y, line.Width, line.Height), matrix, shownIn);
+                foreach (var word in marker.Words)
+                    Count(word.Rectangle, matrix, shownIn);
             }
 
-            for (int i = 0; i < fragment.Children.Count; i++)
+            // As ChildrenOf, but without allocating anything for each box on the page.
+            int next = 0;
+            foreach (var child in box.Boxes)
             {
-                var child = fragment.Children[i];
-                if (IsLayer(child) || child.Style.Display == "none")
+                if (!HasFragment(child) || next >= fragment.Children.Count)
                     continue;
 
-                Count(child.Bounds, matrix, shownIn);
-                AddInside(child, matrix, shownIn);
+                var inside = fragment.Children[next++];
+                if (IsLayer(inside) || inside.Style.Display == "none")
+                    continue;
+
+                Count(inside.Bounds, matrix, shownIn);
+                AddInside(child, inside, matrix, shownIn);
             }
         }
 
@@ -103,6 +131,30 @@ internal sealed partial class PaintPlan
                 shown = Vector2.Max(shown, new Vector2(Math.Min(place.Right, most), place.Bottom));
             }
         }
+    }
+
+    /// <summary>
+    /// Where a line is, with the room above and below its text. Its fragment does not say that: when a box is moved, the boxes on its
+    /// lines move as well, but not the line that the fragment goes by.
+    /// </summary>
+    private static RectangleF PlaceOf(CssLineBox line, CssBox block)
+    {
+        RectangleF? place = null;
+        foreach (var box in line.Rectangles.Keys)
+        {
+            // What is placed elsewhere counts there.
+            if (!IsOutOfFlow(box, block) && box.Rectangles.TryGetValue(line, out var part))
+                place = place is { } others ? RectangleF.Union(others, part) : part;
+        }
+
+        // A picture that is a block stands on no line in browsers.
+        if (place is not { } text || line.Baseline + line.BelowBaseline is not { } end || CssWritingMode.IsVertical(block.WritingMode)
+            || CssLayoutEngine.WrappedImageOf(block) is not null)
+        {
+            return place ?? RectangleF.Empty;
+        }
+
+        return RectangleF.FromLTRB(text.Left, text.Top, text.Right, Math.Max(text.Bottom, (float)end));
     }
 
     /// <summary>Whether a transform of its own moves a box.</summary>
