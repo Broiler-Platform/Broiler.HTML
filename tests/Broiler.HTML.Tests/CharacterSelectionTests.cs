@@ -86,6 +86,21 @@ public sealed class CharacterSelectionTests
         Assert.Equal("ab-cdef", Drag(container, At(characters[0], .1f), At(characters[6], 1.5f)));
     }
 
+    /// <summary>Between two words that are further apart, the closest one counts. Until the mouse got to a word, nothing was selected.</summary>
+    [Theory]
+    [InlineData(5, "ab")]
+    [InlineData(35, "ab")]
+    [InlineData(65, "abcd")]
+    [InlineData(95, "abcd")]
+    public void The_Padding_Between_Two_Words_Is_No_Hole(int place, string expected)
+    {
+        using var container = Layout("ab<span style=\"padding: 0 40px\">cd</span>ef", "normal");
+        var characters = Characters(container);
+        float left = place < 40 ? characters[1].Place.Right + place : characters[3].Place.Right + place - 60;
+
+        Assert.Equal(expected, Drag(container, At(characters[0], .1f), new PointF(left, At(characters[0], 0).Y)));
+    }
+
     /// <summary>The highlight shows how many of them are selected.</summary>
     [Theory]
     [InlineData("normal")]

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Drawing;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using Broiler.Layout.Engine;
 using Broiler.Layout.IR;
@@ -77,6 +78,32 @@ internal sealed partial class PaintPlan
 
             return _shifts[mover] = shift;
         }
+    }
+
+    /// <summary>
+    /// How a box is placed on the page from where layout has it: by the transforms of the boxes around it and of itself, and by what
+    /// does not go with the page when that is scrolled.
+    /// </summary>
+    /// <param name="window">What the window shows of the page.</param>
+    public Matrix3x2 PlacementOf(CssBox box, RectangleF window)
+    {
+        var scrolled = new Scrolled(window);
+        var placement = Matrix3x2.Identity;
+        for (CssBox? around = box; around is not null; around = around.ParentBox)
+        {
+            if (!_layers.TryGetValue(around, out var layer))
+                continue;
+
+            // What is in the top layer belongs to the viewport, wherever it stands.
+            bool isInTopLayer = layer.Fragment.TopLayerOrder is not null;
+            var outer = isInTopLayer || around.ParentBox is not { } parent ? null : LayerOf(parent);
+            var shift = scrolled.ShiftOf(layer.Mover) - scrolled.ShiftOf(outer?.Mover);
+            placement *= layer.Transform * Matrix3x2.CreateTranslation(shift.Width, shift.Height);
+            if (isInTopLayer)
+                break;
+        }
+
+        return placement;
     }
 
     /// <summary>What moves a box in a place, and so all that is in it.</summary>

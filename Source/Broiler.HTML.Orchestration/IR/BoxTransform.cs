@@ -21,8 +21,9 @@ internal static class BoxTransform
     /// <summary>The box around a box that is moved, turned or scaled.</summary>
     public static RectangleF PlaceOf(RectangleF box, Matrix3x2 matrix)
     {
-        if (matrix.IsIdentity)
-            return box;
+        // Without a turn, as most are: the size stays as it is, to the last digit.
+        if (matrix is { M11: 1f, M12: 0f, M21: 0f, M22: 1f })
+            return new RectangleF(box.X + matrix.M31, box.Y + matrix.M32, box.Width, box.Height);
 
         Vector2 least = new(float.PositiveInfinity), most = new(float.NegativeInfinity);
         foreach (var corner in (ReadOnlySpan<Vector2>)[new(box.Left, box.Top), new(box.Right, box.Top), new(box.Left, box.Bottom), new(box.Right, box.Bottom)])
