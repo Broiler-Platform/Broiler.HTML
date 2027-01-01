@@ -134,6 +134,20 @@ public sealed class GradientTextTests
         }
     }
 
+    /// <summary>
+    /// The gradient can be one from before the standard, too, as in the lines that most pages have copied. The letters are transparent, and without it there
+    /// was nothing to see.
+    /// </summary>
+    [Fact]
+    public void The_Gradient_Can_Be_An_Old_One()
+    {
+        using var expected = Paint($"<h1 style=\"{Letters}{Rainbow};{Clip}\">Hello</h1>");
+        using var actual = Paint(
+            $"<style>h1{{background:-webkit-linear-gradient(left,red,lime,blue);-webkit-background-clip:text;-webkit-text-fill-color:transparent}}</style><h1 style=\"{Letters}\">Hello</h1>");
+
+        AssertSame(expected, actual);
+    }
+
     /// <summary>A line under, over or through the text shows the background too, unless it has a colour of its own.</summary>
     [Theory]
     [InlineData("<div style=\"width:120px;padding-top:9px;text-decoration:{0}\">Hello</div>", "underline", false)]

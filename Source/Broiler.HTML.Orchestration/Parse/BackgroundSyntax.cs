@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Broiler.CSS;
 using Broiler.Graphics.Color;
+using Broiler.HTML.Core.Utils;
 
 namespace Broiler.HTML.Orchestration.Parse;
 
@@ -286,11 +288,45 @@ internal static partial class BackgroundSyntax
 
             // The names of variables and addresses, which are in functions, depend on the case.
             string word = text[start..end];
-            words.Add(FunctionOf(word) is null ? word.ToLowerInvariant() : word);
+            words.Add(FunctionOf(word) is null ? word.ToLowerInvariant() : InNewNotation(word));
         }
 
         // The data of a picture may have one of its own.
         return words.Exists(static word => HasVariable(word) && !word.StartsWith("url(", StringComparison.OrdinalIgnoreCase)) ? [] : words;
+    }
+
+    /// <summary>
+    /// A linear gradient from before the standard as it is written there, or the function as it is if it is another one or not valid (Compatibility
+    /// Standard, CSS Gradient Functions). The old one names the side that it comes from, and its angles begin at the right and go the other way round.
+    /// </summary>
+    /// <remarks>From a corner it went along the diagonal of its box. That is not known here, and it goes at 45 degrees.</remarks>
+    private static string InNewNotation(string function)
+    {
+        const string NewName = "linear-gradient(", OldName = OldPrefix + NewName;
+        if (!function.StartsWith(OldName, StringComparison.OrdinalIgnoreCase) || !function.EndsWith(')'))
+            return function;
+
+        var arguments = CssSyntax.SplitTopLevel(function[OldName.Length..^1], ',').ToList();
+        var first = WordsOf(arguments.FirstOrDefault(string.Empty));
+        double? angle = string.Join(' ', first) switch
+        {
+            "bottom" => 0,
+            "left bottom" or "bottom left" => 45,
+            "left" => 90,
+            "left top" or "top left" => 135,
+            "top" => 180,
+            "right top" or "top right" => 225,
+            "right" => 270,
+            "right bottom" or "bottom right" => 315,
+            var word => CssAngle.TryParseDegrees(word, out float degrees) ? 90 - degrees : null,
+        };
+
+        if (angle is not null && arguments.Count > 1)
+            arguments[0] = angle.Value.ToString("0.###", CultureInfo.InvariantCulture) + "deg";
+        else if (!first.Exists(IsColor))
+            return function;
+
+        return $"{NewName}{string.Join(",", arguments)})";
     }
 
     private static string? FunctionOf(string word) => word.IndexOf('(') is >= 0 and var length ? word[..length] : null;
