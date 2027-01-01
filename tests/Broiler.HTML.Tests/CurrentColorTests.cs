@@ -64,21 +64,56 @@ public sealed class CurrentColorTests
     [InlineData("border:2px solid #26a")]
     [InlineData("border:RED THIN DOTTED")]
     [InlineData("border-left:calc(1px + .1em) solid rgb(0 0 0 / 50%)")]
-    [InlineData("border-top:0 none currentColor")]
+    [InlineData("border-block:1px solid red")]
+    [InlineData("border-inline-start:1px solid var(--c)")]
+    [InlineData("border-color:revert")]
     [InlineData("outline:auto 5px color-mix(in srgb, red, blue)")]
-    [InlineData("border:inherit")]
-    public void A_Border_With_A_Variable_Or_A_Colour_Keeps_Its_Declaration(string style) => Assert.Equal(style, StandardDeclarations(style));
+    [InlineData("outline:inherit")]
+    public void A_Border_With_A_Variable_Or_A_Colour_Keeps_Its_Declaration(string style) => Assert.Equal(style, DeclarationRewriter.Rewrite(style));
 
+    /// <summary>In one for a border the keyword is written in another way. The style engine would put the colour of the text in its place.</summary>
     [Theory]
-    [InlineData("border:2px solid", "border:2px solid currentcolor")]
-    [InlineData("border-right:Thick Double", "border-right:Thick Double currentcolor")]
+    [InlineData("border:2px solid", "border:2px solid KEYWORD")]
+    [InlineData("border-right:Thick Double", "border-right:Thick Double KEYWORD")]
+    [InlineData("border-top:0 none currentColor", "border-top:0 none KEYWORD")]
+    [InlineData("border-inline:1px solid", "border-inline:1px solid KEYWORD")]
+    [InlineData("border-color:currentColor red", "border-color:KEYWORD red")]
+    [InlineData("border-block-end-color:initial", "border-block-end-color:KEYWORD")]
+    [InlineData("border:unset", "border:medium none KEYWORD")]
     [InlineData("outline:auto", "outline:auto currentcolor")]
-    [InlineData("border-block:1px solid red", "border-top:1px solid red;border-bottom:1px solid red")]
-    [InlineData("border-inline:1px solid", "border-left:1px solid currentcolor;border-right:1px solid currentcolor")]
-    public void One_Without_Gets_The_Keyword(string style, string written) => Assert.Equal(written, StandardDeclarations(style));
+    public void One_Without_Gets_The_Keyword(string style, string written) =>
+        Assert.Equal(written.Replace("KEYWORD", "color-mix(in srgb,currentcolor,currentcolor)"), DeclarationRewriter.Rewrite(style));
 
-    private static string StandardDeclarations(string style) => string.Join(';', DeclarationRewriter.Rewrite(style)!
-        .Split(';').Where(static declaration => !DeclarationRewriter.IsRendererProperty(declaration.Split(':', 2)[0])));
+    /// <summary>
+    /// The sides of a border can be named by the flow of the text, too. In the cascade that is the same property as the side that it comes to, and a note
+    /// with a bar at its side has the colour of that.
+    /// </summary>
+    [Theory]
+    [InlineData("border:2px solid #ccc;border-inline-start:9px solid #36c", "border:2px solid #ccc;border-left:9px solid #36c")]
+    [InlineData("border:3px solid red;border-inline-start-color:#36c", "border:3px solid red;border-left-color:#36c")]
+    [InlineData("border:3px solid red;border-inline-color:#36c gold", "border:3px solid;border-color:red gold red #36c")]
+    [InlineData("border:3px solid red;border-block-color:#36c", "border:3px solid;border-color:#36c red")]
+    [InlineData("--c:#36c;border:3px solid red;border-block-end-color:var(--c)", "border:3px solid;border-color:red red #36c")]
+    // Without a colour it is that of the text, or a light grey where it is shaded.
+    [InlineData("border:3px solid red;border-block-start:6px solid", "border:3px solid red;border-top:6px solid #00aa77")]
+    [InlineData("border:3px solid red;border-inline-end-color:currentColor", "border:3px solid red;border-right-color:#00aa77")]
+    [InlineData("border:3px solid red;border-inline-end-color:initial", "border:3px solid red;border-right-color:#00aa77")]
+    [InlineData("border:3px solid red;border-inline-start:6px inset", "border:3px solid red;border-left:6px inset #eee")]
+    // The last one counts, or the important one, by whichever name.
+    [InlineData("border-inline-start-color:#36c;border:3px solid red", "border:3px solid red")]
+    [InlineData("border-inline-start-color:#36c!important;border:3px solid red", "border:3px solid red;border-left-color:#36c")]
+    [InlineData("border:3px solid red;border-inline-start-color:#36c;border-left-color:gold", "border:3px solid red;border-left-color:gold")]
+    [InlineData("border:3px solid red;border-left-color:gold;border-inline-start-color:#36c", "border:3px solid red;border-left-color:#36c")]
+    // Which side it is depends on the text.
+    [InlineData("direction:rtl;border:3px solid red;border-inline-start-color:#36c", "border:3px solid red;border-right-color:#36c")]
+    [InlineData("writing-mode:vertical-rl;border:3px solid red;border-inline-start-color:#36c", "border:3px solid red;border-top-color:#36c")]
+    [InlineData("writing-mode:vertical-rl;border-block:3px solid #36c gold;border-inline:5px solid red", "border:solid red;border-width:5px 0")]
+    [InlineData("writing-mode:vertical-rl;border-block:3px solid #36c;border-inline:5px solid red", "border:solid;border-width:5px 3px;border-color:red #36c")]
+    public void The_Sides_Of_A_Flow_Have_It_Too(string flow, string sides)
+    {
+        AssertAlike(Page(sides), Page(flow));
+        AssertAlike(Page(sides), Page("", $".a{{{flow}}}"));
+    }
 
     /// <summary>Where it comes from: rules that win or lose, the parent, or the box itself.</summary>
     [Theory]
@@ -91,7 +126,9 @@ public sealed class CurrentColorTests
     [InlineData("@media (min-width:1px){.a{border:3px solid}}", "", Green)]
     // The parent has a border colour, names the keyword, or says nothing. It is the colour of the box then.
     [InlineData("div{border:0 solid #36c}", "border:3px solid;border-color:inherit", "#3366cc")]
+    [InlineData("div{border:0 solid #36c}", "border:3px solid;border-block-color:inherit;border-inline-color:inherit", "#3366cc")]
     [InlineData("div{border:0 solid currentColor}", "border:3px solid red;border-color:inherit", Green)]
+    [InlineData("div{border:0 solid currentColor}", "border:3px solid red;border-block-color:inherit;border-inline-color:inherit", Green)]
     [InlineData("", "border:3px solid red;border-color:inherit", Green)]
     [InlineData("div{border:3px solid;border-width:0}", "border:inherit;border-width:3px", Green)]
     [InlineData("div{border:0 solid #36c}", "border:initial;border-style:solid;border-width:3px", Green)]
@@ -129,6 +166,8 @@ public sealed class CurrentColorTests
     [InlineData("background:currentColor", "", "0 0 20 9 #cc3300")]
     [InlineData("border:9px solid", "color:#00aa77", "0 0 38 18 #00aa77, 9 9 20 0 #fff")]
     [InlineData("border:9px solid;border-color:inherit", "color:#00aa77", "0 0 38 18 #3366cc, 9 9 20 0 #fff")]
+    [InlineData("border:9px solid red;border-block:9px solid;border-inline-color:currentColor", "", "0 0 38 18 #cc3300, 9 9 20 0 #fff")]
+    [InlineData("border:9px solid red;border-block-color:#36c;border-inline-color:inherit", "", "0 0 38 18 #3366cc, 9 9 20 0 #fff")]
     public void Generated_Content_Has_It_From_Its_Element(string style, string more, string boxes)
     {
         string height = style.StartsWith("background", StringComparison.Ordinal) ? "9px" : "0";
@@ -173,6 +212,14 @@ public sealed class CurrentColorTests
     [InlineData("<div style=\"color:#0a7\"><img border=\"3\" width=\"40\" height=\"20\"></div>", "<img style=\"border:3px solid #00aa77\" width=\"40\" height=\"20\">")]
     [InlineData("<table border=\"3\" style=\"color:#0a7\"><tr><td>&nbsp;</table>", "<table border=\"3\"><tr><td>&nbsp;</table>")]
     [InlineData("<fieldset style=\"color:#0a7;border:3px solid;height:20px\"></fieldset>", "<fieldset style=\"border:3px solid #00aa77;height:20px\"></fieldset>")]
+    [InlineData("<input style=\"border:3px solid red;border-color:revert\">", "<input style=\"border:3px solid #767676\">")]
+    // An attribute gives the table its colour, and the cells take it from there.
+    [InlineData(
+        "<table bordercolor=\"#36c\" style=\"color:#0a7\"><tbody style=\"border-color:inherit\"><tr style=\"border-color:inherit\"><td style=\"border:3px solid red;border-color:inherit\">&nbsp;</table>",
+        "<table><tr><td style=\"border:3px solid #36c\">&nbsp;</table>")]
+    [InlineData(
+        "<table bordercolor=\"#36c\"><tbody style=\"border:inherit\"><tr style=\"border:inherit\"><td style=\"border:3px solid red;border-inline-color:inherit\">&nbsp;</table>",
+        "<table><tr><td style=\"border:3px solid;border-color:red #36c\">&nbsp;</table>")]
     public void Elements_With_Borders_Of_Their_Own(string element, string writtenOut) => AssertAlike(writtenOut, element);
 
     /// <summary>Of two cells the one whose border wins has its own colour there, and not that of the other one.</summary>
