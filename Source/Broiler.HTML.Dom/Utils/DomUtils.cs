@@ -346,18 +346,17 @@ internal sealed class DomUtils
     {
         int lastWordIndex = 0;
         bool isField = IsFormField(box);
-        foreach (var boxWord in box.Words)
+        // append the text of selected word (handle partial selected words), unless it is not painted
+        if (box.Visibility == CssConstants.Visible)
         {
-            // append the text of selected word (handle partial selected words), unless it is not painted
-            if (boxWord.Selected && box.Visibility == CssConstants.Visible)
+            foreach (string text in SelectedTexts(box))
             {
-                sb.Append(GetSelectedWord(boxWord, true));
+                sb.Append(text);
                 lastWordIndex = sb.Length;
             }
         }
 
-        // the space between two boxes, which has no word, unlike a no-break space or white space that is kept
-        if (box.Boxes.Count < 1 && box.Words.Count < 1 && box.Text.Length > 0 && box.Text.Span.IsWhiteSpace())
+        if (IsSpaceBetween(box))
             sb.Append(' ');
 
         // deep traversal
@@ -451,7 +450,7 @@ internal sealed class DomUtils
             }
         }
 
-        if (box.HtmlTag != null && selectedBoxes.Count > 0)
+        if ((box.HtmlTag != null || IsSpaceBetween(box)) && selectedBoxes.Count > 0)
             maybeBoxes[box] = true;
 
         return isInSelection;
@@ -553,21 +552,21 @@ internal sealed class DomUtils
                 return;
         }
 
-        if (box.Words.Count > 0)
+        if (selectedBoxes == null)
         {
-            foreach (var word in box.Words)
-            {
-                if (selectedBoxes == null || word.Selected)
-                {
-                    var wordText = GetSelectedWord(word, selectedBoxes != null);
-                    sb.Append(EncodeText(box, wordText));
-                }
-            }
-        }
-        else if (isPage)
-        {
-            // Nothing that is hidden is made into words, and neither is the space between two elements.
+            // The words have the letters that are shown, which are others in small capitals or with text-transform. Nothing that is hidden is made
+            // into words, and neither is the space between two elements.
             sb.Append(EncodeText(box, box.Text.ToString()));
+        }
+        else if (IsSpaceBetween(box))
+        {
+            if (selectedBoxes.ContainsKey(box))
+                sb.Append(' ');
+        }
+        else
+        {
+            foreach (string text in SelectedTexts(box))
+                sb.Append(EncodeText(box, text));
         }
 
         foreach (var childBox in box.Boxes)
@@ -585,10 +584,17 @@ internal sealed class DomUtils
     /// The text of <paramref name="box"/> as it stands in HTML. In a style sheet or a script nothing is escaped, as nothing in there is markup. That is
     /// not so in those of an SVG.
     /// </summary>
-    private static string EncodeText(CssBox box, string text) =>
-        box.ParentBox?.SourceElement is { } element && HtmlSerializer.IsRawTextElement(element.LocalName, element.NamespaceUri)
+    private static string EncodeText(CssBox box, string text)
+    {
+        // The letters of small capitals are in boxes of their own, in that of their text.
+        var around = box.ParentBox;
+        while (around is { SourceElement: null })
+            around = around.ParentBox;
+
+        return around?.SourceElement is { } element && HtmlSerializer.IsRawTextElement(element.LocalName, element.NamespaceUri)
             ? text
             : WebUtility.HtmlEncode(text);
+    }
 
     private static void WriteHtmlTag(StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen)
     {
@@ -647,27 +653,67 @@ internal sealed class DomUtils
         sb.AppendLine("</style>");
     }
 
-    private static string GetSelectedWord(CssRect rect, bool selectedText)
+    /// <summary>Whether <paramref name="box"/> is the space between two others, which has no word, unlike a no-break space or white space that is kept.</summary>
+    private static bool IsSpaceBetween(CssBox box) =>
+        box.Boxes.Count < 1 && box.Words.Count < 1 && box.Text.Length > 0 && box.Text.Span.IsWhiteSpace();
+
+    /// <summary>
+    /// What is selected of each word in <paramref name="box"/>, as the page has it. The words have the letters that are shown, which are others in small
+    /// capitals or with <c>text-transform</c>, and those must not get into a copy (CSS Text 3 §2.1).
+    /// </summary>
+    private static IEnumerable<string> SelectedTexts(CssBox box)
+    {
+        int[]? places = box.TextTransform is null or "" or CssConstants.None ? null : PlacesInText(box);
+        for (int i = 0; i < box.Words.Count; i++)
+        {
+            var word = box.Words[i];
+            if (word.Selected)
+            {
+                string shown = word.Text ?? string.Empty;
+                yield return GetSelectedWord(word, places is null ? shown : box.Text.Slice(places[i], shown.Length).ToString());
+            }
+        }
+    }
+
+    /// <summary>
+    /// Where in the text of <paramref name="box"/> each of its words begins. They are in the order of the text and as long as in there, and what is between
+    /// two of them is white space that does not show. If that does not come to all of the text, nobody knows, and there are none.
+    /// </summary>
+    private static int[]? PlacesInText(CssBox box)
+    {
+        var text = box.Text.Span;
+        var places = new int[box.Words.Count];
+        int end = 0;
+        for (int i = 0; i < places.Length; i++)
+        {
+            string word = box.Words[i].Text ?? string.Empty;
+            while (word.Length > 0 && end < text.Length && char.IsWhiteSpace(text[end]) && text[end] != word[0])
+                end++;
+
+            places[i] = end;
+            end += word.Length;
+            if (end > text.Length)
+                return null;
+        }
+
+        return text[end..].IsWhiteSpace() ? places : null;
+    }
+
+    /// <summary>
+    /// What is selected of <paramref name="rect"/>, whose text in the page is <paramref name="text"/>. That has the space before it, unless the selection
+    /// begins in the word, and the one behind it, unless it ends there.
+    /// </summary>
+    private static string GetSelectedWord(CssRect rect, string text)
     {
         if (rect.Text == null)
             return string.Empty;
 
-        if (selectedText && rect.SelectedStartIndex > -1 && rect.SelectedEndIndexOffset > -1)
-        {
-            return rect.Text[rect.SelectedStartIndex..rect.SelectedEndIndexOffset];
-        }
-        else if (selectedText && rect.SelectedStartIndex > -1)
-        {
-            return string.Concat(rect.Text.AsSpan(rect.SelectedStartIndex), rect.HasSpaceAfter ? " " : "");
-        }
-        else if (selectedText && rect.SelectedEndIndexOffset > -1)
-        {
-            return rect.Text[..rect.SelectedEndIndexOffset];
-        }
-        else
-        {
-            var whitespaceBefore = rect.OwnerBox.Words[0] == rect ? LayoutBoxUtils.IsBoxHasWhitespace(rect.OwnerBox) : rect.HasSpaceBefore;
-            return (whitespaceBefore ? " " : "") + rect.Text + (rect.HasSpaceAfter ? " " : "");
-        }
+        int start = rect.SelectedStartIndex, end = rect.SelectedEndIndexOffset;
+        bool hasSpaceBefore = rect.OwnerBox.Words[0] == rect ? LayoutBoxUtils.IsBoxHasWhitespace(rect.OwnerBox) : rect.HasSpaceBefore;
+
+        return string.Concat(
+            start < 0 && hasSpaceBefore ? " " : "",
+            text.AsSpan(Math.Max(start, 0)..(end < 0 ? text.Length : end)),
+            end < 0 && rect.HasSpaceAfter ? " " : "");
     }
 }
