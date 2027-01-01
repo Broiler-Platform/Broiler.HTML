@@ -23,9 +23,6 @@ internal sealed partial class PaintPlan
     public Mover? WhatMovesAt(PointF onPage, RectangleF window) =>
         _movesBoxes ? Find(onPage, window, isForLink: false)?.In.Mover : null;
 
-    /// <summary>What moves a box. It is null for one that goes with the page.</summary>
-    public Mover? WhatMoves(CssBox box) => _movesBoxes ? LayerOf(box)?.Mover : null;
-
     /// <summary>What shows at a point.</summary>
     /// <param name="isForLink">
     /// Whether a link is looked for. It is found behind other boxes as well, but not behind one that does not go with the
@@ -44,6 +41,20 @@ internal sealed partial class PaintPlan
 
             return found is not null;
         });
+        return found;
+    }
+
+    /// <summary>
+    /// The box that can be seen at a point, of those that are meant. What lies behind a box with a background cannot be seen, and neither
+    /// can what a box cuts off.
+    /// </summary>
+    /// <param name="onPage">The point on the page as it was laid out.</param>
+    /// <param name="window">What the window shows of the page.</param>
+    /// <param name="letsThrough">Which boxes hide nothing, even with a background.</param>
+    public CssBox? BoxAt(PointF onPage, RectangleF window, Predicate<CssBox> isMeant, Predicate<CssBox> letsThrough)
+    {
+        CssBox? found = null;
+        LookAtWhatCanBeSeen(onPage, window, box => HasBackground(box) && !letsThrough(box), (_, box, at) => (found = BoxIn(box, at, isMeant)) is not null);
         return found;
     }
 
@@ -91,6 +102,22 @@ internal sealed partial class PaintPlan
             return isShown && layer.Box is { } own && look(layer, own, at, isBackground: true);
         }
     }
+
+    /// <summary>
+    /// The same, but only for what can be seen. What has faded away cannot, and neither can what lies below a box that hides it.
+    /// </summary>
+    /// <param name="hides">Which boxes do.</param>
+    /// <param name="look">Looks for something in a box and in what is painted with it, and says whether it is there.</param>
+    private void LookAtWhatCanBeSeen(PointF onPage, RectangleF window, Predicate<CssBox> hides, Func<Layer, CssBox, Place, bool> look) =>
+        LookFromTop(onPage, window, (layer, box, at, isBackground) =>
+        {
+            if (layer.IsInvisible)
+                return false;
+            if (isBackground)
+                return layer != Root && ShowsAt(box, at, hides);
+
+            return look(layer, box, at) || (layer.HasLayersBelow && ContentShowsAt(box, at, hides));
+        });
 
     /// <summary>A point as seen from inside the transforms around it, in the coordinates that layout uses there.</summary>
     /// <param name="Shift">How far what is looked at there is from where layout has it.</param>
@@ -156,7 +183,7 @@ internal sealed partial class PaintPlan
     /// <summary>The link at a point of a box that is painted by itself. It may be around the box, wherever that is placed.</summary>
     private CssBox? LinkOf(CssBox box, Place at)
     {
-        if (LinkIn(box, at) is { } link)
+        if (BoxIn(box, at, static box => box.IsClickable) is { } link)
             return link;
 
         var around = box.ParentBox;
@@ -167,12 +194,12 @@ internal sealed partial class PaintPlan
     }
 
     /// <summary>
-    /// The box itself, if it is a link, or one in it that shows at a point. Where several do, the last in tree order lies
+    /// The box itself, if it is meant, or one in it that shows at a point. Where several do, the last in tree order lies
     /// on top.
     /// </summary>
-    private CssBox? LinkIn(CssBox box, Place at)
+    private CssBox? BoxIn(CssBox box, Place at, Predicate<CssBox> isMeant)
     {
-        if (box.IsClickable && ShowsAt(box, at))
+        if (isMeant(box) && ShowsAt(box, at))
             return box;
 
         if (HidesContentAt(box, at))
@@ -180,8 +207,8 @@ internal sealed partial class PaintPlan
 
         for (int i = box.Boxes.Count - 1; i >= 0; i--)
         {
-            if (!_layers.ContainsKey(box.Boxes[i]) && LinkIn(box.Boxes[i], at) is { } link)
-                return link;
+            if (!_layers.ContainsKey(box.Boxes[i]) && BoxIn(box.Boxes[i], at, isMeant) is { } inner)
+                return inner;
         }
 
         return null;
@@ -198,6 +225,8 @@ internal sealed partial class PaintPlan
     /// <summary>The same for what is painted with a box, without that itself.</summary>
     private bool ContentShowsAt(CssBox box, Place at, Predicate<CssBox>? counts = null) =>
         !HidesContentAt(box, at) && box.Boxes.Exists(child => !_layers.ContainsKey(child) && ShowsAt(child, at, counts));
+
+    private static bool HasBackground(CssBox box) => box.ActualBackgroundColor.A > 0 || IsSet(box.BackgroundImage);
 
     private static bool IsForMouse(CssBox box) =>
         box.Visibility == CssConstants.Visible && !box.PointerEvents.Equals(CssConstants.None, StringComparison.OrdinalIgnoreCase);

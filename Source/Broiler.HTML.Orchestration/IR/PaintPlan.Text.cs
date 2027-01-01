@@ -28,16 +28,12 @@ internal sealed partial class PaintPlan
     public TextPoint? WordAt(PointF onPage, RectangleF window)
     {
         TextPoint? found = null, before = null;
-        LookFromTop(onPage, window, (layer, box, at, isBackground) =>
+        LookAtWhatCanBeSeen(onPage, window, HasBackground, (layer, box, at) =>
         {
-            if (layer.IsInvisible)
-                return false;
-            if (isBackground)
-                return layer != Root && ShowsAt(box, at, HasBackground);
             if (WordIn(layer, box, at, isInside: true, ref before) is { } word)
                 found = new TextPoint(word, at.Point);
 
-            return found is not null || (layer.HasLayersBelow && ContentShowsAt(box, at, HasBackground));
+            return found is not null;
         });
 
         found ??= before;
@@ -243,8 +239,6 @@ internal sealed partial class PaintPlan
             _ => place with { Y = place.Y - before, Height = before + place.Height + after },
         };
     }
-
-    private static bool HasBackground(CssBox box) => box.ActualBackgroundColor.A > 0 || IsSet(box.BackgroundImage);
 
     private static bool IsFadedAway(CssBox box) =>
         IsSet(box.Opacity, initial: "1") && double.TryParse(box.Opacity, NumberStyles.Float, CultureInfo.InvariantCulture, out double opacity) && opacity <= 0;
