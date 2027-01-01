@@ -18,6 +18,7 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
     private readonly RAdapter _adapter;
     private readonly ContextMenuHandler _contextMenuHandler;
     private PointF _selectionStartPoint;
+    private SelectionPoint? _dragStart;
     private CssRect? _selectionStart;
     private CssRect? _selectionEnd;
     private int _selectionStartIndex = -1;
@@ -91,6 +92,7 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
         {
             word.Selection = this;
             _selectionStartPoint = loc;
+            _dragStart = new SelectionPoint(SelectionEdge.Of(word));
             _selectionStart = _selectionEnd = word;
             _htmlContainer.InvalidateSelectionPaint();
             control.Invalidate();
@@ -197,7 +199,7 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
             else if (_htmlContainer.IsSelectionEnabled)
             {
                 var word = DomUtils.GetCssBoxWord(_root, loc);
-                _cursorChanged = word != null && !word.IsImage && !(word.Selected && (word.SelectedStartIndex < 0 || word.SelectedStartOffset <= word.OffsetOf(loc)) && (word.SelectedEndOffset < 0 || word.SelectedEndOffset >= word.OffsetOf(loc)));
+                _cursorChanged = word != null && !word.IsImage && !(word.Selected && (word.SelectedStartOffset < 0 || word.SelectedStartOffset <= word.OffsetOf(loc)) && (word.SelectedEndOffset < 0 || word.SelectedEndOffset >= word.OffsetOf(loc)));
 
                 if (_cursorChanged)
                     parent.SetCursorIBeam();
@@ -236,14 +238,26 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
     public string? GetSelectedHtml() => _htmlContainer.IsSelectionEnabled ? DomUtils.GenerateHtml(_root, HtmlGenerationStyle.Inline, true) : null;
     public int GetSelectingStartIndex(CssRect word) => word == (_backwardSelection ? _selectionEnd : _selectionStart) ? (_backwardSelection ? _selectionEndIndex : _selectionStartIndex) : -1;
     public int GetSelectedEndIndexOffset(CssRect word) => word == (_backwardSelection ? _selectionStart : _selectionEnd) ? (_backwardSelection ? _selectionStartIndex : _selectionEndIndex) : -1;
-    public double GetSelectedStartOffset(CssRect word) => word == (_backwardSelection ? _selectionEnd : _selectionStart) ? (_backwardSelection ? _selectionEndOffset : _selectionStartOffset) : -1;
-    public double GetSelectedEndOffset(CssRect word) => word == (_backwardSelection ? _selectionStart : _selectionEnd) ? (_backwardSelection ? _selectionStartOffset : _selectionEndOffset) : -1;
+
+    // These two are from the left of the word, where the text of some words ends.
+    public double GetSelectedStartOffset(CssRect word) => GetSelectedOffset(word, isStart: true);
+    public double GetSelectedEndOffset(CssRect word) => GetSelectedOffset(word, isStart: false);
+
+    private double GetSelectedOffset(CssRect word, bool isStart)
+    {
+        if (word != _selectionStart && word != _selectionEnd)
+            return -1;
+
+        return (isStart != TextRun.StartsAtRight(word)) != _backwardSelection
+            ? (word == _selectionStart ? _selectionStartOffset : -1)
+            : (word == _selectionEnd ? _selectionEndOffset : -1);
+    }
 
     void Core.ISelectionHandler.ClearSelectionOutside(object parent, PointF location)
     {
         var word = DomUtils.GetCssBoxWord(_root, location);
         if (word is { Selected: true }
-            && (word.SelectedStartIndex < 0 || word.SelectedStartOffset <= word.OffsetOf(location))
+            && (word.SelectedStartOffset < 0 || word.SelectedStartOffset <= word.OffsetOf(location))
             && (word.SelectedEndOffset < 0 || word.SelectedEndOffset >= word.OffsetOf(location)))
             return;
 
@@ -263,6 +277,7 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
         _selectionEndIndex = -1;
 
         _selectionStartPoint = PointF.Empty;
+        _dragStart = null;
         _selectionStart = null;
         _selectionEnd = null;
         _htmlContainer.InvalidateSelectionPaint();
@@ -290,20 +305,7 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
         var word = DomUtils.GetCssBoxWord(lineBox, loc);
 
         if (word == null && lineBox.Words.Count > 0)
-        {
-            if (loc.Y > lineBox.LineBottom)
-            {
-                word = lineBox.Words[lineBox.Words.Count - 1];
-            }
-            else if (loc.X < lineBox.Words[0].Left)
-            {
-                word = lineBox.Words[0];
-            }
-            else if (loc.X >= lineBox.Words[lineBox.Words.Count - 1].Right)
-            {
-                word = lineBox.Words[lineBox.Words.Count - 1];
-            }
-        }
+            word = IsBelow(lineBox, loc) ? lineBox.Words[lineBox.Words.Count - 1] : DomUtils.GetWordBeside(lineBox, loc);
 
         return word;
     }
@@ -314,21 +316,18 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
         if (word == null)
             return;
 
-        if (_selectionStart == null)
+        if (_dragStart is not { } start)
         {
             _selectionStartPoint = _mouseDownPoint;
-            _selectionStart = GetSelectionWord(_root, _selectionStartPoint);
-            if (_selectionStart == null)
+            if (GetSelectionWord(_root, _selectionStartPoint) is not { } firstWord)
                 return;
 
-            if (allowPartialSelect)
-                CalculateWordCharIndexAndOffset(control, _selectionStart, _selectionStartPoint, true);
+            _dragStart = start = PointIn(firstWord, _selectionStartPoint);
         }
 
-        _selectionEnd = word;
-
-        if (allowPartialSelect)
-            CalculateWordCharIndexAndOffset(control, word, loc, false);
+        SelectionPoint end = PointIn(word, loc);
+        (_selectionStart, _selectionStartIndex, _selectionStartOffset) = start.EdgeTowards(end);
+        (_selectionEnd, _selectionEndIndex, _selectionEndOffset) = end.EdgeTowards(start);
 
         ClearSelection(_root);
         
@@ -346,6 +345,9 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
         _cursorChanged = true;
         control.SetCursorIBeam();
         control.Invalidate();
+
+        SelectionPoint PointIn(CssRect word, PointF loc) =>
+            allowPartialSelect ? GetSelectionPoint(control, word, loc) : new SelectionPoint(SelectionEdge.Of(word));
     }
 
     private static void ClearSelection(CssBox box)
@@ -432,38 +434,35 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
         return false;
     }
 
-    private void CalculateWordCharIndexAndOffset(RControl control, CssRect word, PointF loc, bool selectionStart)
+    private static SelectionPoint GetSelectionPoint(RControl control, CssRect word, PointF loc)
     {
-        CalculateWordCharIndexAndOffset(control, word, loc, out int selectionIndex, out double selectionOffset);
+        // Below its line, a point stands for the end of the text, whatever is seen there.
+        if (word.Vertical is null && loc.Y >= word.Bottom && word.Line is { } line && IsBelow(line, loc))
+            return new SelectionPoint(SelectionEdge.At(word, isEnd: true));
 
-        if (selectionStart)
-        {
-            _selectionStartIndex = selectionIndex;
-            _selectionStartOffset = selectionOffset;
-        }
-        else
-        {
-            _selectionEndIndex = selectionIndex;
-            _selectionEndOffset = selectionOffset;
-        }
+        bool startsAtRight = TextRun.StartsAtRight(word);
+        double offset = startsAtRight ? word.Extent - word.OffsetOf(loc) : word.OffsetOf(loc);
+        CalculateWordCharIndexAndOffset(control, word, offset, out int index, out double edge);
+        return SelectionPoint.At(new SelectionEdge(word, index, startsAtRight && index >= 0 ? word.Extent - edge : edge));
     }
 
+    private static bool IsBelow(CssLineBox line, PointF loc) => loc.Y > line.LineBottom;
+
     /// <summary>
-    /// The edge of a character in <paramref name="word"/> that is closest to <paramref name="loc"/>. Both ends of a selection
-    /// are at such an edge, as in browsers.
+    /// The edge of a character in <paramref name="word"/> that is closest to <paramref name="offset"/>. Both ends of a
+    /// selection are at such an edge, as in browsers. Both distances are from the side where the text starts.
     /// </summary>
-    private static void CalculateWordCharIndexAndOffset(RControl control, CssRect word, PointF loc, out int selectionIndex, out double selectionOffset)
+    private static void CalculateWordCharIndexAndOffset(RControl control, CssRect word, double offset, out int selectionIndex, out double selectionOffset)
     {
         selectionIndex = 0;
         selectionOffset = 0f;
 
-        var offset = word.OffsetOf(loc);
         if (word.Text == null)
         {
             selectionIndex = -1;
             selectionOffset = -1;
         }
-        else if (offset >= word.Extent || (word.Vertical is null && loc.Y >= word.Bottom))
+        else if (offset >= word.Extent)
         {
             selectionIndex = word.Text.Length;
             selectionOffset = word.Extent;
