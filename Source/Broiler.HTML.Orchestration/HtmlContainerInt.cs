@@ -305,6 +305,17 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
     public string? GetSelectedText() => _selectionHandler?.GetSelectedText();
 
+    /// <summary>The HTML that the selected part of the page is copied as.</summary>
+    internal string? GetSelectedHtml() => _selectionHandler?.GetSelectedHtml();
+
+    /// <summary>The styles for a copy of the page that <paramref name="root"/> is the box of.</summary>
+    internal CopiedStyles StylesOfCopy(CssBox root)
+    {
+        // Another document can have been laid out on this thread since, in a mode of its own.
+        EstablishDocumentMode();
+        return new CopiedStyles(root, this);
+    }
+
     public bool HasSelectableTextAt(PointF location) =>
         IsSelectionEnabled && IsMouseInContainer(location) &&
         DomUtils.GetCssBoxWord(Root, InLayout(location)) is { IsImage: false, Text.Length: > 0 };

@@ -4,6 +4,7 @@ using System.Linq;
 using Broiler.CSS;
 using Broiler.HTML.Core;
 using Broiler.HTML.Core.Entities;
+using Broiler.HTML.Dom.Utils;
 using Broiler.Layout.Engine;
 
 namespace Broiler.HTML.Orchestration.Parse;
@@ -449,7 +450,7 @@ internal sealed class InlineBreaker
     /// <param name="isNamed">Whether the copy is found as the element.</param>
     private CssBox CopyOf(CssBox inline, CssBox parent, bool isWhole, bool isNamed)
     {
-        var copy = CssBoxHelper.CreateBox(parent, _baseUrl, isNamed ? inline.HtmlTag : null);
+        var copy = isNamed && inline.HtmlTag is { } tag ? new BrokenInlineBox(parent, tag, _baseUrl, inline.SourceElement) : CssBoxHelper.CreateBox(parent, _baseUrl);
         copy.InheritStyle(inline, isWhole);
         (copy.Opacity, copy.Filter, copy.MixBlendMode, copy.WillChange) = (inline.Opacity, inline.Filter, inline.MixBlendMode, inline.WillChange);
         (copy.Position, copy.ZIndex) = (inline.Position, inline.ZIndex);

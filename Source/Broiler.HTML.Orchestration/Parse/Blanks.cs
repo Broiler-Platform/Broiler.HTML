@@ -51,7 +51,7 @@ internal sealed class Blanks
                     continue;
 
                 // The blank behind the triangle of a summary is as little in the page as the triangle.
-                var blank = child is GeneratedBox ? GeneratedBox.Create(parent, child.BaseUrl) : CssBoxHelper.CreateBox(parent, child.BaseUrl);
+                var blank = child is GeneratedBox made ? GeneratedBox.Create(parent, child.BaseUrl, isMarker: made.IsMarker) : CssBoxHelper.CreateBox(parent, child.BaseUrl);
                 blank.Text = " ".AsMemory();
             }
         }

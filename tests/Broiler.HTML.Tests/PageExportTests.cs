@@ -30,6 +30,8 @@ public sealed class PageExportTests
     [InlineData("<svg><title>t</title><text>s</text></svg>")]
     [InlineData("<svg><style>a &gt; b { fill: red } &lt;img src=x onerror=f()&gt;</style></svg>")]
     [InlineData("<b>a</b> <i>b</i> <u>c</u>&nbsp;<s>d</s>")]
+    [InlineData("<p style=\"font-variant:small-caps\">One <b>Two</b></p><p style=\"font-variant:all-small-caps\">Three</p><xmp style=\"font-variant:small-caps\">a &amp; b</xmp>")]
+    [InlineData("<p style=\"text-transform:uppercase\">one stra&szlig;e</p><p style=\"text-transform:capitalize\">two</p><p>a  b</p>")]
     [InlineData("<style>p::before { content: 'X' } p::after { content: url(" + Dot + ") 'Y' }</style><p>a</p><p hidden=\"\">b</p>")]
     [InlineData("<style>i::before { content: counter(c) open-quote; position: absolute }</style><p>a<i>b</i></p>")]
     [InlineData("<p><input value=\"shown\">a<input type=\"password\" value=\"secret\">b<input type=\"date\" value=\"2026-12-29\">c<input type=\"submit\" value=\"Go\"></p>")]
@@ -42,6 +44,8 @@ public sealed class PageExportTests
     [InlineData("<style>summary { list-style-position: outside }</style><details><summary>one</summary>two</details>")]
     [InlineData("<p>&amp;lt;b&amp;gt; &amp;copy;</p><pre>if (a &amp;lt; b)</pre><textarea>&amp;lt;</textarea><button>&amp;lt;</button><input value=\"&amp;lt;\">")]
     [InlineData("<p style=\"word-break:break-all\">a &amp;lt; b</p><p style=\"white-space:pre-wrap\">a  &amp;lt; b</p><xmp>&lt;</xmp>")]
+    [InlineData("<ol style=\"list-style-position:inside\"><li>one</li><li><p>two</p></li><li>three<p>four</p></li></ol><ul style=\"list-style:'&lt; ' inside\"><li>five</li><li></li></ul>")]
+    [InlineData("<style>summary { list-style-type: disc }</style><details><summary>one<ul><li>two</li></ul></summary>three</details>")]
     public void It_Is_The_Page(string page)
     {
         using var container = TiledPaint.Lay(page, 400, 300);
@@ -56,11 +60,12 @@ public sealed class PageExportTests
         using var container = TiledPaint.Lay(
             "<style>div > p { font: 20px Arial } p::before { content: 'before ' } .no { display: none }</style>" +
             "<div><p><b>one</b> <i>two</i></p><p class=\"no\">three</p><input value=\"four\"><input class=\"no\" value=\"five\"></div>" +
-            "<details open><summary>six</summary>seven</details><details><summary><button>eight</button></summary>nine</details>", 400, 300);
+            "<details open><summary>six</summary>seven</details><details><summary><button>eight</button></summary>nine</details>" +
+            "<ol style=\"list-style-position:inside\"><li>&amp;lt;ten&amp;gt;</li></ol>", 400, 300);
         using var copy = TiledPaint.Lay(container.GetHtml(), 400, 300);
 
         var words = Words(container);
-        Assert.Equal(["before", "one", "two", "four", "\u25BC", "six", "seven", "\u25BA", "eight"], words.Select(static word => word.Text.Trim()).Where(static word => word.Length > 0));
+        Assert.Equal(["before", "one", "two", "four", "\u25BC", "six", "seven", "\u25BA", "eight", "1.", "&lt;ten&gt;"], words.Select(static word => word.Text.Trim()).Where(static word => word.Length > 0));
         Assert.Equal(words, Words(copy));
     }
 
@@ -69,6 +74,7 @@ public sealed class PageExportTests
     [InlineData("summary { list-style: none }")]
     [InlineData("summary { display: flex }")]
     [InlineData("summary { list-style-type: '+ ' }")]
+    [InlineData("summary { list-style-type: disc }")]
     public void A_Summary_Has_The_Same_Marker(string style)
     {
         using var container = TiledPaint.Lay($"<style>{style}</style><details><summary>one</summary>two</details><details open><summary>three</summary>four</details>", 400, 300);
@@ -78,6 +84,25 @@ public sealed class PageExportTests
             using var copy = TiledPaint.Lay(container.GetHtml(kind), 400, 300);
             Assert.Equal(Words(container), Words(copy));
         }
+    }
+
+    /// <summary>
+    /// The text in it is that of the page, and not as it is shown. It had the capitals that small letters are shown as, and so they were large ones in
+    /// a page that was made of it.
+    /// </summary>
+    [Theory]
+    [InlineData("font-variant: small-caps")]
+    [InlineData("font-variant: all-small-caps")]
+    [InlineData("font-variant: small-caps; text-transform: capitalize")]
+    [InlineData("text-transform: uppercase")]
+    [InlineData("text-transform: lowercase")]
+    [InlineData("text-transform: full-width")]
+    public void Letters_Are_Shown_As_In_The_Page(string style)
+    {
+        using var container = TiledPaint.Lay($"<p style=\"{style}\">One <b>two</b> straße</p>", 400, 300);
+        using var copy = TiledPaint.Lay(container.GetHtml(), 400, 300);
+
+        Assert.Equal(Words(container), Words(copy));
     }
 
     private static List<(string Text, RectangleF Bounds)> Words(HtmlContainer container) =>

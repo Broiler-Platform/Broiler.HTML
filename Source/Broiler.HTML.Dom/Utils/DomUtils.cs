@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Drawing;
@@ -14,6 +15,13 @@ using Broiler.HTML.Core.Utils;
 
 
 namespace Broiler.HTML.Dom.Utils;
+
+/// <summary>
+/// The declarations that go into a copy of a page with <paramref name="box"/>, which is an element or a text. Null for a text that needs none, and for an
+/// element that has those in its <c>style</c> attribute.
+/// </summary>
+/// <param name="isOutermost">Whether what is around it is not copied.</param>
+internal delegate IReadOnlyCollection<KeyValuePair<string, string>>? CopiedStyle(CssBox box, bool isOutermost);
 
 internal sealed class DomUtils
 {
@@ -321,24 +329,21 @@ internal sealed class DomUtils
         return sb.ToString(0, lastWordIndex).Trim();
     }
 
-    public static string GenerateHtml(CssBox? root, HtmlGenerationStyle styleGen = HtmlGenerationStyle.Inline, bool onlySelected = false)
+    public static string GenerateHtml(CssBox? root, HtmlGenerationStyle styleGen = HtmlGenerationStyle.Inline)
     {
         var sb = new StringBuilder();
-
         if (root != null)
-        {
-            Dictionary<CssBox, bool>? selectedBoxes = null;
-            CssBox? selectionRoot = null;
+            WriteHtml(sb, root, styleGen, selectedBoxes: null, selectionRoot: null, styleOf: null);
 
-            if (onlySelected)
-            {
-                selectedBoxes = CollectSelectedBoxes(root);
-                selectionRoot = GetSelectionRoot(root, selectedBoxes);
-            }
+        return sb.ToString();
+    }
 
-            WriteHtml(sb, root, styleGen, selectedBoxes, selectionRoot);
-        }
-
+    /// <summary>The HTML that the selected part of a page is copied as.</summary>
+    public static string GenerateSelectedHtml(CssBox root, CopiedStyle styleOf)
+    {
+        var sb = new StringBuilder();
+        var selectedBoxes = CollectSelectedBoxes(root);
+        WriteHtml(sb, root, HtmlGenerationStyle.Inline, selectedBoxes, GetSelectionRoot(root, selectedBoxes), styleOf);
         return sb.ToString();
     }
 
@@ -346,18 +351,17 @@ internal sealed class DomUtils
     {
         int lastWordIndex = 0;
         bool isField = IsFormField(box);
-        foreach (var boxWord in box.Words)
+        // append the text of selected word (handle partial selected words), unless it is not painted
+        if (box.Visibility == CssConstants.Visible)
         {
-            // append the text of selected word (handle partial selected words), unless it is not painted
-            if (boxWord.Selected && box.Visibility == CssConstants.Visible)
+            foreach (string text in SelectedTexts(box))
             {
-                sb.Append(GetSelectedWord(boxWord, true));
+                sb.Append(text);
                 lastWordIndex = sb.Length;
             }
         }
 
-        // the space between two boxes, which has no word, unlike a no-break space or white space that is kept
-        if (box.Boxes.Count < 1 && box.Words.Count < 1 && box.Text.Length > 0 && box.Text.Span.IsWhiteSpace())
+        if (IsSpaceBetween(box))
             sb.Append(' ');
 
         // deep traversal
@@ -451,7 +455,7 @@ internal sealed class DomUtils
             }
         }
 
-        if (box.HtmlTag != null && selectedBoxes.Count > 0)
+        if ((box.HtmlTag != null || IsSpaceBetween(box)) && selectedBoxes.Count > 0)
             maybeBoxes[box] = true;
 
         return isInSelection;
@@ -491,19 +495,83 @@ internal sealed class DomUtils
                 selectionRoot = selectionRootRun;
         }
 
-        // if the selection root doesn't contained any named boxes in it then we must go one level up, otherwise we will miss the selection root box formatting
-        if (ContainsNamedBox(selectionRoot))
-            return selectionRoot;
+        // As in browsers, an item of a list is copied if all of it is selected, and otherwise only what is in it. An element whose marker is selected is
+        // copied, too, as it is the one that makes it.
+        var marked = selectedBoxes.Keys.Where(IsMarker).Select(ElementAround).ToHashSet();
+        var item = selectionRoot;
+        while (item is { ParentBox: not null } && item.Display != CssConstants.ListItem)
+            item = item.ParentBox;
 
-        // The tree root has no parent to go up to; it then stays the selection root.
-        selectionRootRun = selectionRoot.ParentBox;
-        while (selectionRootRun is { ParentBox: not null, HtmlTag: null })
-            selectionRootRun = selectionRootRun.ParentBox;
+        bool isInList = item.Display == CssConstants.ListItem && IsList(ElementAround(item));
+        if (marked.Contains(item) || (isInList && IsAllSelected(item)))
+        {
+            selectionRoot = ElementAround(item);
+        }
+        else if (!(isInList && selectionRoot == item) && !ContainsNamedBox(selectionRoot))
+        {
+            // if the selection root doesn't contained any named boxes in it then we must go one level up, otherwise we will miss the selection root box formatting
+            selectionRoot = ElementAround(selectionRoot);
+        }
 
-        if (selectionRootRun?.HtmlTag != null)
-            selectionRoot = selectionRootRun;
+        // An item has its marker only in a list, and a summary only in its details.
+        if (IsList(selectionRoot) || (selectionRoot.HtmlTag?.Name == "details" && selectionRoot.Boxes.Exists(marked.Contains)))
+            selectionRoot = ElementAround(selectionRoot);
+
+        // As in browsers, a link is copied with any part of it, and a table with its rows and cells, which are none without it. It is the same with a button
+        // and a list of options.
+        bool isInTable = true;
+        for (var box = selectionRoot; box != null; box = box.ParentBox)
+        {
+            string? name = box.HtmlTag?.Name;
+            isInTable &= name is null or "tr" or "tbody" or "thead" or "tfoot" or "table";
+            if (box.IsClickable || name == "select" || (isInTable && name == "table"))
+                selectionRoot = ElementAround(box);
+        }
 
         return selectionRoot;
+
+        // The tree root has no parent to go up to; it then stays the selection root.
+        static CssBox ElementAround(CssBox box)
+        {
+            var around = box.ParentBox;
+            while (around is { ParentBox: not null, HtmlTag: null })
+                around = around.ParentBox;
+
+            return around?.HtmlTag != null ? around : box;
+        }
+    }
+
+    private static bool IsList(CssBox box) => box.HtmlTag?.Name is "ol" or "ul" or "menu" or "dir" or "dl";
+
+    /// <summary>
+    /// Whether <paramref name="box"/> is the marker of a list item or of a <c>summary</c>. That is no text of the page, and the element makes it again
+    /// wherever it is pasted.
+    /// </summary>
+    private static bool IsMarker(CssBox box) => box.MarkerOf is not null || box is GeneratedBox { IsMarker: true };
+
+    /// <summary>Whether all that the page has in <paramref name="box"/> is selected.</summary>
+    private static bool IsAllSelected(CssBox box) => box is GeneratedBox || box.MarkerOf is not null
+        || (box.Words.TrueForAll(IsAllSelected) && box.Boxes.TrueForAll(IsAllSelected));
+
+    private static bool IsAllSelected(CssRect word) =>
+        word.Selected && word.SelectedStartIndex < 1 && (word.SelectedEndIndexOffset < 0 || word.SelectedEndIndexOffset == word.Text?.Length);
+
+    /// <summary>
+    /// What the numbers of the copied part of <paramref name="list"/> begin with, if they would not be those of the page by themselves. Firefox tells that
+    /// as well, and Chromium begins with 1 again.
+    /// </summary>
+    private static int? StartOf(CssBox list, Dictionary<CssBox, bool> selectedBoxes)
+    {
+        var items = list.Boxes.FindAll(static box => box.Display == CssConstants.ListItem);
+        var copied = items.FindAll(selectedBoxes.ContainsKey);
+        if (copied.Count == 0)
+            return null;
+
+        int number = list.ListStart ?? (list.ListReversed ? items.Count : 1);
+        foreach (var item in items.TakeWhile(item => item != copied[0]))
+            number = (item.ListValue ?? number) + (list.ListReversed ? -1 : 1);
+
+        return number == (list.ListStart ?? (list.ListReversed ? copied.Count : 1)) || copied[0].ListValue is not null ? null : number;
     }
 
     private static bool ContainsNamedBox(CssBox box)
@@ -522,21 +590,35 @@ internal sealed class DomUtils
     /// </summary>
     private static bool IsFormField(CssBox box) => box.HtmlTag?.Name.ToLowerInvariant() is "input" or "select" or "textarea";
 
-    private static void WriteHtml(StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen, Dictionary<CssBox, bool>? selectedBoxes, CssBox? selectionRoot)
+    private static void WriteHtml(
+        StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen, Dictionary<CssBox, bool>? selectedBoxes, CssBox? selectionRoot, CopiedStyle? styleOf,
+        bool isOutermost = false)
     {
         if (box is PlaceholderBox or SvgCopiesBox || (box.HtmlTag != null && selectedBoxes != null && !selectedBoxes.ContainsKey(box)))
             return;
 
         bool isPage = selectedBoxes == null;
-        if (isPage && box is GeneratedBox)
+        if (IsMarker(box) || (isPage && box is GeneratedBox))
             return;
+
+        // A text has the style of its element. If that is not copied, the text needs an element of its own for it.
+        if (box.HtmlTag == null && styleOf != null && !ContainsNamedBox(box))
+        {
+            string style = StyleAttribute(styleOf(box, isOutermost));
+            int start = sb.Length;
+            WriteHtml(sb, box, styleGen, selectedBoxes, selectionRoot, styleOf: null);
+            if (style.Length > 0 && sb.Length > start)
+                sb.Insert(start, $"<span{style}>").Append("</span>");
+            return;
+        }
 
         if (box.HtmlTag != null)
         {
             if (box.HtmlTag.Name != "link" || !box.HtmlTag.Attributes.TryGetValue("href", out string? value) ||
                 (!value.StartsWith("property", StringComparison.Ordinal) && !value.StartsWith("method", StringComparison.Ordinal)))
             {
-                WriteHtmlTag(sb, box, styleGen);
+                int? start = selectedBoxes != null && box.HtmlTag.Name == "ol" ? StartOf(box, selectedBoxes) : null;
+                WriteHtmlTag(sb, box, styleGen, styleOf?.Invoke(box, isOutermost), start);
                 if (box == selectionRoot)
                     sb.Append("<!--StartFragment-->");
             }
@@ -553,25 +635,25 @@ internal sealed class DomUtils
                 return;
         }
 
-        if (box.Words.Count > 0)
+        if (selectedBoxes == null)
         {
-            foreach (var word in box.Words)
-            {
-                if (selectedBoxes == null || word.Selected)
-                {
-                    var wordText = GetSelectedWord(word, selectedBoxes != null);
-                    sb.Append(EncodeText(box, wordText));
-                }
-            }
-        }
-        else if (isPage)
-        {
-            // Nothing that is hidden is made into words, and neither is the space between two elements.
+            // The words have the letters that are shown, which are others in small capitals or with text-transform. Nothing that is hidden is made
+            // into words, and neither is the space between two elements.
             sb.Append(EncodeText(box, box.Text.ToString()));
+        }
+        else if (IsSpaceBetween(box))
+        {
+            if (selectedBoxes.ContainsKey(box))
+                sb.Append(' ');
+        }
+        else
+        {
+            foreach (string text in SelectedTexts(box))
+                sb.Append(EncodeText(box, text));
         }
 
         foreach (var childBox in box.Boxes)
-            WriteHtml(sb, childBox, styleGen, selectedBoxes, selectionRoot);
+            WriteHtml(sb, childBox, styleGen, selectedBoxes, selectionRoot, styleOf, isOutermost: box == selectionRoot || (isOutermost && box.HtmlTag == null));
 
         if (box.HtmlTag != null && !box.HtmlTag.IsSingle)
         {
@@ -585,27 +667,38 @@ internal sealed class DomUtils
     /// The text of <paramref name="box"/> as it stands in HTML. In a style sheet or a script nothing is escaped, as nothing in there is markup. That is
     /// not so in those of an SVG.
     /// </summary>
-    private static string EncodeText(CssBox box, string text) =>
-        box.ParentBox?.SourceElement is { } element && HtmlSerializer.IsRawTextElement(element.LocalName, element.NamespaceUri)
+    private static string EncodeText(CssBox box, string text)
+    {
+        // The letters of small capitals are in boxes of their own, in that of their text.
+        var around = box.ParentBox;
+        while (around is { SourceElement: null })
+            around = around.ParentBox;
+
+        return around?.SourceElement is { } element && HtmlSerializer.IsRawTextElement(element.LocalName, element.NamespaceUri)
             ? text
             : WebUtility.HtmlEncode(text);
+    }
 
-    private static void WriteHtmlTag(StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen)
+    /// <param name="copiedStyle">What it has in a copy of the page instead of its <c>style</c> attribute.</param>
+    /// <param name="start">What a numbered list has there instead of its <c>start</c> attribute.</param>
+    private static void WriteHtmlTag(StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen, IReadOnlyCollection<KeyValuePair<string, string>>? copiedStyle, int? start)
     {
         if (box.HtmlTag == null)
             throw new InvalidOperationException("Only a box with an HTML tag is written as a tag.");
 
         sb.Append($"<{box.HtmlTag.Name}");
 
-        // Preserve authored inline declarations. Stylesheet rules remain represented by
-        // their class/id attributes; the renderer no longer maintains a second selector
-        // index solely for HTML serialization.
+        // Preserve authored inline declarations. In the HTML of a page, stylesheet rules
+        // remain represented by their class/id attributes.
         var tagStyles = new Dictionary<string, string>();
 
         // The tags in an SVG have got the colours that they are painted in. The page may say something else.
         var attributes = box.SourceElement is { } element && element.NamespaceUri == DomNamespaces.Svg
             ? element.Attributes.Values.ToDictionary(static attribute => attribute.QualifiedName, static attribute => attribute.Value)
             : box.HtmlTag.Attributes;
+        if (start is { } number)
+            attributes = new Dictionary<string, string>(attributes) { ["start"] = number.ToString(CultureInfo.InvariantCulture) };
+
         if (attributes.Count > 0)
         {
             sb.Append(' ');
@@ -628,17 +721,16 @@ internal sealed class DomUtils
         }
 
         // if inline style insert the style tag with all collected style properties
-        if (styleGen == HtmlGenerationStyle.Inline && tagStyles.Count > 0)
-        {
-            sb.Append(" style=\"");
-            foreach (var style in tagStyles)
-                sb.Append($"{style.Key}: {WebUtility.HtmlEncode(style.Value)}; ");
-            sb.Remove(sb.Length - 1, 1);
-            sb.Append('"');
-        }
+        if (styleGen == HtmlGenerationStyle.Inline)
+            sb.Append(StyleAttribute(copiedStyle ?? tagStyles));
 
         sb.Append(box.HtmlTag.IsSingle ? "/>" : ">");
     }
+
+    private static string StyleAttribute(IReadOnlyCollection<KeyValuePair<string, string>>? style) =>
+        style is { Count: > 0 }
+            ? $" style=\"{string.Join(' ', style.Select(static declaration => $"{declaration.Key}: {WebUtility.HtmlEncode(declaration.Value)};"))}\""
+            : string.Empty;
 
     private static void WriteStylesheet(StringBuilder sb, HtmlStyleSet styleSet)
     {
@@ -647,27 +739,74 @@ internal sealed class DomUtils
         sb.AppendLine("</style>");
     }
 
-    private static string GetSelectedWord(CssRect rect, bool selectedText)
+    /// <summary>Whether <paramref name="box"/> is the space between two others, which has no word, unlike a no-break space or white space that is kept.</summary>
+    private static bool IsSpaceBetween(CssBox box) =>
+        box.Boxes.Count < 1 && box.Words.Count < 1 && box.Text.Length > 0 && box.Text.Span.IsWhiteSpace();
+
+    /// <summary>
+    /// What is selected of each word in <paramref name="box"/>, as the page has it. The words have the letters that are shown, which are others in small
+    /// capitals or with <c>text-transform</c>, and those must not get into a copy (CSS Text 3 §2.1).
+    /// </summary>
+    private static IEnumerable<string> SelectedTexts(CssBox box)
+    {
+        int[]? places = box.TextTransform is null or "" or CssConstants.None ? null : PlacesInText(box);
+        for (int i = 0; i < box.Words.Count; i++)
+        {
+            var word = box.Words[i];
+            if (word.Selected)
+            {
+                string shown = word.Text ?? string.Empty;
+                yield return GetSelectedWord(word, places is null ? shown : box.Text.Slice(places[i], shown.Length).ToString());
+            }
+        }
+    }
+
+    /// <summary>
+    /// Where in the text of <paramref name="box"/> each of its words begins. They are in the order of the text and as long as in there, and what is between
+    /// two of them is white space that does not show. If that does not come to all of the text, nobody knows, and there are none.
+    /// </summary>
+    private static int[]? PlacesInText(CssBox box)
+    {
+        var text = box.Text.Span;
+        var places = new int[box.Words.Count];
+        int end = 0;
+        for (int i = 0; i < places.Length; i++)
+        {
+            string word = box.Words[i].Text ?? string.Empty;
+            while (word.Length > 0 && end < text.Length && char.IsWhiteSpace(text[end]) && text[end] != word[0])
+                end++;
+
+            places[i] = end;
+            end += word.Length;
+            if (end > text.Length)
+                return null;
+        }
+
+        return text[end..].IsWhiteSpace() ? places : null;
+    }
+
+    /// <summary>What is selected of <paramref name="rect"/>, whose text in the page is <paramref name="text"/>.</summary>
+    private static string GetSelectedWord(CssRect rect, string text)
     {
         if (rect.Text == null)
             return string.Empty;
 
-        if (selectedText && rect.SelectedStartIndex > -1 && rect.SelectedEndIndexOffset > -1)
+        if (rect.SelectedStartIndex > -1 && rect.SelectedEndIndexOffset > -1)
         {
-            return rect.Text[rect.SelectedStartIndex..rect.SelectedEndIndexOffset];
+            return text[rect.SelectedStartIndex..rect.SelectedEndIndexOffset];
         }
-        else if (selectedText && rect.SelectedStartIndex > -1)
+        else if (rect.SelectedStartIndex > -1)
         {
-            return string.Concat(rect.Text.AsSpan(rect.SelectedStartIndex), rect.HasSpaceAfter ? " " : "");
+            return string.Concat(text.AsSpan(rect.SelectedStartIndex), rect.HasSpaceAfter ? " " : "");
         }
-        else if (selectedText && rect.SelectedEndIndexOffset > -1)
+        else if (rect.SelectedEndIndexOffset > -1)
         {
-            return rect.Text[..rect.SelectedEndIndexOffset];
+            return text[..rect.SelectedEndIndexOffset];
         }
         else
         {
             var whitespaceBefore = rect.OwnerBox.Words[0] == rect ? LayoutBoxUtils.IsBoxHasWhitespace(rect.OwnerBox) : rect.HasSpaceBefore;
-            return (whitespaceBefore ? " " : "") + rect.Text + (rect.HasSpaceAfter ? " " : "");
+            return (whitespaceBefore ? " " : "") + text + (rect.HasSpaceAfter ? " " : "");
         }
     }
 }
