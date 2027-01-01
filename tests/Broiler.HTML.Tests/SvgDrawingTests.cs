@@ -162,6 +162,42 @@ public sealed class SvgDrawingTests
         AssertSameDrawing(string.Format(Line, "butt"), string.Format(Line, cap));
     }
 
+    /// <summary>
+    /// An attribute that stands for a property of CSS has its keywords in any case, as a style has them (SVG 2 §6.6). They were known in lower
+    /// case only, so that a shape with <c>display="NONE"</c> was there, and one with <c>visibility="VISIBLE"</c> was not.
+    /// </summary>
+    [Theory]
+    [InlineData("fill", "none", "<rect x=\"10\" y=\"10\" width=\"30\" height=\"20\" stroke=\"#36c\" stroke-width=\"6\" {0}/>")]
+    [InlineData("stroke", "none", "<g stroke=\"#fc0\" stroke-width=\"6\"><rect x=\"10\" y=\"10\" width=\"30\" height=\"20\" fill=\"#36c\" {0}/></g>")]
+    [InlineData("stroke-linecap", "square", "<path d=\"M20 20H40\" stroke=\"#36c\" stroke-width=\"10\" {0}/>")]
+    [InlineData("stroke-linejoin", "bevel", "<path d=\"M10 35V10H40\" fill=\"none\" stroke=\"#36c\" stroke-width=\"10\" {0}/>")]
+    [InlineData("paint-order", "stroke", "<rect x=\"10\" y=\"10\" width=\"30\" height=\"20\" fill=\"#36c\" stroke=\"#fc0\" stroke-width=\"10\" {0}/>")]
+    [InlineData("vector-effect", "non-scaling-stroke", "<path d=\"M2 5H12\" stroke=\"#36c\" stroke-width=\"2\" transform=\"scale(4)\" {0}/>")]
+    [InlineData("fill-rule", "evenodd", "<path d=\"M5 5h40v30h-40zM15 10h20v20h-20z\" fill=\"#36c\" {0}/>")]
+    [InlineData("clip-rule", "evenodd", "<clipPath id=\"c\"><path d=\"M5 5h40v30h-40zM15 10h20v20h-20z\" {0}/></clipPath><rect width=\"60\" height=\"40\" fill=\"#36c\" clip-path=\"url(#c)\"/>")]
+    [InlineData("mask-type", "alpha", "<mask id=\"m\" {0}><rect width=\"30\" height=\"40\"/></mask><rect width=\"60\" height=\"40\" fill=\"#36c\" mask=\"url(#m)\"/>")]
+    [InlineData("overflow", "visible", "<svg x=\"5\" y=\"5\" width=\"20\" height=\"10\" {0}><rect width=\"50\" height=\"30\" fill=\"#36c\"/></svg>")]
+    [InlineData("display", "none", "<rect width=\"20\" height=\"40\" fill=\"#36c\"/><rect x=\"30\" width=\"20\" height=\"40\" fill=\"#fc0\" {0}/>")]
+    [InlineData("visibility", "visible", "<g visibility=\"hidden\"><rect width=\"20\" height=\"40\" fill=\"#36c\" {0}/></g>")]
+    [InlineData("text-anchor", "middle", "<text x=\"30\" y=\"25\" font-size=\"20\" {0}>abc</text>")]
+    [InlineData("dominant-baseline", "hanging", "<text x=\"5\" y=\"15\" font-size=\"20\" {0}>abc</text>")]
+    [InlineData("font-size", "x-large", "<text x=\"5\" y=\"30\" {0}>abc</text>")]
+    [InlineData("font-weight", "bold", "<text x=\"5\" y=\"30\" font-size=\"20\" {0}>abc</text>")]
+    [InlineData("font-style", "italic", "<text x=\"5\" y=\"30\" font-size=\"20\" {0}>abc</text>")]
+    [InlineData("text-transform", "uppercase", "<text x=\"5\" y=\"30\" font-size=\"20\" {0}>abc</text>")]
+    [InlineData("text-decoration", "underline", "<text x=\"5\" y=\"25\" font-size=\"20\" {0}>abc</text>")]
+    public void A_Keyword_In_An_Attribute_Is_The_Same_In_Any_Case(string attribute, string keyword, string drawing) =>
+        AssertSameDrawing(string.Format(drawing, $"{attribute}=\"{keyword}\""), string.Format(drawing, $"{attribute}=\"{keyword.ToUpperInvariant()}\""));
+
+    /// <summary>The words of other attributes are not from CSS, and count only as SVG writes them. Two names are the same only if they are written alike.</summary>
+    [Theory]
+    [InlineData("<linearGradient id=\"g\" gradientUnits=\"USERSPACEONUSE\" x1=\"0\" x2=\"20\">" + Halves + "</linearGradient><rect width=\"60\" height=\"40\" fill=\"url(#g)\"/>", Whole)]
+    [InlineData("<linearGradient id=\"g\" x2=\".5\" spreadMethod=\"REPEAT\">" + Halves + "</linearGradient><rect width=\"60\" height=\"40\" fill=\"url(#g)\"/>", "0 0 15 40 #36c, 15 0 45 40 #fc0")]
+    [InlineData("<linearGradient id=\"g\"><stop stop-color=\"red\"/></linearGradient><linearGradient id=\"G\"><stop stop-color=\"#36c\"/></linearGradient><rect width=\"60\" height=\"40\" fill=\"url(#G)\"/>", Whole)]
+    [InlineData("<filter id=\"f\" x=\"0\" y=\"0\" width=\"1\" height=\"1\"><feFlood flood-color=\"#36c\" result=\"None\"/><feFlood flood-color=\"red\" result=\"none\"/><feMerge><feMergeNode in=\"None\"/></feMerge></filter>"
+        + "<rect width=\"60\" height=\"40\" filter=\"url(#f)\"/>", Whole)]
+    public void The_Words_Of_Other_Attributes_Are_Not(string drawing, string boxes) => AssertDraws(drawing, boxes);
+
     [Theory]
     [InlineData("stroke-dasharray=\"10\"", "0 15 60 10 #36c, 10 15 10 10 #fff, 30 15 10 10 #fff, 50 15 10 10 #fff")]
     [InlineData("stroke-dasharray=\"20 10\"", "0 15 20 10 #36c, 30 15 20 10 #36c")]

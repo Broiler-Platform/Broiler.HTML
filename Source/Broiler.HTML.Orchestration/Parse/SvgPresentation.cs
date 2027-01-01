@@ -69,7 +69,7 @@ internal static partial class SvgPresentation
                     tag.SetAttribute("style", StyleOfDrawing(box, tag, style, engine));
 
                     // It has been cut at its box, as is usual for one. It may show more.
-                    if ((OverflowOf(style) ?? tag.TryGetAttribute("overflow")) == CssConstants.Visible)
+                    if ((OverflowOf(style) ?? tag.TryGetAttribute("overflow")?.ToLowerInvariant()) == CssConstants.Visible)
                         box.Overflow = CssConstants.Visible;
                 }
 
