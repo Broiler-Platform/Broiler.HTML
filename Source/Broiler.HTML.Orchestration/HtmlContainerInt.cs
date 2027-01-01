@@ -2218,21 +2218,23 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         return rect.Contains(documentLocation) || DomUtils.IsInBox(box, documentLocation);
     }
 
-    private static bool IsEditableInputControl(CssBox box)
+    // A <textarea> is always a text-entry control; an <input> only for the
+    // types that are typed into (a checkbox or a submit button is not).
+    private static bool IsEditableInputControl(CssBox box) =>
+        FieldTypeOf(box) is "textarea" or "text" or "search" or "email" or "url" or "tel" or "number" or "password";
+
+    /// <summary>
+    /// The type of an <c>&lt;input&gt;</c>, or <c>textarea</c>. One that the standard does not know, as in <c>type="phone"</c>, is that
+    /// of a text field (HTML §4.10.5). It is null for all other boxes.
+    /// </summary>
+    private static string? FieldTypeOf(CssBox box)
     {
-        if (box.HtmlTag == null)
-            return false;
-
-        // A <textarea> is always a text-entry control; an <input> only for the
-        // types that are typed into (a checkbox or a submit button is not).
         if (IsTextArea(box))
-            return true;
+            return "textarea";
 
-        if (!box.HtmlTag.Name.Equals("input", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        var inputType = box.HtmlTag.TryGetAttribute("type")?.ToLowerInvariant() ?? "text";
-        return inputType is "text" or "search" or "email" or "url" or "tel" or "number" or "password";
+        return box.SourceElement is { } element && element.LocalName.Equals("input", StringComparison.OrdinalIgnoreCase)
+            ? Broiler.Dom.Html.HtmlFormQueries.GetInputType(element)
+            : null;
     }
 
     private static bool IsTextArea(CssBox box) =>
@@ -2244,9 +2246,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
             throw new InvalidOperationException("Form input box has no HTML tag.");
 
         bool isTextArea = IsTextArea(box);
-        var type = isTextArea
-            ? "textarea"
-            : box.HtmlTag.TryGetAttribute("type")?.ToLowerInvariant() ?? "text";
+        string type = FieldTypeOf(box) ?? "text";
 
         // The control's value (HTML §4.10.5.4, §4.10.11): its dirty value once the user has typed,
         // otherwise its default value, which is a textarea's text and an input's value attribute.
@@ -2294,8 +2294,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
             FormState.SetDirtyValue(element, value);
 
         // With the first character a placeholder goes, and after the last one it comes back.
-        string type = IsTextArea(box) ? "textarea" : box.HtmlTag?.TryGetAttribute("type")?.ToLowerInvariant() ?? "text";
-        if (!FieldContent.TrySetText(box, FieldText.Of(type, value)))
+        if (!FieldContent.TrySetText(box, FieldText.Of(FieldTypeOf(box) ?? "text", value)))
             RestyleDocument();
     }
 

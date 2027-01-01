@@ -186,8 +186,8 @@ internal static class HtmlParser
             box.BaseUrl = baseUrl;
         }
 
-        if (element.LocalName.Equals("input", StringComparison.OrdinalIgnoreCase))
-            AppendInputValueText(box, tag, baseUrl);
+        if (inputType is not null)
+            AppendInputValueText(box, tag, inputType, baseUrl);
 
         if (isDirty && isTextArea)
         {
@@ -244,9 +244,8 @@ internal static class HtmlParser
                 || address.AsSpan().TrimStart().StartsWith("data:image/svg", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void AppendInputValueText(CssBox inputBox, HtmlTag tag, Uri baseUrl)
+    private static void AppendInputValueText(CssBox inputBox, HtmlTag tag, string inputType, Uri baseUrl)
     {
-        var inputType = tag.TryGetAttribute("type")?.ToLowerInvariant() ?? "text";
         var value = tag.TryGetAttribute("value");
         if (inputType is "submit" or "button" or "reset")
             value ??= inputType == "submit" ? "Submit" : inputType == "reset" ? "Reset" : "";
