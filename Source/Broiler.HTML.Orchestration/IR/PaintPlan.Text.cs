@@ -243,7 +243,8 @@ internal sealed partial class PaintPlan
     private static bool IsFadedAway(CssBox box) =>
         IsSet(box.Opacity, initial: "1") && double.TryParse(box.Opacity, NumberStyles.Float, CultureInfo.InvariantCulture, out double opacity) && opacity <= 0;
 
-    private static bool IsInside(CssBox? box, CssBox around)
+    /// <summary>Whether a box is another one, or in that.</summary>
+    public static bool IsInside(CssBox? box, CssBox around)
     {
         while (box is not null && box != around)
             box = box.ParentBox;

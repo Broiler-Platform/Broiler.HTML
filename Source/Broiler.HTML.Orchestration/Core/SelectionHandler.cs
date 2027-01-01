@@ -194,15 +194,16 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
         }
         else
         {
-            var link = _htmlContainer.GetLinkBoxAt(loc);
-            if (link != null)
+            var link = _htmlContainer.GetLinkOrButtonAt(loc);
+            if (link != null && !HtmlContainerInt.IsDisabled(link))
             {
                 _cursorChanged = true;
                 parent.SetCursorHand();
             }
             else if (_htmlContainer.IsSelectionEnabled)
             {
-                _cursorChanged = _htmlContainer.GetWordAt(loc) is { Word.IsImage: false } text && !IsSelectedAt(text);
+                // What is written on a disabled button is still no text to select.
+                _cursorChanged = link is null && _htmlContainer.GetWordAt(loc) is { Word.IsImage: false } text && !IsSelectedAt(text);
 
                 if (_cursorChanged)
                     parent.SetCursorIBeam();

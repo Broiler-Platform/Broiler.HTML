@@ -1437,13 +1437,13 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// <summary>
     /// The text field that shows at a point of the window, and where on the page that is, scrolled as it is: one in a header
     /// that sticks to the window is further down than layout has it, and one in a dialog can be anywhere, as a transform has moved
-    /// that. A host puts its editor there.
+    /// that. A host puts its editor there. There is none for a field that is disabled, or can only be read.
     /// </summary>
     public FormInputElementData<RectangleF>? GetEditableInputAt(PointF location)
     {
         EnsureBoundDocumentCurrent();
 
-        if (GetShownInputBoxAt(OffsetByScroll(location)) is not { } input)
+        if (GetShownInputBoxAt(OffsetByScroll(location)) is not { } input || !TakesText(input))
             return null;
 
         var field = CreateFormInputElementData(input, PlaceOnPage(input));
@@ -1476,7 +1476,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         var shown = _shownFields.Find(shown => IsMiddleOf(shown.Field.Rectangle))
             ?? _shownFields.Find(shown => shown.Field.Rectangle.Contains(documentLocation));
         if (shown is null)
-            return GetShownInputBoxAt(documentLocation) ?? GetEditableInputBoxAt(documentLocation);
+            return (GetShownInputBoxAt(documentLocation) ?? GetEditableInputBoxAt(documentLocation)) is { } there && TakesText(there) ? there : null;
 
         // Two dialogs at the same place, of which one is closed, can have the same fields.
         if (shown.Element?.TryGetTarget(out var element) == true && DomUtils.GetBoxBySourceElement(Root, element) is { } input)
@@ -1492,12 +1492,12 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
             Math.Abs(place.X + place.Width / 2 - documentLocation.X) < 0.01f && Math.Abs(place.Y + place.Height / 2 - documentLocation.Y) < 0.01f;
     }
 
-    /// <summary>The text field that shows at a point of the page, scrolled as that is, and where it is.</summary>
+    /// <summary>The text field that shows at a point of the page, scrolled as that is, and where it is, if someone can type into it.</summary>
     public FormInputElementData<RectangleF>? GetEditableInputAtDocumentPoint(PointF documentLocation)
     {
         EnsureBoundDocumentCurrent();
 
-        return GetShownInputBoxAt(documentLocation) is { } input ? CreateFormInputElementData(input, PlaceOnPage(input)) : null;
+        return GetShownInputBoxAt(documentLocation) is { } input && TakesText(input) ? CreateFormInputElementData(input, PlaceOnPage(input)) : null;
     }
 
     public bool SetEditableInputValueAtDocumentPoint(PointF documentLocation, string value)
@@ -1517,6 +1517,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     {
         var linkBoxes = new List<CssBox>();
         DomUtils.GetAllLinkBoxes(Root, linkBoxes);
+        linkBoxes.RemoveAll(IsDisabled);
 
         var linkElements = new List<LinkElementData<RectangleF>>();
 
@@ -1542,9 +1543,28 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
         }
     }
 
-    /// <summary>The link that shows at a point of the page.</summary>
-    internal CssBox? GetLinkBoxAt(PointF onPage) =>
-        _paintPlan?.LinkAt(onPage, window: OnPage(GetPaintViewport()));
+    /// <summary>The link or button that shows at a point of the page. Nobody can click one that is disabled, nor what is behind it.</summary>
+    internal CssBox? GetLinkBoxAt(PointF onPage) => GetLinkOrButtonAt(onPage) is { } link && !IsDisabled(link) ? link : null;
+
+    /// <summary>The same, also if it is a button that is disabled. Within a link, such a button comes first.</summary>
+    internal CssBox? GetLinkOrButtonAt(PointF onPage)
+    {
+        var window = OnPage(GetPaintViewport());
+        if (_paintPlan?.LinkAt(onPage, window) is not { } link)
+            return null;
+
+        return _paintPlan.BoxAt(onPage, window, box => box.IsClickable && PaintPlan.IsInside(box, link) && IsDisabled(box), letsThrough: static _ => true) ?? link;
+    }
+
+    /// <summary>
+    /// Whether a field or a button is disabled, by itself or with the group that it is in (HTML §4.10.18.5). Then it looks so, and takes
+    /// neither a text nor a click.
+    /// </summary>
+    internal static bool IsDisabled(CssBox box) =>
+        box.SourceElement is { } element && FieldToggle.Matcher.Matches(element, ":disabled");
+
+    /// <summary>Whether someone can type into a text field. It can be disabled, or only be there to be read.</summary>
+    private static bool TakesText(CssBox field) => !IsDisabled(field) && field.HtmlTag?.HasAttribute("readonly") != true;
 
     public string? GetLinkAt(PointF location)
     {
