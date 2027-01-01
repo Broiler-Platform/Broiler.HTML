@@ -48,7 +48,7 @@ internal sealed class SvgFilter
         foreach (var step in steps)
         {
             var say = _document.ValuesOf(step);
-            bool isLinear = (say("color-interpolation-filters") ?? colors) != "sRGB";
+            bool isLinear = !(say("color-interpolation-filters") ?? colors).Equals("sRGB", StringComparison.OrdinalIgnoreCase);
             var input = Named(say("in"));
             last = step.LocalName switch
             {
