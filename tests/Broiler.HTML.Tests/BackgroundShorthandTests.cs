@@ -220,6 +220,7 @@ public sealed class BackgroundShorthandTests
     [InlineData("background-color:#36c;color:red", "-broiler-background-color:#36c;color:red")]
     [InlineData("background-image:url(a.png), linear-gradient(red, blue);background-size:cover", "-broiler-background-image:url(a.png), linear-gradient(red, blue);-broiler-background-size:cover")]
     [InlineData("background-position-x:right 5px;background-position-y:50%", "-broiler-background-position-x:right 5px;-broiler-background-position-y:50%")]
+    [InlineData("-webkit-background-clip:text;-webkit-background-size:cover", "-broiler-background-clip:text;-broiler-background-size:cover")]
     [InlineData("background-blend-mode:multiply", "background-blend-mode:multiply")]
     public void The_Renderer_Keeps_Background_Longhand_Values(string style, string rewritten) =>
         Assert.Equal(rewritten, DeclarationRewriter.Rewrite(style));
@@ -239,6 +240,24 @@ public sealed class BackgroundShorthandTests
     [InlineData(".a{background:PICTURE #36c}", "background:unset", "background:transparent")]
     [InlineData("@media (min-width:1px){.a{background:PICTURE center/cover}}", "", "background:PICTURE center/cover")]
     public void The_Cascade_Decides_Which(string rules, string style, string plain) => AssertSameIfEmpty(Page(plain), Page(style, rules));
+
+    /// <summary>Three properties are also known by the names from before they were a standard (Compatibility Standard, Legacy name aliases).</summary>
+    [Theory]
+    [InlineData("background:PICTURE;-webkit-background-size:30px 20px", "background:PICTURE 0 0/30px 20px")]
+    [InlineData("background:PICTURE no-repeat;-webkit-background-origin:content-box", "background:PICTURE no-repeat content-box border-box")]
+    [InlineData("background:#36c;-webkit-background-clip:content-box", "background:#36c content-box")]
+    [InlineData("background:#36c;-webkit-background-clip:nonsense", "background:#36c")]
+    [InlineData("--b:content-box;background:#36c;-webkit-background-clip:var(--b)", "background:#36c content-box")]
+    // Both names are for one property, of which the last value counts, or the important one.
+    [InlineData("-webkit-background-clip:content-box;background:#36c", "background:#36c")]
+    [InlineData("background:#36c;background-clip:border-box;-webkit-background-clip:content-box", "background:#36c content-box")]
+    [InlineData("background:#36c;-webkit-background-clip:content-box;background-clip:border-box", "background:#36c")]
+    [InlineData("background:#36c;-webkit-background-clip:content-box!important;background-clip:border-box", "background:#36c content-box")]
+    public void Some_Properties_Have_An_Old_Name(string style, string plain)
+    {
+        AssertAlike(Page("padding:9px;" + plain), Page("padding:9px;" + style));
+        AssertAlike(Page("padding:9px;" + plain), Page("padding:9px", $".a{{{style}}}"));
+    }
 
     /// <summary>A position has two directions, each with a property of its own.</summary>
     [Theory]

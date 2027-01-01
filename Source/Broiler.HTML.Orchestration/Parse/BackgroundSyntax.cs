@@ -27,6 +27,8 @@ internal static partial class BackgroundSyntax
         [Attachment] = "scroll", [Origin] = "padding-box", [Clip] = "border-box",
     };
 
+    private const string OldPrefix = "-webkit-";
+
     private static readonly HashSet<string> ImageFunctions = SetOf(
         "url", "image-set", "-webkit-image-set", "linear-gradient", "radial-gradient", "conic-gradient",
         "repeating-linear-gradient", "repeating-radial-gradient", "repeating-conic-gradient");
@@ -60,6 +62,13 @@ internal static partial class BackgroundSyntax
 
     private static readonly Dictionary<string, (string Property, Func<string, bool> IsOne, int Most)[]> ByProperty =
         Others.Concat(Sizes).Concat(Boxes).GroupBy(static kind => kind.Property).ToDictionary(static kinds => kinds.Key, static kinds => kinds.ToArray());
+
+    /// <summary>
+    /// The name that the standard has for a property. Browsers know three of these by the one from before that, too, and many pages have no other for a
+    /// background that shows through the text (Compatibility Standard, Legacy name aliases).
+    /// </summary>
+    public static string NameOf(string property) =>
+        property is OldPrefix + Clip or OldPrefix + Origin or OldPrefix + Size ? property[OldPrefix.Length..] : property;
 
     /// <summary>
     /// What a value of the shorthand or of another property says about each property that it stands for, or <see langword="null"/>

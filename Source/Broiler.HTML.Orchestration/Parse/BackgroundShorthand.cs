@@ -21,7 +21,7 @@ internal static class BackgroundShorthand
     /// </summary>
     public static CssDeclaration[]? Expand(CssDeclaration declaration)
     {
-        string name = declaration.Name, value = declaration.Value.Text;
+        string name = BackgroundSyntax.NameOf(declaration.Name), value = declaration.Value.Text;
         if (!name.StartsWith(BackgroundSyntax.Shorthand, StringComparison.Ordinal))
             return null;
 
