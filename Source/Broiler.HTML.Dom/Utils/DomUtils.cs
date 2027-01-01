@@ -114,37 +114,6 @@ internal sealed class DomUtils
         return null;
     }
 
-    public static CssLineBox? GetCssLineBox(CssBox? box, PointF location)
-    {
-        CssLineBox? line = null;
-
-        if (box == null)
-            return line;
-
-        if (box.LineBoxes.Count > 0)
-        {
-            if (box.HtmlTag == null || box.HtmlTag.Name != "td" || box.Bounds.Contains(location))
-            {
-                foreach (var lineBox in box.LineBoxes)
-                {
-                    foreach (var rect in lineBox.Rectangles)
-                    {
-                        if (rect.Value.Top <= location.Y)
-                            line = lineBox;
-
-                        if (rect.Value.Top > location.Y)
-                            return line;
-                    }
-                }
-            }
-        }
-
-        foreach (var childBox in box.Boxes)
-            line = GetCssLineBox(childBox, location) ?? line;
-
-        return line;
-    }
-
     /// <summary>
     /// The word painted at <paramref name="location"/>, or the one before it where that is in the space between two words.
     /// A hidden box may hold a visible one, and the other way round.
@@ -176,13 +145,6 @@ internal sealed class DomUtils
         }
 
         return null;
-    }
-
-    /// <inheritdoc cref="GetCssBoxWord(CssBox?, PointF)"/>
-    public static CssRect? GetCssBoxWord(CssLineBox lineBox, PointF location)
-    {
-        CssRect? before = null;
-        return GetCssBoxWord(lineBox, location, ref before) ?? before;
     }
 
     /// <summary>The word painted at <paramref name="location"/>.</summary>
@@ -238,19 +200,6 @@ internal sealed class DomUtils
         return null;
     }
 
-    /// <summary>The word of a line that is closest to a point beside all of them, or between two. Null if the point is above or below one.</summary>
-    public static CssRect? GetWordBeside(CssLineBox line, PointF location)
-    {
-        CssRect? closest = null;
-        foreach (CssRect word in line.Words)
-        {
-            if (IsCloser(word, closest, location))
-                closest = word;
-        }
-
-        return closest is not null && DistanceTo(closest, location) >= 0 ? closest : null;
-    }
-
     /// <summary>Whether a point is closer to a word than to another one, or as close, and the other one is a kept line break that takes no room.</summary>
     private static bool IsCloser(CssRect word, CssRect? other, PointF location)
     {
@@ -284,46 +233,6 @@ internal sealed class DomUtils
             { RotationDeg: < 0 } => place with { Y = place.Y - after, Height = before + place.Height + after },
             _ => place with { Y = place.Y - before, Height = before + place.Height + after },
         };
-    }
-
-    /// <summary>
-    /// The word closest to a point between or beside vertical lines, on the line closest to it. Null where the text is not
-    /// vertical.
-    /// </summary>
-    public static CssRect? GetNearestVerticalWord(CssBox box, PointF location)
-    {
-        foreach (CssBox child in box.Boxes)
-        {
-            if (GetNearestVerticalWord(child, location) is { } inner)
-                return inner;
-        }
-
-        if (!CssBoxProperties.IsVerticalWritingMode(box.WritingMode) || !box.Bounds.Contains(location))
-            return null;
-
-        CssRect? nearest = null;
-        (double ToLine, double AlongLine) distance = (double.MaxValue, 0);
-        Search(box);
-        return nearest;
-
-        void Search(CssBox within)
-        {
-            foreach (CssLineBox line in within.LineBoxes)
-            {
-                foreach (CssRect word in line.Words)
-                {
-                    if (word.Vertical is null)
-                        continue;
-
-                    var toWord = (Math.Max(0, Math.Max(word.Left - location.X, location.X - word.Right)), Math.Max(0, DistanceTo(word, location)));
-                    if (toWord.CompareTo(distance) < 0)
-                        (nearest, distance) = (word, toWord);
-                }
-            }
-
-            foreach (CssBox child in within.Boxes)
-                Search(child);
-        }
     }
 
     public static CssLineBox GetCssLineBoxByWord(CssRect word)

@@ -123,6 +123,8 @@ internal readonly record struct TextRun(CssRect First, CssRect Last, CssRect Lef
             : line.IsRightToLeft;
     }
 
+    internal static bool AreOnOneLine(CssRect word, CssRect other) => LineOf(word) == LineOf(other);
+
     // The pieces that layout cuts the words of a vertical line into do not know their line.
     private static CssLineBox? LineOf(CssRect word) => word.Line ?? (word.Vertical is null ? null : DomUtils.GetCssLineBoxByWord(word));
 
