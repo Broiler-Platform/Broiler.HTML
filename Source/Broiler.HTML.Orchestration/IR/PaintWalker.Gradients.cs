@@ -19,12 +19,18 @@ internal static partial class PaintWalker
 {
     /// <summary>
     /// Parses a CSS gradient function string into angle and color stops.
-    /// Supports <c>linear-gradient([angle|direction,] color [pos], color [pos], …)</c>
-    /// and <c>radial-gradient([shape size at position,] color [pos], …)</c>.
+    /// Supports <c>linear-gradient([angle|direction,] color [pos], color [pos], …)</c>,
+    /// <c>radial-gradient([shape size at position,] color [pos], …)</c>,
+    /// <c>conic-gradient([from angle at position,] color [pos], …)</c>, and each of them with <c>repeating-</c> before it.
     /// </summary>
     /// <param name="box">The size the gradient is drawn at, which its lengths and centre are resolved against.</param>
     private static GradientInfo? ParseGradientFunction(string gradFunc, SizeF box, float emSize)
     {
+        const string Repeating = "repeating-";
+        bool isRepeating = gradFunc.StartsWith(Repeating, StringComparison.OrdinalIgnoreCase);
+        if (isRepeating)
+            gradFunc = gradFunc[Repeating.Length..];
+
         bool isLinear = gradFunc.StartsWith("linear-gradient(", StringComparison.OrdinalIgnoreCase);
         bool isRadial = !isLinear && gradFunc.StartsWith("radial-gradient(", StringComparison.OrdinalIgnoreCase);
         bool isConic = !isLinear && !isRadial && gradFunc.StartsWith("conic-gradient(", StringComparison.OrdinalIgnoreCase);
@@ -81,6 +87,8 @@ internal static partial class PaintWalker
             float lineLength = LinearGradientLineLength(info.Angle, box);
             var (colors, positions) = ParseGradientStops(tokens, isPrelude ? 1 : 0,
                 (string token, out float fraction) => TryParseStopPosition(token, lineLength, emSize, out fraction));
+            if (isRepeating)
+                (colors, positions) = Repeat(colors, positions, end: 1f, lineLength);
             info.Stops = CutOffAtEnds(colors, positions, info.InterpolationSpace);
         }
         else if (isConic)
@@ -93,6 +101,12 @@ internal static partial class PaintWalker
             }
 
             var (colors, positions) = ParseGradientStops(tokens, isPrelude ? 1 : 0, TryParseConicStopPosition);
+            if (isRepeating)
+            {
+                float radius = FarthestCorner(new PointF(info.CenterX * box.Width, info.CenterY * box.Height), box, new SizeF(1f, 1f));
+                (colors, positions) = Repeat(colors, positions, end: 1f, MathF.Tau * radius);
+            }
+
             info.Stops = CutOffAtEnds(colors, positions, info.InterpolationSpace);
         }
         else
@@ -104,6 +118,13 @@ internal static partial class PaintWalker
 
             var (colors, positions) = ParseGradientStops(tokens, isPrelude ? 1 : 0,
                 (string token, out float fraction) => TryParseStopPosition(token, radii.Width, emSize, out fraction));
+            if (isRepeating)
+            {
+                // On a shape without an inside, all of it is smaller than a pixel.
+                float length = radii is { Width: > 0, Height: > 0 } ? Math.Max(radii.Width, radii.Height) : 0f;
+                (colors, positions) = Repeat(colors, positions, FarthestCorner(centre, box, radii), length);
+            }
+
             info.Stops = FitToEndingShape(colors, positions, radii, info.InterpolationSpace);
         }
 
@@ -403,6 +424,71 @@ internal static partial class PaintWalker
         }
 
         return (colors, positions.Select(static position => position!.Value).ToArray());
+    }
+
+    /// <summary>How many stops a repeating gradient has at most. That is enough for lines of two pixels on a page of 200,000.</summary>
+    private const int MostStops = 400_000;
+
+    /// <summary>
+    /// The stops of a repeating gradient, over and over again from 0 to <paramref name="end"/> (CSS Images 3 §3.3). Each
+    /// repetition begins where the one before it has its last stop.
+    /// </summary>
+    /// <param name="length">How many pixels lie between the positions 0 and 1.</param>
+    private static (List<BColor> Colors, float[] Positions) Repeat(List<BColor> colors, float[] positions, float end, float length)
+    {
+        if (colors.Count == 0)
+            return (colors, positions);
+
+        // With all of its stops in one place it has no line. Browsers show the last colour then.
+        double first = positions[0], period = positions[^1] - first;
+        if (period is not (> 0 and < double.PositiveInfinity))
+            return ([colors[^1]], [0f]);
+
+        // What is smaller than a pixel cannot be seen.
+        if (period * length < 1 || end / period * colors.Count > MostStops)
+            return ([AverageOf(colors, positions)], [0f]);
+
+        // A pixel whose middle is where one colour ends has the next one in browsers, and the one before in the canvas. In
+        // one that repeats, all of its lines could be wider or narrower for that. So everything lies a hair further back.
+        double start = first - (Math.Ceiling(first / period) * period) - (0.001 / length);
+        int count = (int)Math.Ceiling((end - start) / period);
+        var repeated = new List<BColor>(count * colors.Count);
+        var places = new List<float>(count * colors.Count);
+        for (int i = 0; i < count; i++)
+        {
+            for (int k = 0; k < colors.Count; k++)
+            {
+                repeated.Add(colors[k]);
+                places.Add((float)(start + (i * period) + (positions[k] - first)));
+            }
+        }
+
+        return (repeated, [.. places]);
+    }
+
+    /// <summary>The average colour of a gradient (CSS Images 3 §3.3), in which each one counts as much as its stop is opaque.</summary>
+    private static BColor AverageOf(List<BColor> colors, float[] positions)
+    {
+        double red = 0, green = 0, blue = 0, alpha = 0;
+        for (int i = 0; i < colors.Count; i++)
+        {
+            // A stop makes half of the colours on both sides of it.
+            double share = (positions[Math.Min(i + 1, colors.Count - 1)] - positions[Math.Max(i - 1, 0)]) / (2d * (positions[^1] - positions[0]));
+            double weight = share * colors[i].A;
+            (red, green, blue, alpha) = (red + (weight * colors[i].R), green + (weight * colors[i].G), blue + (weight * colors[i].B), alpha + weight);
+        }
+
+        return alpha > 0
+            ? BColor.FromArgb((byte)Math.Round(alpha), (byte)Math.Round(red / alpha), (byte)Math.Round(green / alpha), (byte)Math.Round(blue / alpha))
+            : BColor.Transparent;
+    }
+
+    /// <summary>How far the farthest corner of a box is from a point in it, if an ellipse around that has these radii at 1.</summary>
+    private static float FarthestCorner(PointF centre, SizeF box, SizeF radii)
+    {
+        float across = Math.Max(Math.Abs(centre.X), Math.Abs(box.Width - centre.X)) / radii.Width;
+        float down = Math.Max(Math.Abs(centre.Y), Math.Abs(box.Height - centre.Y)) / radii.Height;
+        return MathF.Sqrt((across * across) + (down * down));
     }
 
     /// <summary>
