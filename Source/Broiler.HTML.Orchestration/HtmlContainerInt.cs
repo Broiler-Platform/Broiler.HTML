@@ -1557,12 +1557,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// </summary>
     internal CssBox? GetLinkOrButtonAt(PointF onPage)
     {
-        var clicked = GetClickedBoxAt(onPage, out bool isCovered);
-        if (clicked is null)
-        {
-            // A link is found behind a box with a background as well.
-            return isCovered ? _paintPlan?.LinkAt(onPage, window: OnPage(GetPaintViewport())) : null;
-        }
+        if (GetClickedBoxAt(onPage) is not { } clicked)
+            return null;
 
         // A button can be pressed by its label even if it does not show itself.
         if (FieldLabel.ControlOf(clicked) is { } control)
@@ -1586,12 +1582,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     }
 
     /// <summary>What a click at a point of the page is on: the innermost link, control or label there.</summary>
-    /// <param name="isCovered">Whether there can be one behind a box with a background.</param>
-    private CssBox? GetClickedBoxAt(PointF onPage, out bool isCovered)
-    {
-        isCovered = false;
-        return _paintPlan?.ClickedBoxAt(onPage, window: OnPage(GetPaintViewport()), FieldLabel.TakesClicks, out isCovered);
-    }
+    private CssBox? GetClickedBoxAt(PointF onPage) =>
+        _paintPlan?.ClickedBoxAt(onPage, window: OnPage(GetPaintViewport()), FieldLabel.TakesClicks);
 
     /// <summary>
     /// Whether a field or a button is disabled, by itself or with the group that it is in (HTML §4.10.18.5). Then it looks so, and takes
@@ -2274,7 +2266,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// </summary>
     private CssBox? GetClickedInputBoxAt(PointF onPage)
     {
-        var clicked = GetClickedBoxAt(onPage, out _);
+        var clicked = GetClickedBoxAt(onPage);
         if (clicked is not null && FieldLabel.ControlOf(clicked) is { } control)
             clicked = DomUtils.GetBoxBySourceElement(Root, control) is { } box && IsShown(box) ? box : null;
 

@@ -113,6 +113,7 @@ public sealed class HiddenTextSelectionTests : IDisposable
     [InlineData($"{Lines}<div style=\"{Menu}background:#eee\">xy</div>", 31, 80, true)]
     [InlineData($"{Lines}<div style=\"{Menu}background:#eee\">xy</div>", 55, 80, false)]
     [InlineData($"{Lines}<div style=\"{Menu}background:linear-gradient(red,blue)\"></div>", 31, 80, false)]
+    [InlineData($"{Lines}<svg style=\"{Menu}\"></svg>", 31, 80, false)]
     [InlineData($"{Lines}<div style=\"{Menu}\"><div style=\"height:20px;background:#eee\"></div></div>", 31, 75, false)]
     [InlineData($"{Lines}<div style=\"{Menu}\"><div style=\"height:20px;background:#eee\"></div></div>", 31, 85, true)]
     [InlineData("<div style=\"height:40px;overflow:hidden\">abcd<br>efgh</div>", 31, 80, false)]

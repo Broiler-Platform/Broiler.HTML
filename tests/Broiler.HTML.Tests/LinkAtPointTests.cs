@@ -178,6 +178,70 @@ public sealed class LinkAtPointTests
         Assert.Equal(link, LinkAt(body.Replace("MENU", Menu), 20, 50));
     }
 
+    private const string OnTop = "position:absolute;left:0;top:0;width:200px;height:60px;";
+
+    /// <summary>What covers a link takes the click. It went to the link behind it, as on the empty part of a menu.</summary>
+    /// <param name="cover">What lies on the link, which is 200px wide and 60px high.</param>
+    [Theory]
+    [InlineData("<div style=\"ON-TOP background:#fff\"></div>")]
+    [InlineData("<div style=\"ON-TOP background:rgba(0,0,0,.3)\"></div>")]
+    [InlineData("<div style=\"ON-TOP background:linear-gradient(transparent,#000)\"></div>")]
+    [InlineData("<div style=\"ON-TOP background:#fff;transform:scale(.5)\"></div>")]
+    [InlineData("<div style=\"ON-TOP background:#fff;clip-path:inset(0 50px)\"></div>")]
+    [InlineData("<div style=\"ON-TOP background:#fff;border-radius:30px\"></div>")]
+    [InlineData("<div style=\"position:relative;top:-60px;height:60px;background:#fff\"></div>")]
+    [InlineData("<div style=\"ON-TOP\"><div style=\"height:60px;background:#fff\"></div></div>")]
+    [InlineData("<div style=\"ON-TOP visibility:hidden\"><div style=\"height:60px;background:#fff;visibility:visible\"></div></div>")]
+    [InlineData("<div style=\"ON-TOP background:#fff\"><a href=\"/menu\">x</a></div>")]
+    [InlineData("<img src=\"PICTURE\" style=\"ON-TOP\">")]
+    [InlineData("<div style=\"ON-TOP\"><img src=\"PICTURE\" width=\"200\" height=\"60\"></div>")]
+    [InlineData("<svg style=\"ON-TOP\"><rect width=\"9\" height=\"9\"/></svg>")]
+    [InlineData("<canvas style=\"ON-TOP\"></canvas>")]
+    public void A_Covered_Link_Is_Not_Found(string cover) => Assert.Null(LinkBehind(cover, 100, 30));
+
+    /// <summary>It is found where the other box ends, and through one that lets the mouse through or cannot be seen.</summary>
+    [Theory]
+    [InlineData("<div style=\"ON-TOP background:#fff;pointer-events:none\"></div>")]
+    [InlineData("<div style=\"ON-TOP background:#fff;visibility:hidden\"></div>")]
+    [InlineData("<div style=\"ON-TOP background:#fff;z-index:-1\"></div>")]
+    [InlineData("<div style=\"ON-TOP background:#fff;border-radius:30px\"></div>", 2, 2)]
+    [InlineData("<div style=\"ON-TOP background:#fff;transform:scale(.5)\"></div>", 20)]
+    [InlineData("<div style=\"ON-TOP background:#fff;clip-path:inset(0 50px)\"></div>", 20)]
+    [InlineData("<div style=\"ON-TOP width:50px;overflow:hidden\"><div style=\"width:200px;height:60px;background:#fff\"></div></div>")]
+
+    // Browsers do not find it in these. But it can be seen, and nobody would know why it cannot be clicked.
+    [InlineData("<div style=\"ON-TOP\"></div>")]
+    [InlineData("<div style=\"ON-TOP\">text</div>")]
+    [InlineData("<div style=\"ON-TOP\"><img src=\"PICTURE\" width=\"50\" height=\"60\"></div>")]
+    [InlineData("<div style=\"ON-TOP background:#fff;opacity:0\"></div>")]
+    public void A_Link_That_Can_Be_Seen_Is_Found(string other, float x = 100, float y = 30) => Assert.Equal("/page", LinkBehind(other, x, y));
+
+    private static string? LinkBehind(string cover, float x, float y)
+    {
+        cover = cover.Replace("ON-TOP", OnTop).Replace("PICTURE", TestContent.Picture());
+        return LinkAt($"<div style=\"position:relative\"><a href=\"/page\" style=\"display:block;width:200px;height:60px\">x</a>{cover}</div>", x, y);
+    }
+
+    /// <summary>What floats lies over the blocks beside it. Their boxes reach behind it, and only their text goes around it.</summary>
+    [Theory]
+    [InlineData("FLOATBLOCK", 20, null)]
+    [InlineData("FLOATBLOCK", 100, "/page")]
+    [InlineData("<p style=\"margin:0;height:5px\">FLOAT</p>BLOCK", 20, null)]
+    [InlineData("<a href=\"/float\">FLOAT</a>BLOCK", 20, "/float")]
+    [InlineData("<a href=\"/around\" style=\"display:block\">FLOATx</a>", 20, "/around")]
+    [InlineData("<div style=\"float:left;width:80px\">FLOAT<a href=\"/column\" style=\"display:block;height:60px\">x</a></div>BLOCK", 20, null)]
+    [InlineData("<div style=\"float:left;width:80px\">FLOAT<a href=\"/column\" style=\"display:block;height:60px\">x</a></div>BLOCK", 60, "/column")]
+
+    // Through something clear it is found, as above.
+    [InlineData("<div style=\"float:left;width:80px;height:40px\"></div>BLOCK", 20, "/page")]
+    public void What_Floats_Is_On_Top(string body, float x, string? link)
+    {
+        body = body.Replace("FLOAT", $"<img src=\"{TestContent.Picture()}\" width=\"50\" height=\"40\" style=\"float:left\">")
+            .Replace("BLOCK", "<a href=\"/page\" style=\"display:block;height:60px\">x</a>");
+
+        Assert.Equal(link, LinkAt(body, x, 20));
+    }
+
     /// <summary>
     /// A link in a box that a transform has moved, as scripts do with menus, is where it shows, and not where the box was
     /// before. What clips it from outside the box stays in its place.
