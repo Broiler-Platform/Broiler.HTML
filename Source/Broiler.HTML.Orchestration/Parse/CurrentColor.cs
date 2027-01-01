@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Broiler.CSS;
-using Broiler.CSS.Dom;
 using Broiler.Layout.Engine;
 
 namespace Broiler.HTML.Orchestration.Parse;
@@ -24,27 +23,20 @@ internal static partial class CurrentColor
     private const string InLayout = "black";
 
     /// <summary>
-    /// Stands for the colour of the border of the parent. Of <c>inherit</c> the style engine would make black, if the parent has none.
-    /// It takes this for a colour.
+    /// Stands for the keyword in the declaration of a border. It means the same, and the style engine leaves it alone, where it would put the colour of the
+    /// text in the place of the keyword. A border that is shaded has another one (<see cref="OfBorder"/>).
     /// </summary>
-    private const string ThatOfParent = "#inherit";
-    private const string BorderColorPrefix = "-broiler-";
-    private static readonly string[] BorderColors = ["border-top-color", "border-right-color", "border-bottom-color", "border-left-color"];
+    private const string InBorder = "color-mix(in srgb,currentcolor,currentcolor)";
 
-    /// <summary>The shorthands for borders and outlines, and the ones that they are written as.</summary>
-    private static readonly Dictionary<string, string[]> Shorthands = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["outline"] = ["outline"],
-        ["border"] = ["border"],
-        ["border-top"] = ["border-top"],
-        ["border-right"] = ["border-right"],
-        ["border-bottom"] = ["border-bottom"],
-        ["border-left"] = ["border-left"],
+    /// <summary>
+    /// Stands for the colour of the border of the parent, in the same way. The style engine knows that one, unless it comes from an attribute, as in a table.
+    /// </summary>
+    private const string ThatOfParent = "color-mix(in srgb,currentcolor,currentcolor 50%)";
 
-        // Layout would put these over any other declaration for a border, whatever the cascade says.
-        ["border-block"] = ["border-top", "border-bottom"],
-        ["border-inline"] = ["border-left", "border-right"],
-    };
+    /// <summary>The shorthands for the width, the style and the colour of borders.</summary>
+    private static readonly HashSet<string> Borders = new(
+        ["border", "border-top", "border-right", "border-bottom", "border-left", "border-block", "border-block-start", "border-block-end",
+            "border-inline", "border-inline-start", "border-inline-end"], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>What can stand in them but for lengths and a colour.</summary>
     private static readonly HashSet<string> WidthsAndStyles =
@@ -53,56 +45,35 @@ internal static partial class CurrentColor
     private static readonly HashSet<string> Resets = new(["initial", "unset", "revert", "revert-layer"], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Names the keyword in a declaration that gives borders or an outline no colour. The style engine would take black, or the
-    /// colour of another rule. If there is a variable, that is mostly the colour. Later versions of the engine turn down a shorthand that has two.
+    /// Names the keyword in a declaration that gives borders or an outline no colour, and marks it in one for borders. If there is a variable, that is
+    /// mostly the colour. A shorthand that has two is not valid.
     /// </summary>
     public static CssDeclaration[]? NameIn(CssDeclaration declaration)
     {
-        var rewritten = RewriteBorder(declaration);
-        if (!declaration.Name.StartsWith("border", StringComparison.OrdinalIgnoreCase))
-            return rewritten;
-
-        var colors = new List<CssDeclaration>();
-        foreach (var item in rewritten ?? [declaration])
-        {
-            if (item.Value.Text != ThatOfParent && !CssDeclarationValidator.IsAcceptableDeclarationValue(item.Name, item.Value.Text))
-                continue;
-
-            var parts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [item.Name] = item.Value.Text };
-            CssStyleEngine.ExpandShorthands(parts);
-            foreach (string property in BorderColors)
-            {
-                if (!parts.TryGetValue(property, out var color))
-                    continue;
-
-                if (color.Equals("inherit", StringComparison.OrdinalIgnoreCase))
-                    color = ThatOfParent;
-                else if (Resets.Contains(color) && color is not ("revert" or "revert-layer"))
-                    color = Keyword;
-
-                colors.Add(new CssDeclaration(BorderColorPrefix + property, new CssValue(color), item.Important));
-            }
-        }
-
-        return colors.Count == 0 ? rewritten : [.. rewritten ?? [declaration], .. colors];
-    }
-
-    private static CssDeclaration[]? RewriteBorder(CssDeclaration declaration)
-    {
         string name = declaration.Name, value = declaration.Value.Text;
         bool isReset = Resets.Contains(value), isInherited = value.Equals("inherit", StringComparison.OrdinalIgnoreCase);
-        bool isComplete = !isReset && (isInherited || BackgroundSyntax.HasVariable(value) || HasColor(value));
-        if (Shorthands.TryGetValue(name, out string[]? names))
+        if (name.Equals("outline", StringComparison.OrdinalIgnoreCase))
         {
-            if (isComplete && names is [_])
-                return null;
-
-            return [.. names.SelectMany<string, CssDeclaration>(name =>
-                isReset ? [With(name, value), With(name + "-color", Keyword)] : [With(name, isComplete ? value : $"{value} {Keyword}")])];
+            return isReset ? [With(name, value), With(name + "-color", Keyword)]
+                : isInherited || BackgroundSyntax.HasVariable(value) || HasColor(value) ? null
+                : [With(name, $"{value} {Keyword}")];
         }
 
         bool isColor = name.StartsWith("border-", StringComparison.OrdinalIgnoreCase) && name.EndsWith("-color", StringComparison.OrdinalIgnoreCase);
-        return isColor && (isReset || isInherited) ? [With(name, isReset ? Keyword : ThatOfParent)] : null;
+        if (!(isColor || Borders.Contains(name)) || BackgroundSyntax.HasVariable(value))
+            return null;
+        if (isInherited)
+            return isColor ? [With(name, ThatOfParent)] : [With(name, value), With(name + "-color", ThatOfParent)];
+
+        // The other two go back to what the browser has for the element, which the style engine knows.
+        if (isReset)
+            return value.StartsWith("revert", StringComparison.OrdinalIgnoreCase) ? null : [With(name, isColor ? InBorder : $"medium none {InBorder}")];
+
+        var words = BackgroundSyntax.WordsOf(value);
+        if (words.Contains(Keyword))
+            return [With(name, string.Join(' ', words.Select(static word => word == Keyword ? InBorder : word)))];
+
+        return isColor || HasColor(value) ? null : [With(name, $"{value} {InBorder}")];
 
         CssDeclaration With(string name, string value) => new(name, new CssValue(value), declaration.Important);
     }
@@ -122,10 +93,10 @@ internal static partial class CurrentColor
     public static void Apply(CssBox box, IReadOnlyDictionary<string, string> style)
     {
         var parent = box.ParentBox;
-        box.BorderTopColor = ColorOf(BorderColors[0], box.BorderTopColor, parent?.BorderTopColor);
-        box.BorderRightColor = ColorOf(BorderColors[1], box.BorderRightColor, parent?.BorderRightColor);
-        box.BorderBottomColor = ColorOf(BorderColors[2], box.BorderBottomColor, parent?.BorderBottomColor);
-        box.BorderLeftColor = ColorOf(BorderColors[3], box.BorderLeftColor, parent?.BorderLeftColor);
+        box.BorderTopColor = OrOfParent(box.BorderTopColor, parent?.BorderTopColor);
+        box.BorderRightColor = OrOfParent(box.BorderRightColor, parent?.BorderRightColor);
+        box.BorderBottomColor = OrOfParent(box.BorderBottomColor, parent?.BorderBottomColor);
+        box.BorderLeftColor = OrOfParent(box.BorderLeftColor, parent?.BorderLeftColor);
 
         // In a colour of the text the keyword cannot stand for that.
         string around = parent?.Color ?? InLayout;
@@ -142,13 +113,7 @@ internal static partial class CurrentColor
         ResolveIn(box);
         box.Color = Resolve(fill, box.Color);
 
-        string ColorOf(string property, string fallback, string? inherited)
-        {
-            string color = style.GetValueOrDefault(BorderColorPrefix + property) ?? fallback;
-            if (color == ThatOfParent)
-                return inherited ?? Keyword;
-            return CssDeclarationValidator.IsAcceptableDeclarationValue(property, color) ? color : fallback;
-        }
+        static string OrOfParent(string color, string? around) => color == ThatOfParent ? around ?? Keyword : color;
     }
 
     /// <summary>
@@ -184,7 +149,7 @@ internal static partial class CurrentColor
 
     /// <summary>The colour of a border. Where it is shaded, browsers take a light grey for the keyword, as black has no shades.</summary>
     private static string OfBorder(CssBox box, string color, string style) =>
-        !color.Equals(Keyword, StringComparison.OrdinalIgnoreCase) ? color
+        color != InBorder && !color.Equals(Keyword, StringComparison.OrdinalIgnoreCase) ? color
         : style is "inset" or "outset" or "groove" or "ridge" ? "#eeeeee"
         : box.Color;
 
