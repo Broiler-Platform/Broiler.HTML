@@ -235,11 +235,9 @@ internal static partial class PaintWalker
         if (!ReferenceEquals(fragment, page.PropagatedFrom))
             textBackground = TextBackgroundOf(fragment, textBackground, viewport);
 
-        // A clip-path goes by the border box, and for a box on several lines by its part on the first.
-        bool clipPathClipped = TryCreateClipPathItem(
-            fragment, fragment.InlineRects is { Count: > 0 } parts ? parts[0] : bounds, viewport, out var clipPathItem);
-        if (clipPathClipped)
-            items.Add(clipPathItem);
+        var clipPath = ClipPathOf(fragment, viewport);
+        if (clipPath is not null)
+            items.Add(clipPath);
 
         // What clips all of a stacking context lies around it. The rest does not hold for each box in it.
         if (layer is not null)
@@ -292,7 +290,7 @@ internal static partial class PaintWalker
 
         if (layer is { IsStackingContext: true })
             page.Clips.MoveTo(layer.CommonClip);
-        if (clipPathClipped)
+        if (clipPath is not null)
             items.Add(new RestoreItem { Bounds = bounds });
 
         // Restore isolation layer

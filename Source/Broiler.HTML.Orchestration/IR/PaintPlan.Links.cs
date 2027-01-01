@@ -26,10 +26,7 @@ internal sealed partial class PaintPlan
     /// <summary>What moves a box. It is null for one that goes with the page.</summary>
     public Mover? WhatMoves(CssBox box) => _movesBoxes ? LayerOf(box)?.Mover : null;
 
-    /// <summary>
-    /// What shows at a point. It is looked for from the top down, so that a menu comes before the links it covers, and with
-    /// the clips that are painted.
-    /// </summary>
+    /// <summary>What shows at a point.</summary>
     /// <param name="isForLink">
     /// Whether a link is looked for. It is found behind other boxes as well, but not behind one that does not go with the
     /// page: everything on that goes by behind a header that sticks to the window.
@@ -37,46 +34,61 @@ internal sealed partial class PaintPlan
     /// <returns>The link, or null for what is not one or hides it, and what that is painted with.</returns>
     private (CssBox? Link, Layer In)? Find(PointF onPage, RectangleF window, bool isForLink)
     {
+        (CssBox? Link, Layer In)? found = null;
+        LookFromTop(onPage, window, (layer, box, at, isBackground) =>
+        {
+            if (!isBackground)
+                found = isForLink && LinkOf(box, at) is { } link ? (link, layer) : null;
+            else if ((!isForLink || layer.Mover is not null) && ShowsAt(box, at))
+                found = (null, layer);
+
+            return found is not null;
+        });
+        return found;
+    }
+
+    /// <summary>Looks for something in a box that is painted by itself.</summary>
+    /// <param name="at">The point as seen from that box.</param>
+    /// <param name="isBackground">
+    /// Whether it is about the box itself. Before that, it was about what is painted with it, and then about the layers between the
+    /// two.
+    /// </param>
+    /// <returns>Whether there is nothing left to look for below.</returns>
+    private delegate bool Look(Layer layer, CssBox box, Place at, bool isBackground);
+
+    /// <summary>
+    /// Goes through what shows at a point, from the top down, so that a menu comes before the links it covers, and with the clips
+    /// that are painted.
+    /// </summary>
+    private void LookFromTop(PointF onPage, RectangleF window, Look look)
+    {
         var place = new Place(onPage, new Scrolled(window));
-        foreach (var layer in TopLayer.Reverse())
+        if (!TopLayer.Reverse().Any(layer => In(layer, place)))
+            In(Root, place);
+
+        bool In(Layer layer, Place around)
         {
-            if (In(layer, place) is { } found)
-                return found;
-        }
-
-        return In(Root, place);
-
-        (CssBox? Link, Layer In)? In(Layer layer, Place at)
-        {
-            at = at.MovedBy(layer.Mover);
-
-            bool isShown = at.IsShownIn(layer.Clip);
-            if (!layer.Transform.IsIdentity)
-            {
-                // It clips all that is in it, and with a scale of 0 there is nothing to see.
-                if (!isShown || !Matrix3x2.Invert(layer.Transform, out var back))
-                    return null;
-
-                at = at with { Point = (PointF)Vector2.Transform(at.Point.ToVector2(), back), Outside = layer.Clip };
-            }
+            bool isShown = around.MovedBy(layer.Mover).IsShownIn(layer.Clip);
+            if ((!isShown && layer.ClipsAll) || around.In(layer) is not { } at || layer.IsCutAwayAt(at.Point))
+                return false;
 
             int next = layer.Layers.Count - 1;
             for (; next >= 0 && layer.Layers[next].Level >= 0; next--)
             {
-                if (In(layer.Layers[next], at) is { } above)
-                    return above;
+                if (In(layer.Layers[next], at))
+                    return true;
             }
 
-            if (isShown && isForLink && layer.Box is { } box && LinkOf(box, at) is { } link)
-                return (link, layer);
+            if (isShown && layer.Box is { } box && look(layer, box, at, isBackground: false))
+                return true;
 
             for (; next >= 0; next--)
             {
-                if (In(layer.Layers[next], at) is { } below)
-                    return below;
+                if (In(layer.Layers[next], at))
+                    return true;
             }
 
-            return isShown && (!isForLink || layer.Mover is not null) && layer.Box is { } own && ShowsAt(own, at) ? (null, layer) : null;
+            return isShown && layer.Box is { } own && look(layer, own, at, isBackground: true);
         }
     }
 
@@ -86,13 +98,32 @@ internal sealed partial class PaintPlan
     /// The innermost clip around the last of these transforms. It and those around it lie in other coordinates, and the
     /// point is known to be in them.
     /// </param>
-    private readonly record struct Place(PointF Point, Scrolled Scrolled, SizeF Shift = default, Clip? Outside = null)
+    /// <param name="Area">What these clips show, as seen from there. Null if there is none.</param>
+    private readonly record struct Place(PointF Point, Scrolled Scrolled, SizeF Shift = default, Clip? Outside = null, RectangleF? Area = null)
     {
         /// <summary>The same point as seen from what <paramref name="mover"/> has moved.</summary>
         public Place MovedBy(Mover? mover)
         {
             var shift = Scrolled.ShiftOf(mover);
             return this with { Point = Point + Shift - shift, Shift = shift };
+        }
+
+        /// <summary>The same point as seen from in a layer. With a scale of 0 there is nothing to see there, and it is null.</summary>
+        public Place? In(Layer layer)
+        {
+            var at = MovedBy(layer.Mover);
+            if (!layer.ClipsAll)
+                return at;
+            if (!Matrix3x2.Invert(layer.Transform, out var back))
+                return null;
+
+            var area = BoxTransform.PlaceOf(at.ShownIn(layer.Clip), back);
+            return at with
+            {
+                Point = (PointF)Vector2.Transform(at.Point.ToVector2(), back),
+                Outside = layer.Clip,
+                Area = layer.ClipPath is { } clip ? RectangleF.Intersect(area, clip.ClipRect) : area,
+            };
         }
 
         /// <summary>Whether what is in a clip can be seen here.</summary>
@@ -105,6 +136,20 @@ internal sealed partial class PaintPlan
             }
 
             return true;
+        }
+
+        /// <summary>The part of what is in a clip that can be seen, as seen from here.</summary>
+        public RectangleF ShownIn(Clip? clip)
+        {
+            var area = Area ?? RectangleF.FromLTRB(-Far, -Far, Far, Far);
+            for (; clip is not null && clip != Outside; clip = clip.Outer)
+            {
+                var shown = clip.Shape.Rect;
+                shown.Offset((Scrolled.ShiftOf(clip.Mover) - Shift).ToPointF());
+                area = RectangleF.Intersect(area, shown);
+            }
+
+            return area;
         }
     }
 
@@ -146,16 +191,16 @@ internal sealed partial class PaintPlan
     /// Whether a box shows at a point, by itself or with what is painted with it. One with <c>pointer-events: none</c> is
     /// looked through.
     /// </summary>
-    private bool ShowsAt(CssBox box, Place at)
-    {
-        if (box.Visibility == CssConstants.Visible && !box.PointerEvents.Equals(CssConstants.None, StringComparison.OrdinalIgnoreCase)
-            && IsIn(box, at.Point))
-        {
-            return true;
-        }
+    /// <param name="counts">Which boxes are meant, if not all.</param>
+    private bool ShowsAt(CssBox box, Place at, Predicate<CssBox>? counts = null) =>
+        (IsForMouse(box) && IsIn(box, at.Point) && counts?.Invoke(box) != false) || ContentShowsAt(box, at, counts);
 
-        return !HidesContentAt(box, at) && box.Boxes.Exists(child => !_layers.ContainsKey(child) && ShowsAt(child, at));
-    }
+    /// <summary>The same for what is painted with a box, without that itself.</summary>
+    private bool ContentShowsAt(CssBox box, Place at, Predicate<CssBox>? counts = null) =>
+        !HidesContentAt(box, at) && box.Boxes.Exists(child => !_layers.ContainsKey(child) && ShowsAt(child, at, counts));
+
+    private static bool IsForMouse(CssBox box) =>
+        box.Visibility == CssConstants.Visible && !box.PointerEvents.Equals(CssConstants.None, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Whether a point is in a box, or in a part of it on some line. Where a round corner is cut away it is not (CSS
