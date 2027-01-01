@@ -209,6 +209,10 @@ public sealed class HtmlContainer : IDisposable
     public void SetHtmlWithStyleSet(string htmlSource, HtmlStyleSet? baseStyleSet = null, string? baseUrl = null) =>
         HtmlContainerInt.SetHtmlWithStyleSet(htmlSource, baseStyleSet, baseUrl);
 
+    /// <summary>
+    /// Binds a parsed document. Its doctype says whether it is in quirks mode, so the caller need not publish the mode on its thread.
+    /// See <see cref="HtmlContainerInt.SetDocumentWithStyleSet"/>.
+    /// </summary>
     public void SetDocumentWithStyleSet(DomDocument document, HtmlStyleSet? baseStyleSet = null, string? baseUrl = null) =>
         HtmlContainerInt.SetDocumentWithStyleSet(document, baseStyleSet, baseUrl);
 
