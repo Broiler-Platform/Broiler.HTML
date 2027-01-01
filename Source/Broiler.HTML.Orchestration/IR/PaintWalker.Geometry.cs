@@ -196,6 +196,13 @@ internal static partial class PaintWalker
     }
 
     /// <summary>
+    /// What a <c>clip-path</c> leaves of a box and all that is in it. It goes by the border box, and for a box on several lines by its
+    /// part on the first. It is null if nothing is cut away.
+    /// </summary>
+    internal static ClipItem? ClipPathOf(Fragment fragment, RectangleF viewport) =>
+        TryCreateClipPathItem(fragment, fragment.InlineRects is { Count: > 0 } parts ? parts[0] : BoundsOf(fragment), viewport, out var clip) ? clip : null;
+
+    /// <summary>
     /// Builds the clip for a fragment's <c>clip-path</c>, or returns <c>false</c> when it is
     /// <c>none</c> or uses a basic shape the rasterizer does not model. <c>inset()</c> becomes a
     /// rectangular clip, with round corners if it has any, <c>polygon()</c> a polygon clip, and <c>circle()</c>/<c>ellipse()</c> an

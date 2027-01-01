@@ -170,6 +170,7 @@ internal sealed partial class PaintPlan
         bool isPositioned = box.Position is "relative" or "absolute" or "fixed" or "sticky";
         bool holdsFixed = HoldsFixedBoxes(box), hasClipPath = IsSet(fragment.Style.ClipPath);
         bool isPlacedByPage = isPositioned && !ControlPart.IsPlacedForDrawing(box);
+        bool isInvisible = around.IsInvisible || IsFadedAway(box);
         int? level = LevelOf(box, isPlacedByPage);
         bool stacks = isInTopLayer || level is not null || holdsFixed || hasClipPath || CreatesStackingContext(box);
 
@@ -181,6 +182,7 @@ internal sealed partial class PaintPlan
                 IsStackingContext = stacks,
                 Mover = mover,
                 TextFilledBy = around.TextFilledBy,
+                IsInvisible = isInvisible,
             };
             _fragments.Add(fragment);
             _layers[box] = layer;
@@ -200,7 +202,8 @@ internal sealed partial class PaintPlan
             Absolute: isPositioned || holdsFixed || IsPartOfPositionedInline(box) ? content : around.Absolute,
             Fixed: holdsFixed ? content : around.Fixed,
             HasWidth: hasWidth,
-            TextFilledBy: PaintWalker.IsClippedToText(fragment) ? [.. around.TextFilledBy, fragment] : around.TextFilledBy);
+            TextFilledBy: PaintWalker.IsClippedToText(fragment) ? [.. around.TextFilledBy, fragment] : around.TextFilledBy,
+            IsInvisible: isInvisible);
 
         int layersBefore = _fragments.Count;
         AddInside(box, fragment, stacks ? layer! : context, inside, contentClip == clip ? null : inside with { Flow = content with { Clip = clip } });
@@ -328,7 +331,8 @@ internal sealed partial class PaintPlan
     /// <param name="Fixed">What holds <c>position: fixed</c> boxes.</param>
     /// <param name="HasWidth">Whether there is a width for boxes that have none of their own.</param>
     /// <param name="TextFilledBy">The boxes whose background shows through the text, from the outside in.</param>
-    private readonly record struct Surroundings(Holder Flow, Holder Absolute, Holder Fixed, bool HasWidth, Fragment[] TextFilledBy)
+    /// <param name="IsInvisible">Whether it is all faded away, by an <c>opacity</c> of 0.</param>
+    private readonly record struct Surroundings(Holder Flow, Holder Absolute, Holder Fixed, bool HasWidth, Fragment[] TextFilledBy, bool IsInvisible = false)
     {
         public static readonly Surroundings Viewport = new(default, default, new Holder(null, Mover.Window), HasWidth: true, []);
     }
@@ -374,8 +378,14 @@ internal sealed partial class PaintPlan
         /// <summary>The boxes around it whose background shows through its text, from the outside in.</summary>
         public Fragment[] TextFilledBy { get; init; } = [];
 
+        /// <summary>Whether nobody can see it or anything in it, as it is faded away.</summary>
+        public bool IsInvisible { get; init; }
+
         /// <summary>The layers in the stacking context, from the bottom up. There are none if it does not create one.</summary>
         public IReadOnlyList<Layer> Layers => _layers ?? [];
+
+        /// <summary>Whether some of them lie below what is painted with the box itself.</summary>
+        public bool HasLayersBelow => _layers is [{ Level: < 0 }, ..];
 
         public void Add(Layer layer) => (_layers ??= []).Add(layer);
 

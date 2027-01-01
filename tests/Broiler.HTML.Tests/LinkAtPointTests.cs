@@ -169,6 +169,9 @@ public sealed class LinkAtPointTests
     [InlineData("<div style=\"overflow: hidden; height: 20px; padding: 20px\"><a href=\"/page\" style=\"display: block; height: 100px\">x</a></div>", "/page")]
     [InlineData("<div style=\"overflow: hidden; height: 0\"><a href=\"/closed\" style=\"display: block; height: 100px\">x</a></div>", null)]
     [InlineData("<div style=\"contain: paint; height: 20px\"><a href=\"/page\" style=\"display: block; height: 100px\">x</a></div>", null)]
+    [InlineData("<a href=\"/page\" style=\"display: block; height: 100px\">x</a><a href=\"/menu\" style=\"MENU; clip-path: inset(0 0 60% 0)\">x</a>", "/page")]
+    [InlineData("<a href=\"/page\" style=\"display: block; height: 100px\">x</a><a href=\"/menu\" style=\"MENU; clip-path: inset(0 0 20% 0)\">x</a>", "/menu")]
+    [InlineData("<div style=\"clip-path: polygon(0 0, 100% 0, 0 30%)\"><a href=\"/menu\" style=\"display: block; height: 100px\">x</a></div>", null)]
     [InlineData("<a href=\"/first\" style=\"display: block; height: 100px\">x</a><a href=\"/later\" style=\"display: block; height: 100px; margin-top: -60px\">x</a>", "/later")]
     public void The_Upper_Link_Is_Found(string body, string? link)
     {

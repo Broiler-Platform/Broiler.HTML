@@ -526,6 +526,10 @@ internal sealed class LayoutTreeBuilder
 
         if (engine != null && _htmlContainer != null && box.SourceElement is { } element)
             FieldContent.Arrange(box, element, _htmlContainer.FormState, engine, baseUrl);
+
+        // The box is taken out of the tree then.
+        if (box.Display == "contents")
+            FieldLabel.AddContents(box);
     }
 
     /// <summary>
