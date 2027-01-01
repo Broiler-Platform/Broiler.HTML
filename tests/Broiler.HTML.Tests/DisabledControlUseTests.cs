@@ -128,6 +128,38 @@ public sealed class DisabledControlUseTests
         Assert.Equal([(GraphicsCursor)cursor], shown);
     }
 
+    /// <summary>A menu that is fixed to the window can be longer than the page, and the mouse pointer changes there as well.</summary>
+    [Fact]
+    public void The_Cursor_Changes_Below_The_End_Of_The_Page()
+    {
+        using var page = FieldPage.Of(
+            $"<style>body{{margin:0}}</style><div style=\"position:fixed;left:0;top:0\"><button{Style}>One</button><button disabled{Style}>Two</button></div>");
+        var shown = new List<GraphicsCursor>();
+        foreach (var place in new[] { new PointF(50, 15), new PointF(50, 45) })
+            page.Container.HtmlContainerInt.HandleMouseMove(new ControlAdapter(place, leftMouseButton: false, rightMouseButton: false, cursorChanged: shown.Add), place);
+
+        Assert.True(page.Container.ActualSize.Height < 30);
+        Assert.Equal([GraphicsCursor.Hand, GraphicsCursor.Default], shown);
+    }
+
+    /// <summary>A script can lock a field at any time, and open it again.</summary>
+    [Theory]
+    [InlineData("disabled")]
+    [InlineData("readonly")]
+    public void A_Script_Can_Lock_A_Field(string attribute)
+    {
+        using var page = Open("C", "<input id=\"c\"");
+        var element = page.Document.GetElementById("c")!;
+
+        element.SetAttribute(attribute, "");
+        page.Container.PerformLayout();
+        Assert.Null(page.Container.GetEditableInputAt(new PointF(50, 15)));
+
+        element.RemoveAttribute(attribute);
+        page.Container.PerformLayout();
+        Assert.NotNull(page.Container.GetEditableInputAt(new PointF(50, 15)));
+    }
+
     private static FieldPage Open(string html, string control)
     {
         int at = html.IndexOf('C', StringComparison.Ordinal), end = html.IndexOf('<', at);

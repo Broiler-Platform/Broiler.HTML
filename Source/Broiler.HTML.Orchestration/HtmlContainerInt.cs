@@ -2497,14 +2497,14 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// <summary>The part of the page that shows in <paramref name="window"/>.</summary>
     private RectangleF OnPage(RectangleF window) => new(OffsetByScroll(window.Location), window.Size);
 
-    /// <summary>Whether the mouse is on the page, or on a link below its end: a fixed menu may be longer than the page.</summary>
+    /// <summary>Whether the mouse is on the page, or on a link or button below its end: a fixed menu may be longer than the page.</summary>
     private bool IsMouseInContainer(PointF location)
     {
         return (location.X >= Location.X
                 && location.X <= Location.X + ActualSize.Width
                 && location.Y >= Location.Y + ScrollOffset.Y
                 && location.Y <= Location.Y + ScrollOffset.Y + ActualSize.Height)
-            || GetLinkBoxAt(OffsetByScroll(location)) is not null;
+            || GetLinkOrButtonAt(OffsetByScroll(location)) is not null;
     }
 
     private void Dispose(bool all)
