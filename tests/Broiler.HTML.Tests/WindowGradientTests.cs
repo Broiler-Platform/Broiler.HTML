@@ -39,6 +39,7 @@ public sealed class WindowGradientTests
     [InlineData("linear-gradient(90deg in oklch, red, blue)")]
     [InlineData("linear-gradient(transparent, rgba(0, 0, 0, .6))", "background-color:#fc0")]
     [InlineData("linear-gradient(30deg, white, transparent)", "background-color:#06c")]
+    [InlineData("linear-gradient(to top left, #c00 50%, #fff 50%)")]
     [InlineData("radial-gradient(circle at 25px 25px, #c00 10px, transparent 11px), linear-gradient(#fff, #8cf)", "background-size:50px 50px, 100% 100%")]
     public void A_Gradient_Looks_As_In_An_Image(string gradient, string style = "") =>
         WindowPaint.AssertLikeAnImage($"<div style=\"width:{Width}px;height:{Height}px;background-image:{gradient};{style}\"></div>");

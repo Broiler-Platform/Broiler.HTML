@@ -69,7 +69,7 @@ internal static partial class PaintWalker
             string direction = string.Join(" ", words);
             if (direction.StartsWith("to ", StringComparison.OrdinalIgnoreCase))
             {
-                info.Angle = ParseCssDirection(direction);
+                info.Angle = ParseCssDirection(direction, box);
                 isPrelude = true;
             }
             else if (CssAngle.TryParseDegrees(direction, out float degrees))
@@ -308,19 +308,24 @@ internal static partial class PaintWalker
     /// Parses a CSS gradient direction keyword (e.g. "to bottom", "to top right")
     /// into degrees (CSS convention: 0=top, 90=right, 180=bottom, 270=left).
     /// </summary>
-    private static float ParseCssDirection(string direction)
+    /// <param name="box">
+    /// The size the gradient is drawn at. One to a corner is turned so that the colour in its middle runs through the two
+    /// corners beside that one (CSS Images 3 §3.1.1). Only in a square is that 45 degrees.
+    /// </param>
+    private static float ParseCssDirection(string direction, SizeF box)
     {
+        float toTopRight = (float)(Math.Atan2(box.Height, box.Width) * 180d / Math.PI);
         string dir = direction.Trim().ToLowerInvariant();
         return dir switch
         {
             "to top" => 0f,
-            "to top right" or "to right top" => 45f,
+            "to top right" or "to right top" => toTopRight,
             "to right" => 90f,
-            "to bottom right" or "to right bottom" => 135f,
+            "to bottom right" or "to right bottom" => 180f - toTopRight,
             "to bottom" => 180f,
-            "to bottom left" or "to left bottom" => 225f,
+            "to bottom left" or "to left bottom" => 180f + toTopRight,
             "to left" => 270f,
-            "to top left" or "to left top" => 315f,
+            "to top left" or "to left top" => 360f - toTopRight,
             _ => 180f,
         };
     }
