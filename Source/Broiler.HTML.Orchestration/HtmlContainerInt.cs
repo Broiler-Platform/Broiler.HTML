@@ -33,6 +33,7 @@ namespace Broiler.HTML.Orchestration;
 public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 {
     private HTML.Core.Core.ISelectionHandler? _selectionHandler;
+    private bool _isMouseDown;
     private ImageDownloader? _imageDownloader;
     private HtmlStyleSet _styleSet;
     private bool _loadComplete;
@@ -1977,7 +1978,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         try
         {
-            _selectionHandler?.HandleMouseDown(parent, InLayout(location), IsMouseInContainer(location));
+            _isMouseDown = IsMouseInContainer(location);
+            _selectionHandler?.HandleMouseDown(parent, InLayout(location), _isMouseDown);
         }
         catch (Exception ex)
         {
@@ -1994,6 +1996,7 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         try
         {
+            _isMouseDown = false;
             if (_selectionHandler == null)
                 return;
 
@@ -2022,7 +2025,8 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
 
         try
         {
-            if (_selectionHandler != null && IsMouseInContainer(location))
+            // Whoever drags the mouse over the text may leave the page with it, and go on to its end.
+            if (_selectionHandler != null && (_isMouseDown || IsMouseInContainer(location)))
                 _selectionHandler.HandleMouseMove(parent, InLayout(location));
         }
         catch (Exception ex)
