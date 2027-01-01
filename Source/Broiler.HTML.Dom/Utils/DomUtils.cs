@@ -351,7 +351,7 @@ internal sealed class DomUtils
             // append the text of selected word (handle partial selected words), unless it is not painted
             if (boxWord.Selected && box.Visibility == CssConstants.Visible)
             {
-                sb.Append(GetSelectedWord(boxWord, true));
+                sb.Append(GetSelectedWord(boxWord));
                 lastWordIndex = sb.Length;
             }
         }
@@ -553,21 +553,19 @@ internal sealed class DomUtils
                 return;
         }
 
-        if (box.Words.Count > 0)
+        if (isPage)
+        {
+            // The words have the letters that are shown, which are others in small capitals or with text-transform. Nothing that is hidden is made
+            // into words, and neither is the space between two elements.
+            sb.Append(EncodeText(box, box.Text.ToString()));
+        }
+        else
         {
             foreach (var word in box.Words)
             {
-                if (selectedBoxes == null || word.Selected)
-                {
-                    var wordText = GetSelectedWord(word, selectedBoxes != null);
-                    sb.Append(EncodeText(box, wordText));
-                }
+                if (word.Selected)
+                    sb.Append(EncodeText(box, GetSelectedWord(word)));
             }
-        }
-        else if (isPage)
-        {
-            // Nothing that is hidden is made into words, and neither is the space between two elements.
-            sb.Append(EncodeText(box, box.Text.ToString()));
         }
 
         foreach (var childBox in box.Boxes)
@@ -585,10 +583,17 @@ internal sealed class DomUtils
     /// The text of <paramref name="box"/> as it stands in HTML. In a style sheet or a script nothing is escaped, as nothing in there is markup. That is
     /// not so in those of an SVG.
     /// </summary>
-    private static string EncodeText(CssBox box, string text) =>
-        box.ParentBox?.SourceElement is { } element && HtmlSerializer.IsRawTextElement(element.LocalName, element.NamespaceUri)
+    private static string EncodeText(CssBox box, string text)
+    {
+        // The letters of small capitals are in boxes of their own, in that of their text.
+        var around = box.ParentBox;
+        while (around is { SourceElement: null })
+            around = around.ParentBox;
+
+        return around?.SourceElement is { } element && HtmlSerializer.IsRawTextElement(element.LocalName, element.NamespaceUri)
             ? text
             : WebUtility.HtmlEncode(text);
+    }
 
     private static void WriteHtmlTag(StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen)
     {
@@ -647,20 +652,20 @@ internal sealed class DomUtils
         sb.AppendLine("</style>");
     }
 
-    private static string GetSelectedWord(CssRect rect, bool selectedText)
+    private static string GetSelectedWord(CssRect rect)
     {
         if (rect.Text == null)
             return string.Empty;
 
-        if (selectedText && rect.SelectedStartIndex > -1 && rect.SelectedEndIndexOffset > -1)
+        if (rect.SelectedStartIndex > -1 && rect.SelectedEndIndexOffset > -1)
         {
             return rect.Text[rect.SelectedStartIndex..rect.SelectedEndIndexOffset];
         }
-        else if (selectedText && rect.SelectedStartIndex > -1)
+        else if (rect.SelectedStartIndex > -1)
         {
             return string.Concat(rect.Text.AsSpan(rect.SelectedStartIndex), rect.HasSpaceAfter ? " " : "");
         }
-        else if (selectedText && rect.SelectedEndIndexOffset > -1)
+        else if (rect.SelectedEndIndexOffset > -1)
         {
             return rect.Text[..rect.SelectedEndIndexOffset];
         }
