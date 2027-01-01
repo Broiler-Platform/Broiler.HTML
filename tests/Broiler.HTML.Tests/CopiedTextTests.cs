@@ -1,6 +1,4 @@
 using Broiler.Dom.Html;
-using Broiler.HTML.Core.Entities;
-using Broiler.HTML.Dom.Utils;
 using Broiler.HTML.Image;
 
 namespace Broiler.HTML.Tests;
@@ -38,7 +36,7 @@ public sealed class CopiedTextTests
 
         Assert.Equal(expected, container.GetSelectedText()?.ReplaceLineEndings("\n"));
 
-        string html = DomUtils.GenerateHtml(container.HtmlContainerInt.Root, HtmlGenerationStyle.Inline, onlySelected: true);
+        string html = Assert.IsType<string>(container.HtmlContainerInt.GetSelectedHtml());
         Assert.Equal(expected, HtmlDocumentParser.ParseDocument(html).Document.Descendants().OfType<Broiler.Dom.DomElement>().Single(static element => element.LocalName == "p").TextContent);
     }
 }

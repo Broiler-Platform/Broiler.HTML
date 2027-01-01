@@ -60,6 +60,10 @@ internal sealed class RendererSelectorState : ICssSelectorStateProvider
         return new RendererSelectorState(container.VisitedLinkPredicate, baseUrl, FragmentTargetOf(document, container.TargetFragment));
     }
 
+    /// <summary>The same without the links that the user has visited, for what leaves the page.</summary>
+    internal static RendererSelectorState WithoutHistory(HtmlContainerInt container, DomDocument? document) =>
+        new(isVisited: null, baseUrl: null, FragmentTargetOf(document, container.TargetFragment));
+
     public CssUserActionState GetUserActionState(DomElement element) => CssUserActionStateMarkup.Read(element);
 
     public CssElementState GetElementState(DomElement element)

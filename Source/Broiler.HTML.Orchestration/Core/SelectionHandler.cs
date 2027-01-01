@@ -225,7 +225,7 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
         if (!_htmlContainer.IsSelectionEnabled)
             return;
 
-        var html = DomUtils.GenerateHtml(_root, HtmlGenerationStyle.Inline, true);
+        var html = GenerateSelectedHtml();
         var plainText = DomUtils.GetSelectedPlainText(_root);
 
         if (!string.IsNullOrEmpty(plainText))
@@ -233,7 +233,8 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
     }
 
     public string? GetSelectedText() => _htmlContainer.IsSelectionEnabled ? DomUtils.GetSelectedPlainText(_root) : null;
-    public string? GetSelectedHtml() => _htmlContainer.IsSelectionEnabled ? DomUtils.GenerateHtml(_root, HtmlGenerationStyle.Inline, true) : null;
+    public string? GetSelectedHtml() => _htmlContainer.IsSelectionEnabled ? GenerateSelectedHtml() : null;
+    private string GenerateSelectedHtml() => DomUtils.GenerateSelectedHtml(_root, _htmlContainer.StylesOfCopy(_root).Of);
     public int GetSelectingStartIndex(CssRect word) => word == (_backwardSelection ? _selectionEnd : _selectionStart) ? (_backwardSelection ? _selectionEndIndex : _selectionStartIndex) : -1;
     public int GetSelectedEndIndexOffset(CssRect word) => word == (_backwardSelection ? _selectionStart : _selectionEnd) ? (_backwardSelection ? _selectionStartIndex : _selectionEndIndex) : -1;
     public double GetSelectedStartOffset(CssRect word) => word == (_backwardSelection ? _selectionEnd : _selectionStart) ? (_backwardSelection ? _selectionEndOffset : _selectionStartOffset) : -1;
@@ -361,7 +362,7 @@ internal sealed class SelectionHandler : Core.ISelectionHandler, ISelectionHandl
     {
         if (_dragDropData == null)
         {
-            var html = DomUtils.GenerateHtml(_root, HtmlGenerationStyle.Inline, true);
+            var html = GenerateSelectedHtml();
             var plainText = DomUtils.GetSelectedPlainText(_root);
 
             _dragDropData = control.Adapter.GetClipboardDataObject(html, plainText);

@@ -15,6 +15,13 @@ using Broiler.HTML.Core.Utils;
 
 namespace Broiler.HTML.Dom.Utils;
 
+/// <summary>
+/// The declarations that go into a copy of a page with <paramref name="box"/>, which is an element or a text. Null for a text that needs none, and for an
+/// element that has those in its <c>style</c> attribute.
+/// </summary>
+/// <param name="isOutermost">Whether what is around it is not copied.</param>
+internal delegate IReadOnlyCollection<KeyValuePair<string, string>>? CopiedStyle(CssBox box, bool isOutermost);
+
 internal sealed class DomUtils
 {
     public static bool IsInBox(CssBox box, PointF location)
@@ -321,24 +328,21 @@ internal sealed class DomUtils
         return sb.ToString(0, lastWordIndex).Trim();
     }
 
-    public static string GenerateHtml(CssBox? root, HtmlGenerationStyle styleGen = HtmlGenerationStyle.Inline, bool onlySelected = false)
+    public static string GenerateHtml(CssBox? root, HtmlGenerationStyle styleGen = HtmlGenerationStyle.Inline)
     {
         var sb = new StringBuilder();
-
         if (root != null)
-        {
-            Dictionary<CssBox, bool>? selectedBoxes = null;
-            CssBox? selectionRoot = null;
+            WriteHtml(sb, root, styleGen, selectedBoxes: null, selectionRoot: null, styleOf: null);
 
-            if (onlySelected)
-            {
-                selectedBoxes = CollectSelectedBoxes(root);
-                selectionRoot = GetSelectionRoot(root, selectedBoxes);
-            }
+        return sb.ToString();
+    }
 
-            WriteHtml(sb, root, styleGen, selectedBoxes, selectionRoot);
-        }
-
+    /// <summary>The HTML that the selected part of a page is copied as.</summary>
+    public static string GenerateSelectedHtml(CssBox root, CopiedStyle styleOf)
+    {
+        var sb = new StringBuilder();
+        var selectedBoxes = CollectSelectedBoxes(root);
+        WriteHtml(sb, root, HtmlGenerationStyle.Inline, selectedBoxes, GetSelectionRoot(root, selectedBoxes), styleOf);
         return sb.ToString();
     }
 
@@ -491,18 +495,31 @@ internal sealed class DomUtils
         }
 
         // if the selection root doesn't contained any named boxes in it then we must go one level up, otherwise we will miss the selection root box formatting
-        if (ContainsNamedBox(selectionRoot))
-            return selectionRoot;
+        if (!ContainsNamedBox(selectionRoot))
+            selectionRoot = ElementAround(selectionRoot);
 
-        // The tree root has no parent to go up to; it then stays the selection root.
-        selectionRootRun = selectionRoot.ParentBox;
-        while (selectionRootRun is { ParentBox: not null, HtmlTag: null })
-            selectionRootRun = selectionRootRun.ParentBox;
-
-        if (selectionRootRun?.HtmlTag != null)
-            selectionRoot = selectionRootRun;
+        // As in browsers, a link is copied with any part of it, and a table with its rows and cells, which are none without it. It is the same with a button
+        // and a list of options.
+        bool isInTable = true;
+        for (var box = selectionRoot; box != null; box = box.ParentBox)
+        {
+            string? name = box.HtmlTag?.Name;
+            isInTable &= name is null or "tr" or "tbody" or "thead" or "tfoot" or "table";
+            if (box.IsClickable || name == "select" || (isInTable && name == "table"))
+                selectionRoot = ElementAround(box);
+        }
 
         return selectionRoot;
+
+        // The tree root has no parent to go up to; it then stays the selection root.
+        static CssBox ElementAround(CssBox box)
+        {
+            var around = box.ParentBox;
+            while (around is { ParentBox: not null, HtmlTag: null })
+                around = around.ParentBox;
+
+            return around?.HtmlTag != null ? around : box;
+        }
     }
 
     private static bool ContainsNamedBox(CssBox box)
@@ -521,7 +538,9 @@ internal sealed class DomUtils
     /// </summary>
     private static bool IsFormField(CssBox box) => box.HtmlTag?.Name.ToLowerInvariant() is "input" or "select" or "textarea";
 
-    private static void WriteHtml(StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen, Dictionary<CssBox, bool>? selectedBoxes, CssBox? selectionRoot)
+    private static void WriteHtml(
+        StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen, Dictionary<CssBox, bool>? selectedBoxes, CssBox? selectionRoot, CopiedStyle? styleOf,
+        bool isOutermost = false)
     {
         if (box is PlaceholderBox or SvgCopiesBox || (box.HtmlTag != null && selectedBoxes != null && !selectedBoxes.ContainsKey(box)))
             return;
@@ -530,12 +549,23 @@ internal sealed class DomUtils
         if (isPage && box is GeneratedBox)
             return;
 
+        // A text has the style of its element. If that is not copied, the text needs an element of its own for it.
+        if (box.HtmlTag == null && styleOf != null && !ContainsNamedBox(box))
+        {
+            string style = StyleAttribute(styleOf(box, isOutermost));
+            int start = sb.Length;
+            WriteHtml(sb, box, styleGen, selectedBoxes, selectionRoot, styleOf: null);
+            if (style.Length > 0 && sb.Length > start)
+                sb.Insert(start, $"<span{style}>").Append("</span>");
+            return;
+        }
+
         if (box.HtmlTag != null)
         {
             if (box.HtmlTag.Name != "link" || !box.HtmlTag.Attributes.TryGetValue("href", out string? value) ||
                 (!value.StartsWith("property", StringComparison.Ordinal) && !value.StartsWith("method", StringComparison.Ordinal)))
             {
-                WriteHtmlTag(sb, box, styleGen);
+                WriteHtmlTag(sb, box, styleGen, styleOf?.Invoke(box, isOutermost));
                 if (box == selectionRoot)
                     sb.Append("<!--StartFragment-->");
             }
@@ -570,7 +600,7 @@ internal sealed class DomUtils
         }
 
         foreach (var childBox in box.Boxes)
-            WriteHtml(sb, childBox, styleGen, selectedBoxes, selectionRoot);
+            WriteHtml(sb, childBox, styleGen, selectedBoxes, selectionRoot, styleOf, isOutermost: box == selectionRoot || (isOutermost && box.HtmlTag == null));
 
         if (box.HtmlTag != null && !box.HtmlTag.IsSingle)
         {
@@ -596,16 +626,16 @@ internal sealed class DomUtils
             : WebUtility.HtmlEncode(text);
     }
 
-    private static void WriteHtmlTag(StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen)
+    /// <param name="copiedStyle">What it has in a copy of the page instead of its <c>style</c> attribute.</param>
+    private static void WriteHtmlTag(StringBuilder sb, CssBox box, HtmlGenerationStyle styleGen, IReadOnlyCollection<KeyValuePair<string, string>>? copiedStyle)
     {
         if (box.HtmlTag == null)
             throw new InvalidOperationException("Only a box with an HTML tag is written as a tag.");
 
         sb.Append($"<{box.HtmlTag.Name}");
 
-        // Preserve authored inline declarations. Stylesheet rules remain represented by
-        // their class/id attributes; the renderer no longer maintains a second selector
-        // index solely for HTML serialization.
+        // Preserve authored inline declarations. In the HTML of a page, stylesheet rules
+        // remain represented by their class/id attributes.
         var tagStyles = new Dictionary<string, string>();
 
         // The tags in an SVG have got the colours that they are painted in. The page may say something else.
@@ -634,17 +664,16 @@ internal sealed class DomUtils
         }
 
         // if inline style insert the style tag with all collected style properties
-        if (styleGen == HtmlGenerationStyle.Inline && tagStyles.Count > 0)
-        {
-            sb.Append(" style=\"");
-            foreach (var style in tagStyles)
-                sb.Append($"{style.Key}: {WebUtility.HtmlEncode(style.Value)}; ");
-            sb.Remove(sb.Length - 1, 1);
-            sb.Append('"');
-        }
+        if (styleGen == HtmlGenerationStyle.Inline)
+            sb.Append(StyleAttribute(copiedStyle ?? tagStyles));
 
         sb.Append(box.HtmlTag.IsSingle ? "/>" : ">");
     }
+
+    private static string StyleAttribute(IReadOnlyCollection<KeyValuePair<string, string>>? style) =>
+        style is { Count: > 0 }
+            ? $" style=\"{string.Join(' ', style.Select(static declaration => $"{declaration.Key}: {WebUtility.HtmlEncode(declaration.Value)};"))}\""
+            : string.Empty;
 
     private static void WriteStylesheet(StringBuilder sb, HtmlStyleSet styleSet)
     {
