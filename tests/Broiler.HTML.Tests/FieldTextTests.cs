@@ -53,6 +53,44 @@ public sealed class FieldTextTests : IDisposable
         }
     }
 
+    /// <summary>A type that the standard does not know stands for a text (HTML §4.10.5), as does one with a space in it.</summary>
+    /// <remarks>Such a field did not show its value, and nobody could type into it.</remarks>
+    [Theory]
+    [InlineData("")]
+    [InlineData("phone")]
+    [InlineData("username")]
+    [InlineData("datetime")]
+    [InlineData("textarea")]
+    [InlineData("text ")]
+    [InlineData(" password ")]
+    [InlineData("hidden ")]
+    [InlineData("chec\u212Abox")]
+    public void A_Type_That_Nobody_Knows_Is_A_Text(string type)
+    {
+        Assert.Equal("value", TextIn($"<input type=\"{type}\" value=\"value\">"));
+
+        using var page = FieldPage.Of($"<input id=\"f\" type=\"{type}\" placeholder=\"hint\">");
+        Assert.Equal("text", page.Container.GetEditableInputAt(page.Inside("f"))?.Type);
+        Assert.True(page.Container.SetEditableInputValueAtDocumentPoint(page.Inside("f"), "typed"));
+        page.Container.PerformLayout();
+        Assert.Equal("typed", Assert.Single(page.Texts).Text);
+    }
+
+    /// <summary>A host is given the type in small letters, however the page writes it, and no field that is not typed into.</summary>
+    [Theory]
+    [InlineData("Text", "text")]
+    [InlineData("EMAIL", "email")]
+    [InlineData("PassWord", "password")]
+    [InlineData("DATE", null)]
+    [InlineData("CheckBox", null)]
+    [InlineData("Submit", null)]
+    public void A_Type_Can_Be_Written_In_Any_Letter_Case(string type, string? expected)
+    {
+        using var page = FieldPage.Of($"<input id=\"f\" type=\"{type}\">");
+
+        Assert.Equal(expected, page.Container.GetEditableInputAt(page.Inside("f"))?.Type);
+    }
+
     [Theory]
     [InlineData("date", "2026-06-05", "06/05/2026", "05.06.2026")]
     [InlineData("month", "2026-06", "June 2026", "Juni 2026")]
