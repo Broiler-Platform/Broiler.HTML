@@ -40,6 +40,8 @@ public sealed class PageExportTests
     [InlineData("<style>summary { list-style-type: '+ ' }</style><details><summary>one</summary>two</details><details><summary><button>three</button></summary></details>")]
     [InlineData("<style>summary::marker { content: '+ ' }</style><details><summary>one</summary>two</details>")]
     [InlineData("<style>summary { list-style-position: outside }</style><details><summary>one</summary>two</details>")]
+    [InlineData("<p>&amp;lt;b&amp;gt; &amp;copy;</p><pre>if (a &amp;lt; b)</pre><textarea>&amp;lt;</textarea><button>&amp;lt;</button><input value=\"&amp;lt;\">")]
+    [InlineData("<p style=\"word-break:break-all\">a &amp;lt; b</p><p style=\"white-space:pre-wrap\">a  &amp;lt; b</p><xmp>&lt;</xmp>")]
     public void It_Is_The_Page(string page)
     {
         using var container = TiledPaint.Lay(page, 400, 300);
