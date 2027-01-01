@@ -491,13 +491,14 @@ internal sealed class LayoutTreeBuilder
         // before child style cascading so children see the correct parent display value.
         BlockifyFloat(box);
 
-        PushTextDecorationDown(box);
-
         // CSS Animations §3: Resolve animation keyframe values for static
         // rendering.  After all CSS rules and inline styles are applied,
         // check if the box has an animation-name that references a known
         // @keyframes rule and apply the computed animated values.
-        CssAnimationResolver.ResolveAnimations(box, styleSet.AuthorStyleSheet);
+        ResolveAnimations(box, box.SourceElement, null, styleSet, engine);
+
+        // An underline can come from an animation.
+        PushTextDecorationDown(box);
 
         // Blanks between the rows and cells of a table and between items are never shown, even if the page keeps all others.
         if (HoldsItems(box) || box.Display is "table" or "inline-table" or "table-row" or "table-row-group" or "table-header-group" or "table-footer-group")
@@ -521,7 +522,7 @@ internal sealed class LayoutTreeBuilder
         // after child style cascading to avoid modifying the child list
         // during iteration.
         if (box.HtmlTag != null && (hasBeforeRules || hasAfterRules || box.IsBrElement))
-            ApplyPseudoElementBoxes(box, engine, baseUrl, hasBeforeRules, hasAfterRules);
+            ApplyPseudoElementBoxes(box, styleSet, engine, baseUrl, hasBeforeRules, hasAfterRules);
 
         if (engine != null && _htmlContainer != null && box.SourceElement is { } element)
             FieldContent.Arrange(box, element, _htmlContainer.FormState, engine, baseUrl);
@@ -683,11 +684,21 @@ internal sealed class LayoutTreeBuilder
         || (!ReferenceEquals(styleSet.UserAgentStyleSheet, HtmlStyleSet.Default.UserAgentStyleSheet)
             && RendererStyleQueries.HasGeneratedPseudoElementRules(styleSet.UserAgentStyleSheet, before));
 
+    /// <summary>Gives a box what its animations make of it, but for what an important declaration has set (CSS Cascade 5 §6.1).</summary>
+    /// <param name="element">The element that the box is for, or the one that has the <paramref name="pseudoElement"/>.</param>
+    private static void ResolveAnimations(
+        CssBox box, Broiler.Dom.DomElement? element, string? pseudoElement, HtmlStyleSet styleSet, CSS.Dom.CssStyleEngine? engine)
+    {
+        if (CssAnimationResolver.IsAnimated(box))
+            CssAnimationResolver.ResolveAnimations(box, styleSet.AuthorStyleSheet, SharedRendererCascade.ImportantProperties(element, pseudoElement, engine));
+    }
+
     /// <summary>
     /// Creates generated-content boxes from the shared pseudo-element cascade.
     /// </summary>
     private void ApplyPseudoElementBoxes(
         CssBox box,
+        HtmlStyleSet styleSet,
         Broiler.CSS.Dom.CssStyleEngine? engine,
         Uri baseUrl,
         bool hasBeforeRules,
@@ -701,14 +712,14 @@ internal sealed class LayoutTreeBuilder
         {
             var before = engine.GetCascadedStyle(box.SourceElement, "::before");
             if (before.ContainsKey("content"))
-                CreatePseudoElementBox(box, before, isBefore: true, baseUrl);
+                CreatePseudoElementBox(box, before, isBefore: true, styleSet, engine, baseUrl);
         }
 
         if (hasAfterRules)
         {
             var after = engine.GetCascadedStyle(box.SourceElement, "::after");
             if (after.ContainsKey("content"))
-                CreatePseudoElementBox(box, after, isBefore: false, baseUrl);
+                CreatePseudoElementBox(box, after, isBefore: false, styleSet, engine, baseUrl);
         }
     }
 
@@ -722,6 +733,8 @@ internal sealed class LayoutTreeBuilder
         CssBox parentBox,
         IReadOnlyDictionary<string, string> properties,
         bool isBefore,
+        HtmlStyleSet styleSet,
+        CSS.Dom.CssStyleEngine engine,
         Uri baseUrl)
     {
         // Determine content value — skip generation for "none" and "normal".
@@ -757,6 +770,8 @@ internal sealed class LayoutTreeBuilder
         // A floated pseudo-element is block-level, as a floated element is (CSS2.1 §9.7); left
         // inline, a floated ::after with text laid out no content and painted nothing.
         BlockifyFloat(pseudoBox);
+
+        ResolveAnimations(pseudoBox, parentBox.SourceElement, isBefore ? "::before" : "::after", styleSet, engine);
 
         _generatedContent.Add(pseudoBox, properties);
 

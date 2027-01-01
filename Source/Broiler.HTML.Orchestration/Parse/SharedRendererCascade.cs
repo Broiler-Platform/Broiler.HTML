@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Broiler.HTML.Core;
 using Broiler.HTML.Orchestration.Grids;
 using Broiler.Layout.Engine;
@@ -134,6 +135,26 @@ internal static class SharedRendererCascade
         IndividualTransforms.Apply(box, style);
         OverflowDirections.Apply(box, style);
         GridAreas.Apply(box, style);
+    }
+
+    /// <summary>
+    /// The properties of an element, or of its <paramref name="pseudoElement"/>, that an important declaration has won, by the names that
+    /// layout has for them. Some go through the cascade by others (<see cref="DeclarationRewriter"/>).
+    /// </summary>
+    internal static IReadOnlySet<string>? ImportantProperties(
+        Broiler.Dom.DomElement? element, string? pseudoElement, CSS.Dom.CssStyleEngine? engine)
+    {
+        if (element is null || engine is null)
+            return null;
+
+        var names = engine.GetImportantProperties(element, pseudoElement, includeInlineStyle: true)
+            .Select(DeclarationRewriter.NameInLayout).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // Layout has one position for both directions.
+        if (names.Contains("background-position-x") || names.Contains("background-position-y"))
+            names.Add("background-position");
+
+        return names;
     }
 
     /// <summary>Finds the canonical <see cref="Broiler.Dom.DomDocument"/> behind a box tree, if any.</summary>

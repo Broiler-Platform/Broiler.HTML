@@ -188,8 +188,15 @@ internal sealed class SvgDocument
         var style = StyleOf(element);
         return name =>
             (SvgTextSpacing.IsSpacing(name) ? style?.GetValueOrDefault(SvgTextSpacing.Property(name))?.Trim() : null)
-            ?? style?.GetValueOrDefault(name)?.Trim() ?? element.GetAttribute(name)?.Trim();
+            ?? style?.GetValueOrDefault(name)?.Trim() ?? SaidByAttribute(element, name);
     }
+
+    /// <summary>
+    /// What an attribute says. One that stands for a property of CSS has its keywords in lower case, as they are in a style. Any other, such as
+    /// <c>in</c> or <c>gradientUnits</c>, is as it is written.
+    /// </summary>
+    private static string? SaidByAttribute(DomElement element, string name) =>
+        element.GetAttribute(name)?.Trim() is { } value ? CssPropertyGrammar.LowerKeywords(name, value) : null;
 
     /// <summary>What style sheets and the <c>style</c> of an element say, without its attributes.</summary>
     public IReadOnlyDictionary<string, string>? StyleOf(DomElement element) =>
