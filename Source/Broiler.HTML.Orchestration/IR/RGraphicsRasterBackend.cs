@@ -810,11 +810,15 @@ internal sealed class RGraphicsRasterBackend : IRasterBackend
     }
 
     /// <summary>
-    /// The image of a gradient's tile: as many whole pixels as it touches, each in the colour the gradient has there.
+    /// The image of a gradient's tile: as many whole pixels as it touches, each in the colour the gradient has there. There
+    /// is none of a tile that would take more than two gigabytes.
     /// </summary>
     private static BImage? CreateGradientTile(BGraphics g, DrawTiledGradientItem item, IReadOnlyList<GradientStop> stops, SizeF tile)
     {
         var (width, height) = GradientTileCache.PixelsOf(tile);
+        if ((long)width * height > int.MaxValue / 4)
+            return null;
+
         var (colors, positions) = ExpandGradientStops(stops, item.InterpolationSpace);
         float centerX = item.CenterX * tile.Width / width;
         float centerY = item.CenterY * tile.Height / height;

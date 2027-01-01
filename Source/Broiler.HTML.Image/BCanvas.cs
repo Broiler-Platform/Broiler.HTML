@@ -1804,21 +1804,27 @@ internal sealed partial class BCanvas(BBitmap bitmap) : IDisposable
         if (t <= positions[0])
             return colors[0];
 
-        for (int i = 1; i < colors.Length; i++)
+        // The first stop that is not before it. They are in order, and a gradient that repeats can have thousands.
+        int i = 1, last = colors.Length;
+        while (i < last)
         {
-            if (t > positions[i])
-                continue;
-
-            float start = positions[i - 1];
-            float end = positions[i];
-            if (end <= start)
-                return colors[i];
-
-            float localT = (t - start) / (end - start);
-            return Lerp(colors[i - 1], colors[i], localT);
+            int middle = (i + last) / 2;
+            if (t > positions[middle])
+                i = middle + 1;
+            else
+                last = middle;
         }
 
-        return colors[^1];
+        if (i == colors.Length)
+            return colors[^1];
+
+        float start = positions[i - 1];
+        float end = positions[i];
+        if (end <= start)
+            return colors[i];
+
+        float localT = (t - start) / (end - start);
+        return Lerp(colors[i - 1], colors[i], localT);
     }
 
     /// <summary>
