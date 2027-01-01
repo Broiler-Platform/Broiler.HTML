@@ -294,8 +294,8 @@ public sealed class HtmlContainer : IDisposable
     /// not, and with what the user typed into its fields. The elements are in the order of their boxes.
     /// </summary>
     /// <remarks>
-    /// What only the renderer adds is not in it, such as placeholders, and what a style sheet has before and after an element. The marker inside of a
-    /// list item still is, since it is a box like any other. It has no doctype (<see cref="IsQuirksMode"/>).
+    /// What only the renderer adds is not in it, such as placeholders and the markers of list items, and what a style sheet has before and after an
+    /// element. It has no doctype (<see cref="IsQuirksMode"/>).
     /// </remarks>
     public string GetHtml(HtmlGenerationStyle styleGen = HtmlGenerationStyle.Inline) => HtmlContainerInt.GetHtml(styleGen);
 

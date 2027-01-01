@@ -617,8 +617,8 @@ internal sealed class LayoutTreeBuilder
     /// Layout makes any other one, and one outside of the element.
     /// </summary>
     /// <remarks>
-    /// Layout would make these as well. But among the boxes in the element, <c>HtmlContainer.GetHtml()</c> cannot tell a marker of layout
-    /// from the text of the page yet. It leaves a <see cref="GeneratedBox"/> out.
+    /// Layout would make these as well, and <c>HtmlContainer.GetHtml()</c> leaves both out. But some summaries would look different: one
+    /// with a <c>::before</c> has that before its marker here, and after it with the one of layout, as in browsers.
     /// </remarks>
     private static void ApplySummaryDisclosureMarker(CssBox box, CSS.Dom.CssStyleEngine? engine, Uri baseUrl)
     {
