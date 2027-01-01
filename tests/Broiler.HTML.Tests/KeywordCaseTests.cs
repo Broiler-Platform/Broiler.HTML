@@ -24,6 +24,6 @@ public sealed class KeywordCaseTests
     public void It_Counts_In_A_Style_And_In_A_Keyframe(string style, string boxes)
     {
         AssertShows($"<style>{Look} b {{ {style} }}</style>{Content}", boxes);
-        AssertShows($"<style>{Look} @keyframes k {{ from, to {{ {style} }} }} b {{ animation-name: k; animation-duration: 9s }}</style>{Content}", boxes);
+        AssertShows($"<style>{Look} @keyframes k {{ from, to {{ {style} }} }} b {{ animation: k 9s forwards }}</style>{Content}", boxes);
     }
 }

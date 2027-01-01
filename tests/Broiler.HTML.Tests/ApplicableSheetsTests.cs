@@ -227,7 +227,7 @@ public sealed class ApplicableSheetsTests
         Assert.Equal("a", Applied($$"""
             <style media="screen">@keyframes on-screen { from, to {{Wide}} }</style>
             <style media="print">@keyframes in-print { from, to {{Wide}} }</style>
-            <style>#a { animation-name: on-screen; animation-duration: 9s } #b { animation-name: in-print; animation-duration: 9s }</style>
+            <style>#a { animation: on-screen 9s forwards } #b { animation: in-print 9s forwards }</style>
             """));
     }
 

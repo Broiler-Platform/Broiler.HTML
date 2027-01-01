@@ -57,7 +57,12 @@ internal static class DeclarationRewriter
         OverflowDirections.Expand(declaration) ?? CurrentColor.NameIn(declaration) ?? BackgroundShorthand.Expand(declaration)
         ?? PlaceShorthands.Expand(declaration) ?? GridAreas.Expand(declaration) ?? SvgTextSpacing.Preserve(declaration);
 
-    internal static bool IsRendererProperty(string name) => name.StartsWith("-broiler-", StringComparison.OrdinalIgnoreCase);
+    private const string RendererPrefix = "-broiler-";
+
+    internal static bool IsRendererProperty(string name) => name.StartsWith(RendererPrefix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The property that goes through the cascade by this <paramref name="name"/>.</summary>
+    internal static string NameInLayout(string name) => IsRendererProperty(name) ? name[RendererPrefix.Length..] : name;
 
     private static List<CssRule>? Rewrite(IReadOnlyList<CssRule> rules)
     {
