@@ -42,6 +42,10 @@ public sealed class PageExportTests
     [InlineData("<style>summary { list-style-type: '+ ' }</style><details><summary>one</summary>two</details><details><summary><button>three</button></summary></details>")]
     [InlineData("<style>summary::marker { content: '+ ' }</style><details><summary>one</summary>two</details>")]
     [InlineData("<style>summary { list-style-position: outside }</style><details><summary>one</summary>two</details>")]
+    [InlineData("<p>&amp;lt;b&amp;gt; &amp;copy;</p><pre>if (a &amp;lt; b)</pre><textarea>&amp;lt;</textarea><button>&amp;lt;</button><input value=\"&amp;lt;\">")]
+    [InlineData("<p style=\"word-break:break-all\">a &amp;lt; b</p><p style=\"white-space:pre-wrap\">a  &amp;lt; b</p><xmp>&lt;</xmp>")]
+    [InlineData("<ol style=\"list-style-position:inside\"><li>one</li><li><p>two</p></li><li>three<p>four</p></li></ol><ul style=\"list-style:'&lt; ' inside\"><li>five</li><li></li></ul>")]
+    [InlineData("<style>summary { list-style-type: disc }</style><details><summary>one<ul><li>two</li></ul></summary>three</details>")]
     public void It_Is_The_Page(string page)
     {
         using var container = TiledPaint.Lay(page, 400, 300);
@@ -56,11 +60,12 @@ public sealed class PageExportTests
         using var container = TiledPaint.Lay(
             "<style>div > p { font: 20px Arial } p::before { content: 'before ' } .no { display: none }</style>" +
             "<div><p><b>one</b> <i>two</i></p><p class=\"no\">three</p><input value=\"four\"><input class=\"no\" value=\"five\"></div>" +
-            "<details open><summary>six</summary>seven</details><details><summary><button>eight</button></summary>nine</details>", 400, 300);
+            "<details open><summary>six</summary>seven</details><details><summary><button>eight</button></summary>nine</details>" +
+            "<ol style=\"list-style-position:inside\"><li>&amp;lt;ten&amp;gt;</li></ol>", 400, 300);
         using var copy = TiledPaint.Lay(container.GetHtml(), 400, 300);
 
         var words = Words(container);
-        Assert.Equal(["before", "one", "two", "four", "\u25BC", "six", "seven", "\u25BA", "eight"], words.Select(static word => word.Text.Trim()).Where(static word => word.Length > 0));
+        Assert.Equal(["before", "one", "two", "four", "\u25BC", "six", "seven", "\u25BA", "eight", "1.", "&lt;ten&gt;"], words.Select(static word => word.Text.Trim()).Where(static word => word.Length > 0));
         Assert.Equal(words, Words(copy));
     }
 
@@ -69,6 +74,7 @@ public sealed class PageExportTests
     [InlineData("summary { list-style: none }")]
     [InlineData("summary { display: flex }")]
     [InlineData("summary { list-style-type: '+ ' }")]
+    [InlineData("summary { list-style-type: disc }")]
     public void A_Summary_Has_The_Same_Marker(string style)
     {
         using var container = TiledPaint.Lay($"<style>{style}</style><details><summary>one</summary>two</details><details open><summary>three</summary>four</details>", 400, 300);

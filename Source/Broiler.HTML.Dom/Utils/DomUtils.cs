@@ -545,8 +545,9 @@ internal sealed class DomUtils
         if (box is PlaceholderBox or SvgCopiesBox || (box.HtmlTag != null && selectedBoxes != null && !selectedBoxes.ContainsKey(box)))
             return;
 
+        // A marker that layout makes inside of a list item is among the boxes in that, and is no content of the page either.
         bool isPage = selectedBoxes == null;
-        if (isPage && box is GeneratedBox)
+        if (isPage && (box is GeneratedBox || box.MarkerOf is not null))
             return;
 
         // A text has the style of its element. If that is not copied, the text needs an element of its own for it.
