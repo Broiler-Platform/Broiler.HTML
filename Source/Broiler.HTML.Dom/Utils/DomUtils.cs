@@ -230,32 +230,65 @@ internal sealed class DomUtils
                 // Add the word spacing to the word, so a sentence has no holes in it when the mouse moves. That is only for
                 // where no other word is: there is none between the two words of "well-known", and a wide one reaches over
                 // several words.
-                if (WithSpaceAfter(word).Contains(location) && (before == null || BehindEnd(word) < BehindEnd(before)))
+                if (WithSpace(word, word.Line ?? lineBox).Contains(location) && IsCloser(word, before, location))
                     before = word;
             }
         }
 
         return null;
-
-        double BehindEnd(CssRect word) => word.OffsetOf(location) - word.Extent;
     }
 
-    /// <summary>The place of a word and of the space after it, which is below it in a vertical line, or above it if the line goes up.</summary>
-    private static RectangleF WithSpaceAfter(CssRect word)
+    /// <summary>The word of a line that is closest to a point beside all of them, or between two. Null if the point is above or below one.</summary>
+    public static CssRect? GetWordBeside(CssLineBox line, PointF location)
+    {
+        CssRect? closest = null;
+        foreach (CssRect word in line.Words)
+        {
+            if (IsCloser(word, closest, location))
+                closest = word;
+        }
+
+        return closest is not null && DistanceTo(closest, location) >= 0 ? closest : null;
+    }
+
+    /// <summary>Whether a point is closer to a word than to another one, or as close, and the other one is a kept line break that takes no room.</summary>
+    private static bool IsCloser(CssRect word, CssRect? other, PointF location)
+    {
+        if (other is null)
+            return true;
+
+        double closer = DistanceTo(other, location) - DistanceTo(word, location);
+        return closer > .01 || (closer > -.01 && other.Extent == 0);
+    }
+
+    /// <summary>How far a point is from a word, along its line. Less than 0 between the ends of the word.</summary>
+    private static double DistanceTo(CssRect word, PointF location)
+    {
+        double offset = word.OffsetOf(location);
+        return Math.Max(-offset, offset - word.Extent);
+    }
+
+    /// <summary>
+    /// The place of a word and of the space after it. That is at its right, or in a vertical line below it, and above it if the
+    /// line goes up. On a line that runs from right to left it is on the other side, and on one with text in both directions it
+    /// can be on either side.
+    /// </summary>
+    private static RectangleF WithSpace(CssRect word, CssLineBox line)
     {
         RectangleF place = word.Rectangle;
         float space = (float)word.OwnerBox.ActualWordSpacing;
+        float before = line.IsReordered || line.IsRightToLeft ? space : 0, after = line.IsReordered || !line.IsRightToLeft ? space : 0;
         return word.Vertical switch
         {
-            null => place with { Width = place.Width + space },
-            { RotationDeg: < 0 } => place with { Y = place.Y - space, Height = place.Height + space },
-            _ => place with { Height = place.Height + space },
+            null => place with { X = place.X - before, Width = before + place.Width + after },
+            { RotationDeg: < 0 } => place with { Y = place.Y - after, Height = before + place.Height + after },
+            _ => place with { Y = place.Y - before, Height = before + place.Height + after },
         };
     }
 
     /// <summary>
-    /// The word closest to a point between or beside vertical lines: on the line closest to it, the last word that starts
-    /// above the point, or the first one. Null where the text is not vertical.
+    /// The word closest to a point between or beside vertical lines, on the line closest to it. Null where the text is not
+    /// vertical.
     /// </summary>
     public static CssRect? GetNearestVerticalWord(CssBox box, PointF location)
     {
@@ -269,7 +302,7 @@ internal sealed class DomUtils
             return null;
 
         CssRect? nearest = null;
-        double distance = double.MaxValue;
+        (double ToLine, double AlongLine) distance = (double.MaxValue, 0);
         Search(box);
         return nearest;
 
@@ -282,12 +315,9 @@ internal sealed class DomUtils
                     if (word.Vertical is null)
                         continue;
 
-                    double toLine = Math.Max(0, Math.Max(word.Left - location.X, location.X - word.Right));
-                    if (toLine < distance || (toLine == distance && word.OffsetOf(location) >= 0))
-                    {
-                        nearest = word;
-                        distance = toLine;
-                    }
+                    var toWord = (Math.Max(0, Math.Max(word.Left - location.X, location.X - word.Right)), Math.Max(0, DistanceTo(word, location)));
+                    if (toWord.CompareTo(distance) < 0)
+                        (nearest, distance) = (word, toWord);
                 }
             }
 
