@@ -133,6 +133,12 @@ public sealed class BackgroundShorthandTests
     [InlineData("background:PICTURE left top center")]
     [InlineData("background:PICTURE left 5px 6px")]
     [InlineData("background:PICTURE center/cover contain")]
+    [InlineData("background:-webkit-linear-gradient(to right,red,lime)")]
+    [InlineData("background:-webkit-linear-gradient(left right,red,lime)")]
+    [InlineData("background:-webkit-linear-gradient(center,red,lime)")]
+    [InlineData("background:-webkit-linear-gradient(90,red,lime)")]
+    [InlineData("background:-webkit-linear-gradient()")]
+    [InlineData("background:-moz-linear-gradient(left,red,lime)")]
     [InlineData("background:PICTURE text border-area")]
     [InlineData("background:PICTURE repeat-x repeat-y")]
     [InlineData("background:PICTURE border-box border-box border-box")]
@@ -220,6 +226,7 @@ public sealed class BackgroundShorthandTests
     [InlineData("background-color:#36c;color:red", "-broiler-background-color:#36c;color:red")]
     [InlineData("background-image:url(a.png), linear-gradient(red, blue);background-size:cover", "-broiler-background-image:url(a.png), linear-gradient(red, blue);-broiler-background-size:cover")]
     [InlineData("background-position-x:right 5px;background-position-y:50%", "-broiler-background-position-x:right 5px;-broiler-background-position-y:50%")]
+    [InlineData("-webkit-background-clip:text;-webkit-background-size:cover", "-broiler-background-clip:text;-broiler-background-size:cover")]
     [InlineData("background-blend-mode:multiply", "background-blend-mode:multiply")]
     public void The_Renderer_Keeps_Background_Longhand_Values(string style, string rewritten) =>
         Assert.Equal(rewritten, DeclarationRewriter.Rewrite(style));
@@ -239,6 +246,52 @@ public sealed class BackgroundShorthandTests
     [InlineData(".a{background:PICTURE #36c}", "background:unset", "background:transparent")]
     [InlineData("@media (min-width:1px){.a{background:PICTURE center/cover}}", "", "background:PICTURE center/cover")]
     public void The_Cascade_Decides_Which(string rules, string style, string plain) => AssertSameIfEmpty(Page(plain), Page(style, rules));
+
+    /// <summary>Three properties are also known by the names from before they were a standard (Compatibility Standard, Legacy name aliases).</summary>
+    [Theory]
+    [InlineData("background:PICTURE;-webkit-background-size:30px 20px", "background:PICTURE 0 0/30px 20px")]
+    [InlineData("background:PICTURE no-repeat;-webkit-background-origin:content-box", "background:PICTURE no-repeat content-box border-box")]
+    [InlineData("background:#36c;-webkit-background-clip:content-box", "background:#36c content-box")]
+    [InlineData("background:#36c;-webkit-background-clip:nonsense", "background:#36c")]
+    [InlineData("--b:content-box;background:#36c;-webkit-background-clip:var(--b)", "background:#36c content-box")]
+    // Both names are for one property, of which the last value counts, or the important one.
+    [InlineData("-webkit-background-clip:content-box;background:#36c", "background:#36c")]
+    [InlineData("background:#36c;background-clip:border-box;-webkit-background-clip:content-box", "background:#36c content-box")]
+    [InlineData("background:#36c;-webkit-background-clip:content-box;background-clip:border-box", "background:#36c")]
+    [InlineData("background:#36c;-webkit-background-clip:content-box!important;background-clip:border-box", "background:#36c content-box")]
+    public void Some_Properties_Have_An_Old_Name(string style, string plain)
+    {
+        AssertAlike(Page("padding:9px;" + plain), Page("padding:9px;" + style));
+        AssertAlike(Page("padding:9px;" + plain), Page("padding:9px", $".a{{{style}}}"));
+    }
+
+    /// <summary>
+    /// A linear gradient from before the standard names the side that it comes from, and its angles begin at the right and go the other way round
+    /// (Compatibility Standard, CSS Gradient Functions).
+    /// </summary>
+    [Theory]
+    [InlineData("-webkit-linear-gradient(#36c,#fc0)", "linear-gradient(#36c,#fc0)")]
+    [InlineData("-webkit-linear-gradient(rgba(51,102,204,.5) 20%,#fc0)", "linear-gradient(rgba(51,102,204,.5) 20%,#fc0)")]
+    [InlineData("-webkit-linear-gradient(transparent,#fc0)", "linear-gradient(transparent,#fc0)")]
+    [InlineData("-webkit-linear-gradient(top,#36c,#fc0)", "linear-gradient(to bottom,#36c,#fc0)")]
+    [InlineData("-webkit-linear-gradient(bottom,#36c,#fc0)", "linear-gradient(to top,#36c,#fc0)")]
+    [InlineData("-webkit-linear-gradient(left,#36c 10%,#fc0 80%)", "linear-gradient(to right,#36c 10%,#fc0 80%)")]
+    [InlineData("-WEBKIT-Linear-Gradient( Right , #36c , #fc0 )", "linear-gradient(to left,#36c,#fc0)")]
+    [InlineData("-webkit-linear-gradient(0deg,#36c,#fc0)", "linear-gradient(90deg,#36c,#fc0)")]
+    [InlineData("-webkit-linear-gradient(0,#36c,#fc0)", "linear-gradient(90deg,#36c,#fc0)")]
+    [InlineData("-webkit-linear-gradient(90deg,#36c,#fc0)", "linear-gradient(0deg,#36c,#fc0)")]
+    [InlineData("-webkit-linear-gradient(-45deg,#36c,#fc0)", "linear-gradient(135deg,#36c,#fc0)")]
+    [InlineData("-webkit-linear-gradient(.5turn,#36c,#fc0)", "linear-gradient(270deg,#36c,#fc0)")]
+    [InlineData("-webkit-linear-gradient(top left,#36c,#fc0)", "linear-gradient(135deg,#36c,#fc0)")]
+    [InlineData("-webkit-linear-gradient(left,#36c,#fc0) 9px 9px/30px 20px no-repeat #ddd", "linear-gradient(90deg,#36c,#fc0) 9px 9px/30px 20px no-repeat #ddd")]
+    [InlineData("-webkit-linear-gradient(left,rgba(0,0,0,.5),transparent),PICTURE", "linear-gradient(90deg,rgba(0,0,0,.5),transparent),PICTURE")]
+    [InlineData("-webkit-linear-gradient(var(--from),#36c,#fc0)", "linear-gradient(90deg,#36c,#fc0)")]
+    public void A_Gradient_Can_Be_In_An_Old_Notation(string old, string standard)
+    {
+        AssertAlike(Page("background:" + standard), Page("--from:left;background:#c33;background:" + old));
+        if (!old.Contains('/'))
+            AssertAlike(Page("background-image:" + standard), Page("--from:left", $".a{{background-image:{old}}}"));
+    }
 
     /// <summary>A position has two directions, each with a property of its own.</summary>
     [Theory]

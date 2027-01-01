@@ -98,11 +98,15 @@ public sealed class GradientTextTests
         {
             for (int x = 0; x < Width; x++)
             {
+                // Nothing shows beside the letters, unless they have a shadow.
+                BColor pixel = actual.GetPixel(x, y);
+                if (letters.GetPixel(x, y) == BColor.White && !style.Contains("shadow"))
+                    Assert.Equal(BColor.White, pixel);
                 if (letters.GetPixel(x, y).R != 0)
                     continue;
 
                 compared++;
-                BColor color = behind.GetPixel(x, y), pixel = actual.GetPixel(x, y);
+                BColor color = behind.GetPixel(x, y);
                 Assert.InRange(pixel.R, (color.R * share) - 1.5, (color.R * share) + 1.5);
                 Assert.InRange(pixel.G, (color.G * share) - 1.5, (color.G * share) + 1.5);
                 Assert.InRange(pixel.B, (color.B * share) - 1.5, (color.B * share) + 1.5);
@@ -110,6 +114,38 @@ public sealed class GradientTextTests
         }
 
         Assert.True(compared > 200, "There are hardly any letters.");
+    }
+
+    /// <summary>Most pages have it by the name from before it was a standard, and many by no other.</summary>
+    [Theory]
+    [InlineData("-webkit-background-clip:text;color:transparent")]
+    [InlineData("-webkit-background-clip:text;-webkit-text-fill-color:transparent")]
+    [InlineData("-webkit-background-clip:text;background-clip:text;color:transparent")]
+    public void It_Has_An_Old_Name(string clip)
+    {
+        foreach (string background in (string[])[Rainbow, Rainbow.Replace("background:", "background-image:")])
+        {
+            using var expected = Paint($"<h1 style=\"{Letters}{Rainbow};{Clip}\">Hello</h1>");
+            using var attribute = Paint($"<h1 style=\"{Letters}{background};{clip}\">Hello</h1>");
+            using var rule = Paint($"<style>.a{{{background};{clip}}}</style><h1 class=\"a\" style=\"{Letters}\">Hello</h1>");
+
+            AssertSame(expected, attribute);
+            AssertSame(expected, rule);
+        }
+    }
+
+    /// <summary>
+    /// The gradient can be one from before the standard, too, as in the lines that most pages have copied. The letters are transparent, and without it there
+    /// was nothing to see.
+    /// </summary>
+    [Fact]
+    public void The_Gradient_Can_Be_An_Old_One()
+    {
+        using var expected = Paint($"<h1 style=\"{Letters}{Rainbow};{Clip}\">Hello</h1>");
+        using var actual = Paint(
+            $"<style>h1{{background:-webkit-linear-gradient(left,red,lime,blue);-webkit-background-clip:text;-webkit-text-fill-color:transparent}}</style><h1 style=\"{Letters}\">Hello</h1>");
+
+        AssertSame(expected, actual);
     }
 
     /// <summary>A line under, over or through the text shows the background too, unless it has a colour of its own.</summary>
