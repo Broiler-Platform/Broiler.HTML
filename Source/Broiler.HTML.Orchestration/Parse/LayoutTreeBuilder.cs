@@ -515,7 +515,7 @@ internal sealed class LayoutTreeBuilder
             ApplyClosedDetailsVisibility(box);
 
         if (box.HtmlTag != null)
-            ApplySummaryDisclosureMarker(box, baseUrl);
+            ApplySummaryDisclosureMarker(box, engine, baseUrl);
 
         // CSS2.1 §12.1: Generate ::before and ::after pseudo-element boxes
         // after child style cascading to avoid modifying the child list
@@ -612,37 +612,41 @@ internal sealed class LayoutTreeBuilder
         }
     }
 
-    // CSS Lists names ▾ (U+25BE) and ▸ (U+25B8) for disclosure-open/closed, but common fonts
-    // (Arial, Times New Roman) have neither and nothing falls back per glyph, so they drew as
-    // empty boxes. ▼ (U+25BC) and ► (U+25BA) are in the WGL4 set those fonts do cover.
-    private const string OpenDisclosureMarker = "▼ ";
-    private const string ClosedDisclosureMarker = "► ";
-
-    private static void ApplySummaryDisclosureMarker(CssBox box, Uri baseUrl)
+    /// <summary>
+    /// Makes the marker of a <c>summary</c>: the triangle that the built-in sheet gives it, or a string that the page has in its place.
+    /// Layout makes any other one, and one outside of the element.
+    /// </summary>
+    /// <remarks>
+    /// Layout would make these as well. But among the boxes in the element, <c>HtmlContainer.GetHtml()</c> cannot tell a marker of layout
+    /// from the text of the page yet. It leaves a <see cref="GeneratedBox"/> out.
+    /// </remarks>
+    private static void ApplySummaryDisclosureMarker(CssBox box, CSS.Dom.CssStyleEngine? engine, Uri baseUrl)
     {
-        if (box.HtmlTag == null ||
-            !box.HtmlTag.Name.Equals("summary", StringComparison.OrdinalIgnoreCase) ||
-            box.ParentBox?.HtmlTag == null ||
-            !box.ParentBox.HtmlTag.Name.Equals("details", StringComparison.OrdinalIgnoreCase))
-        {
+        if (box.Display != CssConstants.ListItem || box.SourceElement is not { LocalName: "summary" } summary)
             return;
+
+        // A string in ::marker, or none, goes before the list style.
+        if (engine?.GetCascadedStyle(summary, "::marker").GetValueOrDefault("content") is { } content
+            && ComponentValues.Of(content).ToArray() is [var only]
+            && (ComponentValues.IsString(only) || only.Equals(CssConstants.None, StringComparison.OrdinalIgnoreCase)))
+        {
+            box.ListStyleType = only;
         }
 
-        if (box.Boxes.Count > 0 &&
-            box.Boxes[0].HtmlTag == null &&
-            box.Boxes[0].Text.Length > 0 &&
-            (box.Boxes[0].Text.Span.SequenceEqual(ClosedDisclosureMarker.AsSpan()) ||
-             box.Boxes[0].Text.Span.SequenceEqual(OpenDisclosureMarker.AsSpan())))
-        {
+        string style = box.ListStyleType;
+        string? text = CounterText.IsDisclosure(style) ? CounterStyles.Predefined.MarkerOf(1, style)
+            : ComponentValues.IsString(style) ? ComponentValues.Unquote(style)
+            : null;
+        if (string.IsNullOrEmpty(text) || !box.ListStylePosition.Equals("inside", StringComparison.OrdinalIgnoreCase))
             return;
-        }
 
-        var markerText = box.ParentBox.HtmlTag.HasAttribute("open") ? OpenDisclosureMarker : ClosedDisclosureMarker;
-        var markerBox = box.Boxes.Count > 0
-            ? CssBoxHelper.CreateBox(box, baseUrl, before: box.Boxes[0])
-            : CssBoxHelper.CreateBox(box, baseUrl);
+        var markerBox = GeneratedBox.Create(box, baseUrl, before: box.Boxes.FirstOrDefault());
         markerBox.Display = CssConstants.Inline;
-        markerBox.Text = markerText.AsMemory();
+        markerBox.TextTransform = CssConstants.None;
+        markerBox.Text = text.AsMemory();
+
+        // Layout would make a second one.
+        box.ListStyleType = CssConstants.None;
     }
 
     private static void SetTextSelectionStyle(
@@ -729,12 +733,7 @@ internal sealed class LayoutTreeBuilder
             return;
 
         // Create the pseudo-element box and inherit from parent.
-        var firstChild = isBefore ? parentBox.Boxes.FirstOrDefault() : null;
-        var pseudoBox = new GeneratedBox(parentBox, baseUrl);
-        pseudoBox.InheritStyle();
-        pseudoBox.UnicodeBidi = parentBox.UnicodeBidi;
-        if (firstChild != null)
-            pseudoBox.SetBeforeBox(firstChild);
+        var pseudoBox = GeneratedBox.Create(parentBox, baseUrl, before: isBefore ? parentBox.Boxes.FirstOrDefault() : null);
 
         // Apply pseudo-element CSS declarations.
         CurrentColor.SetInitialBorders(pseudoBox);

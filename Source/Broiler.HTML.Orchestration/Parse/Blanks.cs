@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Broiler.CSS;
+using Broiler.HTML.Dom.Utils;
 using Broiler.Layout.Engine;
 
 namespace Broiler.HTML.Orchestration.Parse;
@@ -46,8 +47,12 @@ internal sealed class Blanks
                     continue;
 
                 parent.Boxes.Add(child);
-                if (blanks._cut.Contains(child))
-                    CssBoxHelper.CreateBox(parent, child.BaseUrl).Text = " ".AsMemory();
+                if (!blanks._cut.Contains(child))
+                    continue;
+
+                // The blank behind the triangle of a summary is as little in the page as the triangle.
+                var blank = child is GeneratedBox ? GeneratedBox.Create(parent, child.BaseUrl) : CssBoxHelper.CreateBox(parent, child.BaseUrl);
+                blank.Text = " ".AsMemory();
             }
         }
     }

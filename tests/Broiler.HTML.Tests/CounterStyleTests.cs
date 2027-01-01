@@ -61,6 +61,8 @@ public sealed class CounterStyleTests
     [InlineData("@media print { @counter-style own { system: cyclic; symbols: Z } }", "own", "1. ")]
     [InlineData("", "hiragana", "\u3042\u3001")]
     [InlineData("", "upper-roman", "I. ")]
+    [InlineData("", "Disclosure-Open", "\u25BC ")]
+    [InlineData("@counter-style disclosure-closed { system: cyclic; symbols: Z }", "disclosure-closed", "\u25BA ")]
     [InlineData("", "unknown", "1. ")]
     public void A_Name_Stands_For_One_Style(string sheet, string name, string expected) => Assert.Equal(expected, Styles(sheet).MarkerOf(1, name));
 
@@ -68,12 +70,21 @@ public sealed class CounterStyleTests
     [InlineData("list-style-type: own", "<ol><li>a</li><li>b</li></ol>", "* * ")]
     [InlineData("list-style: own inside", "<ol><li>a</li><li>b</li></ol>", "**")]
     [InlineData("list-style-type: 'x '", "<ul><li>a</li></ul>", "x ")]
+    [InlineData("list-style-type: disclosure-closed", "<ul><li>a</li></ul>", "\u25BA ")]
     [InlineData("list-style: inside \"- - \"", "<ul><li>a</li></ul>", "--")]
     [InlineData("list-style-type: decimal", "<ol><li>a</li><li value=\"7\">b</li><li>a</li></ol>", "1. 7. 8. ")]
     [InlineData("list-style-type: decimal", "<ol reversed><li>a</li><li value=\"7\">b</li><li>a</li></ol>", "3. 7. 6. ")]
     [InlineData("list-style: lower-roman inside", "<ol start=\"3\"><li>a</li><li value=\"x\">b</li></ol>", "iii.iv.")]
     public void A_List_Has_Its_Markers(string style, string list, string expected) =>
         Assert.Equal(expected, MarkersOf($"<style>@counter-style own {{ system: cyclic; symbols: '*'; suffix: ' ' }} ol, ul {{ {style} }}</style>{list}"));
+
+    /// <summary>A list without numbers has bullets, whatever is around it.</summary>
+    [Theory]
+    [InlineData("ul")]
+    [InlineData("menu")]
+    [InlineData("dir")]
+    public void A_List_Inherits_No_Style(string list) =>
+        Assert.Equal("\u2022", MarkersOf($"<div style=\"list-style-type: square\"><{list}><li>a</li></{list}></div>"));
 
     [Fact]
     public void A_Counter_In_The_Content_Can_Have_A_Style_Of_The_Page() =>
