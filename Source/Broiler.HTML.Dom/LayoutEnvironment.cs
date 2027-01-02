@@ -120,7 +120,7 @@ internal class HtmlLayoutEnvironment(IHtmlContainerInt container) : ILayoutEnvir
     public virtual BrokenPictures BrokenPictures { get; } = new();
 
     public virtual ILayoutImageLoader CreateImageLoader(Action<object?, RectangleF, bool> onComplete)
-        => new LayoutImageLoader(container.CreateImageLoadHandler((image, rect, async) => onComplete(image, rect, async)));
+        => new LayoutImageLoader(container, onComplete);
 
     private protected ILayoutImageLoader CreateBrokenIconLoader(Action<object?, RectangleF, bool> onComplete) => new BrokenPictures.IconLoader(container, onComplete);
 
@@ -136,16 +136,25 @@ internal class HtmlLayoutEnvironment(IHtmlContainerInt container) : ILayoutEnvir
     /// Wraps the renderer's <see cref="IImageLoadHandler"/> as a backend-neutral
     /// <see cref="ILayoutImageLoader"/> for the layout code (Phase 4 prep).
     /// </summary>
-    private sealed class LayoutImageLoader(IImageLoadHandler handler) : ILayoutImageLoader
+    private sealed class LayoutImageLoader(IHtmlContainerInt container, Action<object?, RectangleF, bool> onComplete) : ILayoutImageLoader
     {
-        public object? Image => handler.Image;
+        private readonly IImageLoadHandler _handler = container.CreateImageLoadHandler((image, rect, async) => onComplete(image, rect, async));
+        private BImage? _canvas;
 
-        public RectangleF Rectangle => handler.Rectangle;
+        public object? Image => _canvas ?? _handler.Image;
+
+        public RectangleF Rectangle => _handler.Rectangle;
 
         public void LoadImage(string src, IReadOnlyDictionary<string, string>? attributes, Uri baseUrl) =>
-            handler.LoadImage(src, attributes as Dictionary<string, string> ?? 
+            _handler.LoadImage(src, attributes as Dictionary<string, string> ?? 
                 (attributes is null ? [] : new Dictionary<string, string>(attributes)), baseUrl);
 
-        public void Dispose() => handler.Dispose();
+        public void LoadSurface(ulong id, SizeF size)
+        {
+            _canvas = container.ImageOfCanvas(id, size);
+            onComplete(_canvas, RectangleF.Empty, false);
+        }
+
+        public void Dispose() => _handler.Dispose();
     }
 }

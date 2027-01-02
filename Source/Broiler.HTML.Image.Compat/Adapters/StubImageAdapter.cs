@@ -8,6 +8,7 @@ using Broiler.CSS;
 using Broiler.Media.Image;
 using Broiler.Graphics.Color;
 using Broiler.Graphics.Adapters;
+using Broiler.Graphics.Rendering;
 
 namespace Broiler.HTML.Image.Adapters;
 
@@ -387,6 +388,8 @@ internal sealed class StubImageAdapter : RAdapter
 
         return data;
     }
+
+    protected override BImage? ImageOfSurfaceInt(ILiveSurface surface, SizeF size) => new SurfaceImage(surface, size);
 
     protected override BImage? ImageFromMarkupInt(string svg, SizeF size, bool isCut, out RectangleF area)
     {

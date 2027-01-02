@@ -9,6 +9,7 @@ using Broiler.Layout.IR;
 using Broiler.HTML.Core;
 using Broiler.Graphics.Color;
 using Broiler.Graphics.Adapters;
+using Broiler.Graphics.Rendering;
 using Broiler.Net.Http;
 using Broiler.Dom.Html;
 using Broiler.Dom;
@@ -238,6 +239,17 @@ public sealed class HtmlContainer : IDisposable
     {
         get => HtmlContainerInt.FormState;
         set => HtmlContainerInt.FormState = value;
+    }
+
+    /// <summary>
+    /// What is drawn on the canvases of the document, by the numbers under which it names them. A scripting host has them: with
+    /// Broiler.HtmlBridge, they are the <c>CanvasSurfaces</c> of the session that the document comes from. To be set before the
+    /// document. The pictures can change afterwards: whoever paints the page gets the newest ones, and nothing is laid out again.
+    /// </summary>
+    public IReadOnlyDictionary<ulong, ILiveSurface>? CanvasSurfaces
+    {
+        get => HtmlContainerInt.CanvasSurfaces;
+        set => HtmlContainerInt.CanvasSurfaces = value;
     }
 
     /// <summary>

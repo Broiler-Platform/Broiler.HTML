@@ -189,6 +189,8 @@ internal sealed partial class PictureLayoutEnvironment(IHtmlContainerInt contain
             _loader.LoadImage(src, attributes, baseUrl);
         }
 
+        public void LoadSurface(ulong id, SizeF size) => _loader.LoadSurface(id, size);
+
         public void Dispose() => _loader.Dispose();
 
         private void Complete(object? image, RectangleF rectangle, bool async)

@@ -36,6 +36,22 @@ public class HtmlGraphicsRenderList(IBroilerRenderer renderer, BRenderList rende
     /// </remarks>
     public IReadOnlyList<string> UnsupportedItems { get; init; } = [];
 
+    /// <summary>The canvases that the list draws, each with the size that it had and the picture that it showed when the list was made.</summary>
+    internal IReadOnlyList<(ILiveSurface Surface, BSize Size, long Version)> Canvases { get; init; } = [];
+
+    /// <summary>
+    /// Moves when a canvas in this list has a new picture. The renderer gets that by itself: the same list has to be drawn again,
+    /// and nothing else has to be done.
+    /// </summary>
+    public long CanvasVersion => Canvases.Sum(static canvas => canvas.Surface.ContentVersion);
+
+    /// <summary>
+    /// Whether a canvas in this list has got another size. An image has one size for life, so the new pictures of that canvas need a
+    /// new list, made of the same display list. This one goes on to show the last picture before.
+    /// </summary>
+    public bool NeedsNewList => Canvases.Any(static canvas =>
+        canvas.Version != canvas.Surface.ContentVersion && canvas.Size != new BSize(canvas.Surface.PixelWidth, canvas.Surface.PixelHeight));
+
     public void Dispose()
     {
         if (_disposed)
@@ -62,7 +78,7 @@ public static partial class HtmlGraphicsRenderListBuilder
         var items = Arrangement.Of(displayList.Items, renderer);
         var list = new BRenderList(items.Count + 2);
         var images = new List<BImageHandle>();
-        var imageCache = new Dictionary<object, BImageHandle>();
+        var imageCache = new ImageCache();
         var opacityStack = new Stack<double>();
         var clipStack = new Stack<(bool IsPushed, RectangleF? Visible)>();
         var transformStack = new Stack<RectangleF?>();
@@ -106,7 +122,7 @@ public static partial class HtmlGraphicsRenderListBuilder
                     DrawRoundPart(list, renderer, images, imageCache, part, visible, opacity);
                     break;
                 case CornerItem corners:
-                    DrawCorners(list, renderer, images, corners, visible, opacity);
+                    DrawCorners(list, renderer, images, imageCache, corners, visible, opacity);
                     break;
                 case ClipItem clipItem:
                     bool clips = IsDrawable(clipItem.ClipRect);
@@ -187,7 +203,11 @@ public static partial class HtmlGraphicsRenderListBuilder
         if (IsDrawable(clip))
             list.PopClip();
 
-        return new HtmlGraphicsRenderList(renderer, list, images) { UnsupportedItems = [.. unsupported] };
+        return new HtmlGraphicsRenderList(renderer, list, images)
+        {
+            UnsupportedItems = [.. unsupported],
+            Canvases = imageCache.Canvases,
+        };
     }
 
     private static RectangleF VisiblePart(RectangleF rect, RectangleF? visible) =>
@@ -536,7 +556,7 @@ public static partial class HtmlGraphicsRenderListBuilder
     }
 
     private static void DrawImage(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
-        Dictionary<object, BImageHandle> imageCache, object? imageHandle, RectangleF source, RectangleF destination, double opacity)
+        ImageCache imageCache, object? imageHandle, RectangleF source, RectangleF destination, double opacity)
     {
         if (imageHandle is not BImage picture || !IsDrawable(destination) || opacity <= 0)
             return;
@@ -547,7 +567,7 @@ public static partial class HtmlGraphicsRenderListBuilder
     }
 
     private static void DrawTiledImage(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
-        Dictionary<object, BImageHandle> imageCache, DrawTiledImageItem item, double opacity)
+        ImageCache imageCache, DrawTiledImageItem item, double opacity)
     {
         if (item.ImageHandle is not BImage picture || !IsDrawable(item.FillRect) || opacity <= 0)
             return;
@@ -613,12 +633,20 @@ public static partial class HtmlGraphicsRenderListBuilder
     /// <param name="shown">The size in which the part is shown.</param>
     /// <param name="part">The part of the picture that is shown, all of it if that is empty. It comes back in pixels of the image.</param>
     private static BImageHandle GetImage(IBroilerRenderer renderer, List<BImageHandle> images,
-        Dictionary<object, BImageHandle> imageCache, BImage picture, SizeF shown, ref RectangleF part)
+        ImageCache imageCache, BImage picture, SizeF shown, ref RectangleF part)
     {
         if (!IsDrawable(part))
             part = new RectangleF(0, 0, (float)picture.Width, (float)picture.Height);
 
         int scale = ImageScale(renderer);
+        if (picture is ISurfacePicture { Surface: var surface })
+        {
+            BImageHandle canvas = GetCanvas(renderer, images, imageCache, surface);
+            float across = (float)(canvas.PixelSize.Width / picture.Width), down = (float)(canvas.PixelSize.Height / picture.Height);
+            part = new RectangleF(part.X * across, part.Y * down, part.Width * across, part.Height * down);
+            return canvas;
+        }
+
         (picture, part) = ISizedPicture.ForSize(picture, part, shown, new SizeF(scale, scale));
         if (imageCache.TryGetValue(picture, out BImageHandle cached))
             return cached;
@@ -630,6 +658,29 @@ public static partial class HtmlGraphicsRenderListBuilder
         images.Add(image);
         imageCache[picture] = image;
         return image;
+    }
+
+    /// <summary>The image of what is drawn on a canvas. It is not valid as long as there is nothing.</summary>
+    private static BImageHandle GetCanvas(IBroilerRenderer renderer, List<BImageHandle> images, ImageCache imageCache, ILiveSurface surface)
+    {
+        if (!imageCache.TryGetValue(surface, out BImageHandle image))
+        {
+            long version = surface.ContentVersion;
+            image = renderer.CreateImage(surface);
+            if (image.IsValid)
+                images.Add(image);
+            imageCache[surface] = image;
+            imageCache.Canvases.Add((surface, image.PixelSize, version));
+        }
+
+        return image;
+    }
+
+    /// <summary>The images of a list, by what they show.</summary>
+    private sealed class ImageCache : Dictionary<object, BImageHandle>
+    {
+        /// <inheritdoc cref="HtmlGraphicsRenderList.Canvases"/>
+        public List<(ILiveSurface Surface, BSize Size, long Version)> Canvases { get; } = [];
     }
 
     private static bool IsDashedStyle(string style) =>

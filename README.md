@@ -74,6 +74,7 @@ The solution file is `Broiler.HTML.slnx` at the repository root and the codebase
 - `Broiler.HTML.Image.PixelDiffRunner` compares rendered output to a baseline image.
 - `Broiler.HTML.Image.MismatchClassifier` classifies visual mismatches for compliance triage.
 - `Broiler.HTML.Adapters.RAdapter` is the backend extension point for graphics, fonts, images, clipboard, and context-menu services.
+- `HtmlContainer.CanvasSurfaces` has what scripts draw on the canvases of the document. A scripting host names it in the document by a number (`data-broiler-surface`), and the pictures can change without the document: painting, or replaying the same `HtmlGraphicsRenderList`, shows the newest ones. `HtmlGraphicsRenderList.CanvasVersion` moves with each, and `NeedsNewList` says that a canvas has another size.
 - `HtmlContainer.RequestTransport` and `HtmlContainer.DocumentContext` route the container's images, stylesheets and fonts through a host's [Broiler.Net](https://github.com/Broiler-Platform/Broiler.Net) network session; see below.
 
 ### Subresource loading and cookies

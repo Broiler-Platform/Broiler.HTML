@@ -7,11 +7,12 @@
     <PackageVersion Include="Broiler.CSS" Version="0.1.0-preview.32" />
     <PackageVersion Include="Broiler.CSS.Dom" Version="0.1.0-preview.32" />
     <PackageVersion Include="Broiler.Dom.Html" Version="0.1.0-preview.21" />
-    <!-- BFontStyle.Face, the web-font program a render list carries to the backend; it must reach nuget.org before this pin ships. -->
-    <PackageVersion Include="Broiler.Graphics" Version="0.1.0-preview.24" />
-    <PackageVersion Include="Broiler.Graphics.Windows" Version="0.1.0-preview.24" />
-    <PackageVersion Include="Broiler.Native.Windows" Version="0.1.0-preview.12" />
-    <PackageVersion Include="Broiler.Layout" Version="0.1.0-preview.42" />
+    <!-- ILiveSurface and images of one, which show what is drawn on a canvas; it must reach nuget.org before this pin ships. -->
+    <PackageVersion Include="Broiler.Graphics" Version="0.1.0-preview.26" />
+    <PackageVersion Include="Broiler.Graphics.Windows" Version="0.1.0-preview.26" />
+    <PackageVersion Include="Broiler.Native.Windows" Version="0.1.0-preview.13" />
+    <!-- ILayoutImageLoader.LoadSurface, which asks for that; it must reach nuget.org before this pin ships. -->
+    <PackageVersion Include="Broiler.Layout" Version="0.1.0-preview.43" />
     <!-- The version of the Broiler.Media.Image that Broiler.Graphics brings along. With another one, images fail to load at run time. -->
     <PackageVersion Include="Broiler.Media.Image.Managed" Version="0.1.0-preview.20" />
     <!-- The profile network session the renderer's loaders send through; it must reach nuget.org before this pin ships. -->

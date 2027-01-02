@@ -9,6 +9,7 @@ using Broiler.HTML.Core;
 using Broiler.Media.Image;
 using Broiler.Graphics.Color;
 using Broiler.Graphics.Imaging;
+using Broiler.Graphics.Rendering;
 using Broiler.CSS;
 using Broiler.CSS.Dom;
 using Broiler.Layout.IR;
@@ -38,9 +39,10 @@ public static class HtmlRender
         EventHandler<HtmlImageLoadEventArgs>? imageLoad = null,
         string? baseUrl = null,
         float viewportZoom = 1f,
-        bool showCanvasFallback = false) =>
+        bool showCanvasFallback = false,
+        IReadOnlyDictionary<ulong, ILiveSurface>? canvasSurfaces = null) =>
         RenderToImageCore(html, width, height, backgroundColor == default ? null : backgroundColor,
-            styleSet, stylesheetLoad, imageLoad, baseUrl, viewportZoom: viewportZoom, showCanvasFallback: showCanvasFallback);
+            styleSet, stylesheetLoad, imageLoad, baseUrl, viewportZoom: viewportZoom, showCanvasFallback: showCanvasFallback, canvasSurfaces: canvasSurfaces);
 
     public static BBitmap RenderToImageAutoSizedWithStyleSet(
         string html,
@@ -51,9 +53,10 @@ public static class HtmlRender
         EventHandler<HtmlStylesheetLoadEventArgs>? stylesheetLoad = null,
         EventHandler<HtmlImageLoadEventArgs>? imageLoad = null,
         string? baseUrl = null,
-        bool showCanvasFallback = false) =>
+        bool showCanvasFallback = false,
+        IReadOnlyDictionary<ulong, ILiveSurface>? canvasSurfaces = null) =>
         RenderToImageAutoSizedCore(html, maxWidth, maxHeight,
-            backgroundColor == default ? null : backgroundColor, styleSet, stylesheetLoad, imageLoad, baseUrl, showCanvasFallback);
+            backgroundColor == default ? null : backgroundColor, styleSet, stylesheetLoad, imageLoad, baseUrl, showCanvasFallback, canvasSurfaces);
 
     public static BBitmap? RenderToImageAtAnchorWithStyleSet(
         string html,
@@ -65,9 +68,10 @@ public static class HtmlRender
         EventHandler<HtmlStylesheetLoadEventArgs>? stylesheetLoad = null,
         EventHandler<HtmlImageLoadEventArgs>? imageLoad = null,
         string? baseUrl = null,
-        bool showCanvasFallback = false) =>
+        bool showCanvasFallback = false,
+        IReadOnlyDictionary<ulong, ILiveSurface>? canvasSurfaces = null) =>
         RenderToImageAtAnchorCore(html, elementId, width, height,
-            backgroundColor == default ? null : backgroundColor, styleSet, stylesheetLoad, imageLoad, baseUrl, showCanvasFallback);
+            backgroundColor == default ? null : backgroundColor, styleSet, stylesheetLoad, imageLoad, baseUrl, showCanvasFallback, canvasSurfaces);
 
     public static byte[] RenderToPngWithStyleSet(
         string html,
@@ -77,8 +81,9 @@ public static class HtmlRender
         HtmlStyleSet? styleSet = null,
         EventHandler<HtmlStylesheetLoadEventArgs>? stylesheetLoad = null,
         EventHandler<HtmlImageLoadEventArgs>? imageLoad = null,
-        bool showCanvasFallback = false) =>
-        RenderToPngCore(html, width, height, backgroundColor, styleSet, stylesheetLoad, imageLoad, showCanvasFallback);
+        bool showCanvasFallback = false,
+        IReadOnlyDictionary<ulong, ILiveSurface>? canvasSurfaces = null) =>
+        RenderToPngCore(html, width, height, backgroundColor, styleSet, stylesheetLoad, imageLoad, showCanvasFallback, canvasSurfaces);
 
     public static void RenderToFileWithStyleSet(
         string html,
@@ -92,11 +97,12 @@ public static class HtmlRender
         EventHandler<HtmlStylesheetLoadEventArgs>? stylesheetLoad = null,
         EventHandler<HtmlImageLoadEventArgs>? imageLoad = null,
         string? baseUrl = null,
-        bool showCanvasFallback = false)
+        bool showCanvasFallback = false,
+        IReadOnlyDictionary<ulong, ILiveSurface>? canvasSurfaces = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(filePath);
         using var bitmap = RenderToImageWithStyleSet(
-            html, width, height, styleSet, backgroundColor, stylesheetLoad, imageLoad, baseUrl, showCanvasFallback: showCanvasFallback);
+            html, width, height, styleSet, backgroundColor, stylesheetLoad, imageLoad, baseUrl, showCanvasFallback: showCanvasFallback, canvasSurfaces: canvasSurfaces);
         bitmap.Save(filePath, format, quality);
     }
 
@@ -112,11 +118,12 @@ public static class HtmlRender
         EventHandler<HtmlStylesheetLoadEventArgs>? stylesheetLoad = null,
         EventHandler<HtmlImageLoadEventArgs>? imageLoad = null,
         string? baseUrl = null,
-        bool showCanvasFallback = false)
+        bool showCanvasFallback = false,
+        IReadOnlyDictionary<ulong, ILiveSurface>? canvasSurfaces = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(filePath);
         using var bitmap = RenderToImageAutoSizedWithStyleSet(
-            html, styleSet, maxWidth, maxHeight, backgroundColor, stylesheetLoad, imageLoad, baseUrl, showCanvasFallback);
+            html, styleSet, maxWidth, maxHeight, backgroundColor, stylesheetLoad, imageLoad, baseUrl, showCanvasFallback, canvasSurfaces);
         bitmap.Save(filePath, format, quality);
     }
 
@@ -234,7 +241,8 @@ public static class HtmlRender
         string? baseUrl,
         int embedDepth = 0,
         float viewportZoom = 1f,
-        bool showCanvasFallback = false)
+        bool showCanvasFallback = false,
+        IReadOnlyDictionary<ulong, ILiveSurface>? canvasSurfaces = null)
     {
         var bgColor = backgroundColor ?? BColor.White;
         var bitmap = new BBitmap(width, height);
@@ -247,6 +255,7 @@ public static class HtmlRender
             container.AvoidAsyncImagesLoading = true;
             container.AvoidImagesLateLoading = true;
             container.ShowsCanvasFallback = showCanvasFallback;
+            container.CanvasSurfaces = canvasSurfaces;
             container.ViewportZoom = viewportZoom;
 
             if (stylesheetLoad != null)
@@ -281,7 +290,7 @@ public static class HtmlRender
             // and composite it over the box.  Depth-bounded to stop a document
             // that (transitively) embeds itself.
             if (embedDepth < MaxEmbeddedDocumentDepth && container.LatestFragmentTree is { } tree)
-                CompositeEmbeddedDocuments(tree, bitmap, stylesheetLoad, imageLoad, embedDepth, showCanvasFallback);
+                CompositeEmbeddedDocuments(tree, bitmap, stylesheetLoad, imageLoad, embedDepth, showCanvasFallback, canvasSurfaces);
         }
         else
         {
@@ -304,7 +313,8 @@ public static class HtmlRender
         EventHandler<HtmlStylesheetLoadEventArgs>? stylesheetLoad,
         EventHandler<HtmlImageLoadEventArgs>? imageLoad,
         int embedDepth,
-        bool showCanvasFallback)
+        bool showCanvasFallback,
+        IReadOnlyDictionary<ulong, ILiveSurface>? canvasSurfaces)
     {
         if (!string.IsNullOrEmpty(fragment.EmbeddedDocumentHtml))
         {
@@ -347,13 +357,13 @@ public static class HtmlRender
                     stylesheetLoad, imageLoad,
                     fragment.EmbeddedDocumentBaseUrl,
                     embedDepth + 1,
-                    showCanvasFallback: showCanvasFallback);
+                    showCanvasFallback: showCanvasFallback, canvasSurfaces: canvasSurfaces);
                 BlitOnto(target, sub, dx, dy);
             }
         }
 
         foreach (var child in fragment.Children)
-            CompositeEmbeddedDocuments(child, target, stylesheetLoad, imageLoad, embedDepth, showCanvasFallback);
+            CompositeEmbeddedDocuments(child, target, stylesheetLoad, imageLoad, embedDepth, showCanvasFallback, canvasSurfaces);
     }
 
     /// <summary>Composites <paramref name="source"/> onto <paramref name="target"/> at
@@ -414,7 +424,8 @@ public static class HtmlRender
         EventHandler<HtmlStylesheetLoadEventArgs>? stylesheetLoad,
         EventHandler<HtmlImageLoadEventArgs>? imageLoad,
         string? baseUrl,
-        bool showCanvasFallback)
+        bool showCanvasFallback,
+        IReadOnlyDictionary<ulong, ILiveSurface>? canvasSurfaces)
     {
         if (string.IsNullOrEmpty(html))
             return new BBitmap(1, 1);
@@ -425,6 +436,7 @@ public static class HtmlRender
         container.AvoidAsyncImagesLoading = true;
         container.AvoidImagesLateLoading = true;
         container.ShowsCanvasFallback = showCanvasFallback;
+        container.CanvasSurfaces = canvasSurfaces;
 
         if (stylesheetLoad != null)
             container.StylesheetLoad += stylesheetLoad;
@@ -468,9 +480,10 @@ public static class HtmlRender
         HtmlStyleSet? styleSet,
         EventHandler<HtmlStylesheetLoadEventArgs>? stylesheetLoad,
         EventHandler<HtmlImageLoadEventArgs>? imageLoad,
-        bool showCanvasFallback)
+        bool showCanvasFallback,
+        IReadOnlyDictionary<ulong, ILiveSurface>? canvasSurfaces)
     {
-        using var bitmap = RenderToImageCore(html, width, height, backgroundColor, styleSet, stylesheetLoad, imageLoad, null, showCanvasFallback: showCanvasFallback);
+        using var bitmap = RenderToImageCore(html, width, height, backgroundColor, styleSet, stylesheetLoad, imageLoad, null, showCanvasFallback: showCanvasFallback, canvasSurfaces: canvasSurfaces);
         return bitmap.Encode(ImageEncodeFormat.Png, 100);
     }
 
@@ -480,7 +493,8 @@ public static class HtmlRender
         EventHandler<HtmlStylesheetLoadEventArgs>? stylesheetLoad,
         EventHandler<HtmlImageLoadEventArgs>? imageLoad,
         string? baseUrl,
-        bool showCanvasFallback)
+        bool showCanvasFallback,
+        IReadOnlyDictionary<ulong, ILiveSurface>? canvasSurfaces)
     {
         ArgumentException.ThrowIfNullOrEmpty(elementId);
 
@@ -495,6 +509,7 @@ public static class HtmlRender
         container.AvoidAsyncImagesLoading = true;
         container.AvoidImagesLateLoading = true;
         container.ShowsCanvasFallback = showCanvasFallback;
+        container.CanvasSurfaces = canvasSurfaces;
         container.MaxSize = new SizeF(width, LayoutMaxHeight);
 
         if (stylesheetLoad != null)

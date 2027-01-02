@@ -130,6 +130,12 @@ internal interface IHtmlContainerInt
     BImage? ImageFromBody(byte[] body);
 
     /// <summary>
+    /// The picture of a canvas whose surface the document names by this number, or <see langword="null"/> if the host has none.
+    /// </summary>
+    /// <param name="size">The natural size of the canvas.</param>
+    BImage? ImageOfCanvas(ulong surface, SizeF size);
+
+    /// <summary>
     /// The <c>data:</c> images the current render tree shows, for the boxes that show the same one;
     /// <see langword="null"/> while there is no tree.
     /// </summary>

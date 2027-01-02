@@ -59,7 +59,7 @@ public static partial class HtmlGraphicsRenderListBuilder
     }
 
     private static void DrawRoundPart(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
-        Dictionary<object, BImageHandle> imageCache, RoundPartItem item, RectangleF? visible, double opacity)
+        ImageCache imageCache, RoundPartItem item, RectangleF? visible, double opacity)
     {
         var (clip, part, grid) = (item.Clip, item.Items, item.Grid);
         var box = RoundBox.Of(clip);
@@ -221,7 +221,7 @@ public static partial class HtmlGraphicsRenderListBuilder
     /// Returns <see langword="false"/> for dashes, which run on around a corner, for what blends, and in a box that is turned.
     /// </summary>
     private static bool TryDrawWithCorners(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images,
-        Dictionary<object, BImageHandle> imageCache, PixelGrid grid, RectangleF rect, DisplayList items, RectangleF? visible, int scale, double opacity)
+        ImageCache imageCache, PixelGrid grid, RectangleF rect, DisplayList items, RectangleF? visible, int scale, double opacity)
     {
         if (grid.IsTurned)
             return false;

@@ -1,6 +1,7 @@
 using Broiler.Graphics;
 using Broiler.Graphics.Adapters;
 using Broiler.Graphics.Color;
+using Broiler.Graphics.Rendering;
 using Broiler.Graphics.Text;
 using Broiler.HTML.Core;
 using System;
@@ -45,6 +46,8 @@ public abstract class RAdapter : IColorResolver, IResourceFactory, IFontCreator,
     public BImage? ImageSizeFromStream(Stream memoryStream) => ImageSizeFromStreamInt(memoryStream);
 
     public BImage? ImageFromBody(byte[] body) => ImageFromBodyInt(body);
+
+    public BImage? ImageOfSurface(ILiveSurface surface, SizeF size) => ImageOfSurfaceInt(surface, size);
 
     public BImage? ImageFromMarkup(string svg, SizeF size, bool isCut, out RectangleF area) => ImageFromMarkupInt(svg, size, isCut, out area);
 
@@ -95,6 +98,9 @@ public abstract class RAdapter : IColorResolver, IResourceFactory, IFontCreator,
     /// resource. An adapter that keeps nothing it decoded decodes it each time.
     /// </summary>
     protected virtual BImage? ImageFromBodyInt(byte[] body) => ImageFromStreamInt(new MemoryStream(body, writable: false));
+
+    /// <summary>The picture of a canvas (<see cref="IAdapter.ImageOfSurface"/>). An adapter that cannot draw any shows none.</summary>
+    protected virtual BImage? ImageOfSurfaceInt(ILiveSurface surface, SizeF size) => null;
 
     /// <summary>The picture of an SVG that stands in a page (<see cref="IAdapter.ImageFromMarkup"/>). An adapter that cannot draw any shows none.</summary>
     protected virtual BImage? ImageFromMarkupInt(string svg, SizeF size, bool isCut, out RectangleF area)

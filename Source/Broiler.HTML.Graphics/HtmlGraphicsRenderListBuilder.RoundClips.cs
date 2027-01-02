@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Threading;
 using Broiler.Graphics.Geometry;
+using Broiler.Graphics.Imaging;
 using Broiler.Graphics.Rendering;
 using Broiler.Graphics.RenderList;
 using Broiler.Graphics.Resources;
@@ -207,7 +209,7 @@ public static partial class HtmlGraphicsRenderListBuilder
     }
 
     /// <summary>Draws what corners show, all parts from one image.</summary>
-    private static void DrawCorners(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images, CornerItem corners, RectangleF? visible, double opacity)
+    private static void DrawCorners(BRenderList list, IBroilerRenderer renderer, List<BImageHandle> images, ImageCache imageCache, CornerItem corners, RectangleF? visible, double opacity)
     {
         var parts = corners.Parts.ConvertAll(part => VisiblePart(part, visible));
         parts.RemoveAll(static part => !IsDrawable(part));
@@ -215,14 +217,68 @@ public static partial class HtmlGraphicsRenderListBuilder
             return;
 
         int scale = parts.Sum(static part => part.Width * part.Height) > LargeImage ? 1 : ImageScale(renderer);
-        BImageHandle image = renderer.CreateImage(Image.HtmlRender.CreatePixelBuffer(new DisplayList { Items = corners.Items }, parts, scale, out var sources));
+        var items = new DisplayList { Items = corners.Items };
+        var canvases = corners.Items.OfType<DrawImageItem>().Select(static item => item.ImageHandle).OfType<ISurfacePicture>().Select(static picture => picture.Surface).ToList();
+        RectangleF[] sources = [];
+        BPixelBuffer Paint() => Image.HtmlRender.CreatePixelBuffer(items, parts, scale, out sources);
+        canvases.ForEach(canvas => GetCanvas(renderer, images, imageCache, canvas));
+        BImageHandle image = canvases.Count == 0 ? renderer.CreateImage(Paint()) : renderer.CreateImage(new CornerSurface(canvases, Paint));
+
         images.Add(image);
         foreach (var (source, part) in sources.Zip(parts))
         {
             var drawn = GoOn(part, corners.Box);
-            float pixels = source.Width / part.Width;
-            var from = new RectangleF(source.X + ((drawn.X - part.X) * pixels), source.Y + ((drawn.Y - part.Y) * pixels), drawn.Width * pixels, drawn.Height * pixels);
+            float scaled = source.Width / part.Width;
+            var from = new RectangleF(source.X + ((drawn.X - part.X) * scaled), source.Y + ((drawn.Y - part.Y) * scaled), drawn.Width * scaled, drawn.Height * scaled);
             list.DrawImage(image, ToRect(from), ToRect(drawn), opacity);
+        }
+    }
+
+    /// <summary>
+    /// What round corners show of a canvas. It is a picture that keeps changing itself, and is painted anew for each picture of the
+    /// canvas when somebody draws it.
+    /// </summary>
+    private sealed class CornerSurface : ILiveSurface
+    {
+        private readonly IReadOnlyList<ILiveSurface> _canvases;
+        private readonly Func<BPixelBuffer> _paint;
+        private readonly Lock _gate = new();
+        private BPixelBuffer _pixels;
+        private long _version;
+
+        public CornerSurface(IReadOnlyList<ILiveSurface> canvases, Func<BPixelBuffer> paint)
+        {
+            (_canvases, _paint) = (canvases, paint);
+            _version = ContentVersion;
+            _pixels = paint();
+        }
+
+        public ulong Id { get; } = ILiveSurface.NewId();
+
+        public int PixelWidth => _pixels.Width;
+
+        public int PixelHeight => _pixels.Height;
+
+        public long ContentVersion => _canvases.Sum(static canvas => canvas.ContentVersion);
+
+        public BSurfaceAlpha Alpha => BSurfaceAlpha.Straight;
+
+        public bool TryCopyFrame(int width, int height, Span<byte> rgba, int stride)
+        {
+            lock (_gate)
+            {
+                // First the version: if yet another picture comes meanwhile, it has moved again.
+                long version = ContentVersion;
+                if (version != _version)
+                    (_version, _pixels) = (version, _paint());
+                if ((width, height) != (_pixels.Width, _pixels.Height))
+                    return false;
+
+                int length = width * BPixelBuffer.BytesPerPixel;
+                for (int y = 0; y < height; y++)
+                    _pixels.Rgba.AsSpan(y * length, length).CopyTo(rgba[(y * stride)..]);
+                return true;
+            }
         }
     }
 

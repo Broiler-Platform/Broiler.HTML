@@ -21,6 +21,7 @@ using Broiler.Layout.Engine;
 using Broiler.Layout.Diagnostics;
 using Broiler.Graphics.Color;
 using Broiler.Graphics.Adapters;
+using Broiler.Graphics.Rendering;
 using Broiler.HTML.Core.Handlers;
 using Broiler.HTML.Core.Utils;
 using Broiler.Net.Http;
@@ -84,6 +85,13 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     /// Null on the renderer's own parse paths.
     /// </summary>
     public Func<Broiler.Dom.DomElement, Broiler.Dom.DomDocument?>? ContentDocumentResolver { get; set; }
+
+    /// <summary>
+    /// What is drawn on the canvases of the document, by the numbers under which it names them (<c>data-broiler-surface</c>): a
+    /// scripting host hands them over together with the document. Read when the document is laid out. A canvas whose number is not in
+    /// here shows nothing.
+    /// </summary>
+    public IReadOnlyDictionary<ulong, ILiveSurface>? CanvasSurfaces { get; set; }
 
     /// <summary>
     /// Whether the user has visited a page, asked of each link's resolved URL so that <c>:visited</c>
@@ -2399,6 +2407,9 @@ public sealed class HtmlContainerInt : IHtmlContainerInt, IDisposable
     BImage? IHtmlContainerInt.ImageSizeFromStream(Stream stream) => Adapter.ImageSizeFromStream(stream);
 
     BImage? IHtmlContainerInt.ImageFromBody(byte[] body) => Adapter.ImageFromBody(body);
+
+    BImage? IHtmlContainerInt.ImageOfCanvas(ulong surface, SizeF size) =>
+        CanvasSurfaces is { } surfaces && surfaces.TryGetValue(surface, out var found) ? Adapter.ImageOfSurface(found, size) : null;
 
     InlineImageBodies? IHtmlContainerInt.InlineImages => _subresourceScope?.InlineImages;
 

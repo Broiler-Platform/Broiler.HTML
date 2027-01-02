@@ -1666,9 +1666,10 @@ internal sealed class LayoutTreeBuilder
     /// <c>width</c>/<c>height</c> content attributes, defaulting to the 300×150 bitmap. Natural, not
     /// a CSS width and height: the distinction only shows once <c>max-width</c>/<c>max-height</c>
     /// clamp it, where the two axes stay tied by the natural ratio (CSS2.1 §10.4), which is what WPT
-    /// <c>css-sizing/replaced-max-size-saturation</c> asserts. Broiler has no 2D context, so the
-    /// bitmap is transparent and only the element's own background and border paint. The fallback
-    /// content between the tags is not rendered. Where no scripts run and the host says so
+    /// <c>css-sizing/replaced-max-size-saturation</c> asserts. A scripting host has what is drawn on
+    /// it (<see cref="HtmlContainerInt.CanvasSurfaces"/>); otherwise the bitmap is transparent and
+    /// only the element's own background and border paint. The fallback content between the tags is
+    /// not rendered. Where no scripts run and the host says so
     /// (<see cref="HtmlContainerInt.ShowsCanvasFallback"/>) the element stands for that content
     /// instead, as any other inline element does, unless the host has given it a bitmap. Runs
     /// post-cascade for the same reason <see cref="CorrectIframeBoxes"/> does: a cascade-time hide of

@@ -1,4 +1,5 @@
 using Broiler.Graphics.Adapters;
+using Broiler.Graphics.Rendering;
 using Broiler.Graphics.Text;
 using System.Drawing;
 using System.IO;
@@ -41,6 +42,10 @@ internal interface IAdapter : IColorResolver
     /// before may be copied rather than decoded again.
     /// </summary>
     BImage? ImageFromBody(byte[] body);
+
+    /// <summary>A picture that is always the one which a surface has: that of a canvas.</summary>
+    /// <param name="size">The size that the picture has to layout, whatever the surface has.</param>
+    BImage? ImageOfSurface(ILiveSurface surface, SizeF size);
 
     /// <summary>The picture of an SVG that stands in a page, in a box of a size there.</summary>
     /// <param name="isCut">Whether it shows only what is in the box.</param>
