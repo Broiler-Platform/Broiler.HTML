@@ -99,7 +99,8 @@ internal sealed partial class PaintPlan
             var place = RectangleF.Intersect(BoxTransform.PlaceOf(box, matrix), shownIn);
             if (place is { Width: > 0, Height: > 0 } && place.Right > start.X && place.Bottom > start.Y)
             {
-                float most = windowWidth > 0 ? Math.Max(start.X + windowWidth, box.Right) : Far;
+                // A page that runs from right to left is scrolled to its left, and never to what sticks out at its right.
+                float most = windowWidth == 0 ? Far : IsRightToLeft ? start.X + windowWidth : Math.Max(start.X + windowWidth, box.Right);
                 shown = Vector2.Max(shown, new Vector2(Math.Min(place.Right, most), place.Bottom));
             }
         }
@@ -110,6 +111,12 @@ internal sealed partial class PaintPlan
 
     /// <summary>Where something in a box lies when the transform of that box has moved it.</summary>
     public RectangleF Moved(CssBox box, RectangleF place) => IsMoved(box) ? BoxTransform.PlaceOf(place, _layers[box].Transform) : place;
+
+    private bool? _isRightToLeft;
+
+    /// <summary>Whether the page runs from right to left. Its body says that, or its root element if it has none (CSS Writing Modes 4 §8).</summary>
+    private bool IsRightToLeft => _isRightToLeft ??= Root.Box!.Boxes.Find(static box => box.IsRootElement) is { } html
+        && (html.Boxes.Find(static box => box.HtmlTag?.Name == "body") ?? html).Direction == "rtl";
 
     internal sealed partial class Layer
     {
