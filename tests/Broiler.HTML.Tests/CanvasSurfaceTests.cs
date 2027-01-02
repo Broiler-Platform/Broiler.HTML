@@ -184,6 +184,22 @@ public sealed class CanvasSurfaceTests
         Assert.True(last.NeedsNewList);
     }
 
+    /// <summary>A canvas whose surface has nothing to show any more is empty, and does not keep what it had.</summary>
+    [Fact]
+    public void A_Picture_That_Is_Taken_Away_Is_Gone()
+    {
+        using var picture = new GraphicsBitmap(20, 10);
+        picture.Clear(BColor.Red);
+        var surface = Showing(picture);
+        using var page = Lay(Canvas(surface, ""), surface);
+        using var renderer = new BImageRenderer();
+        using var list = ListOf(page, renderer);
+        Assert.Equal((BColor.Red, BColor.Red), (Paint(page).GetPixel(29, 17), Draw(renderer, list).GetPixel(29, 17)));
+
+        surface.Show(null);
+        Assert.Equal((BColor.White, BColor.White), (Paint(page).GetPixel(29, 17), Draw(renderer, list).GetPixel(29, 17)));
+    }
+
     /// <summary>What the alpha of a surface means. WebGL has colours that are multiplied with it, and some that are brighter than it.</summary>
     [Theory]
     [InlineData(BSurfaceAlpha.Straight, "178,128,128")]
